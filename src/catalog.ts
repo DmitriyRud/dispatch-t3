@@ -75,9 +75,30 @@ const instanceSchema = z.object({
   date: isoDate,
 });
 
+/** A model list read from a source (Д4): Codex models cache per instance, OpenRouter. */
+export interface CatalogListing {
+  date: string;
+  models: string[];
+}
+
+/**
+ * When a model id was first seen in a model list (Д4). Key `<instanceId>/<slug>` (T3 Code snapshot, Codex cache)
+ * or `openrouter/<id>`. `baseline` = it was already there the first time its source was read, so it is not "new".
+ */
+export interface FirstSeen {
+  at: string;
+  baseline?: boolean;
+}
+
+const listingSchema = z.object({ date: isoDate, models: z.array(z.string()) });
+const firstSeenSchema = z.object({ at: isoDate, baseline: z.boolean().optional() });
+
 export interface Catalog {
   schema: number;
   updated_at?: string;
+  /** Model lists of sources other than the snapshots: `codex-models-cache/<instanceId>`, `openrouter`. */
+  listings?: Record<string, CatalogListing>;
+  first_seen?: Record<string, FirstSeen>;
   /** T3 Code provider instances from snapshots (Д8), keyed by instanceId. */
   instances?: Record<string, CatalogInstance>;
   /**
@@ -117,6 +138,16 @@ export function readCatalog(path: string | null): LoadedCatalog {
     return result;
   }
   if (typeof raw.updated_at === "string") result.catalog.updated_at = raw.updated_at;
+  for (const [key, schema] of [["listings", listingSchema], ["first_seen", firstSeenSchema]] as const) {
+    if (raw[key] === undefined) continue;
+    const out: Record<string, any> = {};
+    for (const [id, v] of Object.entries<any>(raw[key] && typeof raw[key] === "object" ? raw[key] : {})) {
+      const parsed = schema.safeParse(v);
+      if (parsed.success) out[id] = parsed.data;
+      else result.errors.push(`catalog ${key}.${id}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`);
+    }
+    (result.catalog as any)[key] = out;
+  }
   if (raw.instances !== undefined) {
     const instances: Record<string, CatalogInstance> = {};
     for (const [id, v] of Object.entries<any>(raw.instances && typeof raw.instances === "object" ? raw.instances : {})) {

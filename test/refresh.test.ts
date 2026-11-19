@@ -116,7 +116,8 @@ describe("Д2: price sources", () => {
     const bench = (await import("yaml")).parse(readFileSync(join(import.meta.dirname, "..", "config", "benchmarks.yaml"), "utf8"));
     const during = buildConfig(raw, bench, readCatalog(path), now);
     assert.equal(during.models.find((m) => m.key === "gemini-4-argon")!.price.input, 4);
-    assert.deepEqual(during.catalog.warnings, []);
+    // Only price warnings matter here; the small Codex cache fixture makes other Codex models "no longer listed" (Д4).
+    assert.deepEqual(during.catalog.warnings.filter((w) => !/no longer listed/.test(w)), []);
     // After the promo ends the entry is expired: still not applied, and now it is a warning.
     const afterEnd = buildConfig(raw, bench, readCatalog(path), new Date("2026-12-02T00:00:00Z"));
     assert.equal(afterEnd.models.find((m) => m.key === "gemini-4-argon")!.price.input, 4);

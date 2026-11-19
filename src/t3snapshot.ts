@@ -195,3 +195,11 @@ export function effortMismatches(
   if (extra.length) out.push(`T3 Code snapshot '${instanceId}' offers effort values missing in ${where}.effort_values: ${extra.join(", ")}`);
   return out;
 }
+
+/** Glob (`*` only) with `!` for exclusion; a window passes if it matches an include (or there are none) and no exclude. */
+export function matchesWindowPatterns(id: string, patterns: string[]): boolean {
+  const re = (p: string) => new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$");
+  const include = patterns.filter((p) => !p.startsWith("!"));
+  const exclude = patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1));
+  return (!include.length || include.some((p) => re(p).test(id))) && !exclude.some((p) => re(p).test(id));
+}

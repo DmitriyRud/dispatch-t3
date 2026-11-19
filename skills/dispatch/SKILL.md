@@ -39,6 +39,9 @@ description: Use at the START of every new coding task, before reading code or e
    automatically from the local CLI logins; `sync_quota` forces a refresh.
 9. If the user asks to update model prices, model lists or effort levels, call `refresh_catalog`
    and report its `changed` and `warnings`. It never edits the YAML config.
+10. If `warnings` mention new models, tell the user once. If they want one, take its `draft` from
+    `router_status.catalog.model_changes.new`, fill in the TODO values with them and add it to
+    `config/router.yaml` only with their approval. New models are never recommended until added.
 
 ## Rules
 - Never raise model or effort on your own — propose it and wait for approval.

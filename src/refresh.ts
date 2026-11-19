@@ -2,11 +2,13 @@
 //   Д2 — API prices: LiteLLM (model_prices_and_context_window.json) and OpenRouter (/api/v1/models), no key needed.
 //   Д3 — Codex models and effort levels: Codex CLI's local models cache (~/.codex/models_cache.json), fallback after Д8.
 //   Д8 — models, labels and effort levels of every T3 Code provider instance: ~/.t3/caches/<instanceId>.json.
+//   Д4 — model lists (snapshots, Codex cache, OpenRouter) with the date each model was first seen; prices of models
+//        the snapshots list but the config does not, so a YAML draft can carry them.
 // A failing source never fails the whole refresh: its error is reported and its old catalog entries stay.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readCatalog, setCatalogField, writeCatalog, type Catalog, type CatalogEntry, type CatalogField } from "./catalog.ts";
+import { readCatalog, setCatalogField, writeCatalog, type Catalog, type CatalogEntry, type CatalogField, type CatalogListing } from "./catalog.ts";
 import { analyseSnapshot, parseT3Snapshot, type T3Snapshot } from "./t3snapshot.ts";
 import type { ModelConfig, PriceSource, RouterConfig } from "./types.ts";
 
@@ -147,6 +149,11 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
     setCatalogField(catalog, id, field, entry);
   };
 
+  // ---- Д8: T3 Code provider snapshots ----
+  // Catalog ids written from a fresh snapshot in this run; the Codex models cache does not override them.
+  const fromSnapshot = new Set<string>();
+  if (cfg.catalog_sync.t3_snapshots) refreshFromSnapshots(cfg, deps, catalog, report, set, fromSnapshot);
+
   // ---- Д2: API prices ----
   const fetched: Partial<Record<PriceSource, Map<string, Price>>> = {};
   const urls: Record<PriceSource, [string, (b: any) => Map<string, Price>]> = {
@@ -170,7 +177,13 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
   // One entry per model id: several config models (Claude via Claude Code and via Antigravity) share a price.
   const byModel = new Map<string, ModelConfig[]>();
   for (const m of cfg.models) byModel.set(m.model, [...(byModel.get(m.model) ?? []), m]);
-  for (const [model, ms] of byModel) {
+  // Д4: models a T3 Code instance lists but the config does not; priced for the YAML draft, never reported as missing.
+  const extras = new Set<string>();
+  for (const [id, inst] of Object.entries(catalog.instances ?? {}))
+    if (inst.status !== "disabled" && Object.values(cfg.providers).some((p) => !p.auto_instance && p.providerInstanceId === id))
+      for (const slug of inst.models) if (!byModel.has(slug)) extras.add(slug);
+  for (const [model, ms] of [...byModel, ...[...extras].map((x) => [x, [{ model: x } as ModelConfig]] as const)]) {
+    const extra = extras.has(model);
     const ids = sourceIds(ms[0]);
     const found: Partial<Record<PriceSource, Price>> = {};
     for (const src of cfg.catalog_sync.price_sources) {
@@ -179,7 +192,7 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
       if (!map || !id) continue;
       const p = map.get(id);
       if (p) found[src] = p;
-      else report.missing.push({ model, source: src });
+      else if (!extra) report.missing.push({ model, source: src });
     }
     // Priority: the first source in catalog_sync.price_sources that lists the model.
     const winner = cfg.catalog_sync.price_sources.find((s) => found[s]);
@@ -191,7 +204,7 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
     for (const side of ["input", "output"] as const) {
       const field = side === "input" ? "price.input" : "price.output";
       const disagree = others.filter(([, p]) => differs(p[side], price[side], cfg.catalog_sync.max_price_change));
-      if (disagree.length)
+      if (disagree.length && !extra)
         report.disagreements.push({ model, field, values: Object.fromEntries([[winner, price[side]], ...disagree.map(([s, p]) => [s, p[side]])]) });
       const notes = [
         ...(isPromo ? [`promo price until ${promo!.until}`] : []),
@@ -207,10 +220,11 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
     }
   }
 
-  // ---- Д8: T3 Code provider snapshots ----
-  // Catalog ids written from a fresh snapshot in this run; the Codex models cache does not override them.
-  const fromSnapshot = new Set<string>();
-  if (cfg.catalog_sync.t3_snapshots) refreshFromSnapshots(cfg, deps, catalog, report, set, fromSnapshot);
+  // ---- Д4: OpenRouter model list (vendors of the configured drivers only) ----
+  if (fetched.openrouter) {
+    const ids = [...fetched.openrouter.keys()].filter((id) => fromOpenRouterId(id)).sort();
+    catalog.listings = { ...catalog.listings, openrouter: { date: today, models: ids } };
+  }
 
   // ---- Д3: Codex models and effort levels (fallback for what the snapshots do not cover) ----
   const codexInstances = Object.values(cfg.providers).filter((p) => p.driver_kind === "codex").map((p) => p.providerInstanceId);
@@ -228,6 +242,7 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
       const listed = models.filter((m) => !m.hidden && m.efforts.length);
       if (!listed.length) throw new Error(`${path} lists no models`);
       const asOf = date && !Number.isNaN(Date.parse(date)) ? day(new Date(date)) : today;
+      for (const inst of codexInstances) (catalog.listings ??= {})[`codex-models-cache/${inst}`] = { date: asOf, models: listed.map((m) => m.slug) } satisfies CatalogListing;
       for (const inst of codexInstances)
         for (const m of listed)
           if (!fromSnapshot.has(`${inst}/${m.slug}`)) set(`${inst}/${m.slug}`, "efforts", { value: m.efforts, source: "codex-models-cache", date: asOf });
@@ -237,6 +252,7 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
     }
   }
 
+  markFirstSeen(catalog, now);
   catalog.updated_at = now.toISOString();
   writeCatalog(catalogPath, catalog);
   return report;
@@ -325,4 +341,34 @@ function refreshFromSnapshots(
     };
     report.sources.push({ source, status: "ok", entries: a.models.length });
   }
+}
+
+/** OpenRouter id → vendor and the id T3 Code providers use (`anthropic/claude-opus-5.5` → `claude-opus-5-5`); undefined for other model families. */
+export function fromOpenRouterId(id: string): { vendor: "anthropic" | "openai" | "google"; model: string } | undefined {
+  const [vendor, name] = id.split("/", 2);
+  if (!name) return undefined;
+  if (vendor === "anthropic" && /^claude-/.test(name)) return { vendor, model: name.replace(/\./g, "-") };
+  if (vendor === "openai" && /^gpt-/.test(name)) return { vendor, model: name };
+  if (vendor === "google" && /^gemini-/.test(name)) return { vendor, model: name };
+  return undefined;
+}
+
+/** Group of a first_seen key: the instance id, or `openrouter`. */
+const seenGroup = (key: string) => key.slice(0, key.indexOf("/"));
+
+/**
+ * Д4: records when each listed model was first seen. A source read for the first time (no key of its group yet)
+ * is a baseline: its models are known, not new, so the first refresh does not flood warnings with old models.
+ */
+export function markFirstSeen(catalog: Catalog, now: Date): void {
+  const keys = new Set<string>();
+  for (const [id, inst] of Object.entries(catalog.instances ?? {})) for (const slug of inst.models) keys.add(`${id}/${slug}`);
+  for (const [name, l] of Object.entries(catalog.listings ?? {})) {
+    const prefix = name === "openrouter" ? "openrouter" : name.replace(/^codex-models-cache\//, "");
+    for (const m of l.models) keys.add(`${prefix}/${m}`);
+  }
+  const seen = (catalog.first_seen ??= {});
+  const groups = new Set(Object.keys(seen).map(seenGroup));
+  const at = now.toISOString();
+  for (const key of [...keys].sort()) if (!seen[key]) seen[key] = groups.has(seenGroup(key)) ? { at } : { at, baseline: true };
 }
