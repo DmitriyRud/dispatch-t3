@@ -55,7 +55,16 @@ policy:
     vendor: 0.6
     derived: 0.4
   learning_prior_weight: 10       # pseudo-count when blending benchmarks with your own outcomes
-  min_outcomes_for_learning: 5
+  min_outcomes_for_learning: 5    # per cell: instance × model × effort × task type × risk
+  # A pool keeps its reserve for high-risk tasks if, after this task, it would drop below it:
+  #   remaining − task_share − margin < reserve
+  # margin = (auto | manual) + per_hour × hours since the value was reported, capped at max.
+  quota_margin: { auto: 0.01, manual: 0.03, per_hour: 0.005, max: 0.10 }
+
+# shadow: computed in parallel and written to the decision journal, but does not change the card.
+learning:
+  mode: shadow            # shadow | active — own outcome history (min_outcomes_for_learning per cell) adjusts fit
+  expected_cost: shadow   # off | shadow | active — rank by est + (1 − p_success) × escalation cost
 
 # Which benchmarks matter for which task type (weights are normalised per row).
 task_benchmarks:

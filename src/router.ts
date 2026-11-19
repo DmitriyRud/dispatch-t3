@@ -11,18 +11,28 @@ import {
   type ProviderConfig,
   type Recommendation,
   type RouterConfig,
+  type ShadowInfo,
+  type ShadowVariant,
   type TaskInput,
 } from "./types.ts";
 
 export interface RouteContext {
   now: Date;
   pools: Record<string, PoolStatus>;
+  /** Own outcome statistics keyed by `statsKey`; empty = no learning. */
   stats: Record<string, StatsCell>;
   decisionId?: string;
+  /** Rank by expected cost (incl. a possible escalation) instead of the single-attempt estimate. */
+  expectedCost?: boolean;
 }
 
 const modelByKey = (cfg: RouterConfig, key: string) => cfg.models.find((m) => m.key === key);
-const round = (x: number, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
+/** Rounding for display only (card text, reasons, tool responses); ranking always uses full precision. */
+export const round = (x: number, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
+
+/** Key of one cell of own outcome statistics: instance × model × effort × task type × risk. */
+export const statsKey = (instanceId: string, model: string, effort: string, taskType: string, risk: string) =>
+  `${instanceId}|${model}|${effort}|${taskType}|${risk}`;
 const effortIndex = (e: Effort) => EFFORTS.indexOf(e);
 
 /** Normalised (0..1) score of one benchmark value relative to the leaderboard reference. */
@@ -35,6 +45,7 @@ export function normaliseScore(scale: "percent" | "elo", value: number, referenc
 export function modelQuality(cfg: RouterConfig, m: ModelConfig, taskType: TaskInput["task_type"]) {
   const weights = cfg.task_benchmarks[taskType];
   const measured: string[] = [];
+  const dated: Array<{ benchmark: string; date: string }> = [];
   const imputed: string[] = [];
   let sum = 0;
   let wsum = 0;
@@ -48,6 +59,7 @@ export function modelQuality(cfg: RouterConfig, m: ModelConfig, taskType: TaskIn
       // Vendor and derived scores are shrunk towards the prior; independent ones are trusted more.
       q = sw * norm + (1 - sw) * m.prior;
       measured.push(`${bkey} ${entry.value} (${entry.kind}, ${entry.date})`);
+      dated.push({ benchmark: bkey, date: entry.date });
     } else {
       q = m.prior * cfg.policy.imputed_penalty;
       imputed.push(bkey);
@@ -57,13 +69,37 @@ export function modelQuality(cfg: RouterConfig, m: ModelConfig, taskType: TaskIn
   }
   const quality = wsum ? sum / wsum : m.prior;
   const imputedShare = wsum ? imputed.reduce((a, b) => a + (weights[b] ?? 0), 0) / wsum : 1;
-  return { quality, measured, imputed, imputedShare };
+  return { quality, measured, dated, imputed, imputedShare };
 }
 
-function blendWithStats(cfg: RouterConfig, quality: number, cell: StatsCell | undefined) {
-  if (!cell || cell.n < cfg.policy.min_outcomes_for_learning) return { quality, learned: undefined };
+/** Scores among `dated` older than `maxAgeDays` at `now` (or without a valid date), as "benchmark (date)". */
+export function staleScores(dated: Array<{ benchmark: string; date: string }>, now: Date, maxAgeDays: number): string[] {
+  return dated
+    .filter(({ date }) => {
+      const t = Date.parse(date);
+      return Number.isNaN(t) || (now.getTime() - t) / 86_400_000 > maxAgeDays;
+    })
+    .map(({ benchmark, date }) => `${benchmark} (${date || "?"})`);
+}
+
+/** Blends the prior fit at one effort with own outcomes at exactly that instance, model, effort, task type and risk. */
+function blendWithStats(cfg: RouterConfig, fit: number, cell: StatsCell | undefined) {
+  if (!cell || cell.n < cfg.policy.min_outcomes_for_learning) return { fit, learned: undefined };
   const k = cfg.policy.learning_prior_weight;
-  return { quality: (k * quality + cell.n * cell.score) / (k + cell.n), learned: { n: cell.n, score: round(cell.score) } };
+  return { fit: (k * fit + cell.n * cell.score) / (k + cell.n), learned: { n: cell.n, score: cell.score } };
+}
+
+/**
+ * Safety margin for the reserve check: wider for manual reports and old values. Unknown pools get 0
+ * because the reserve check only applies to pools whose remaining share is known.
+ */
+export function quotaMargin(cfg: RouterConfig, pool: PoolStatus, now: Date): number {
+  if (!pool.known) return 0;
+  const q = cfg.policy.quota_margin;
+  const base = !pool.source || pool.source === "manual" ? q.manual : q.auto;
+  const t = pool.reported_at ? Date.parse(pool.reported_at) : NaN;
+  const hours = Number.isNaN(t) ? Infinity : Math.max(0, (now.getTime() - t) / 3_600_000);
+  return Math.min(q.max, base + q.per_hour * hours);
 }
 
 export function buildTarget(cfg: RouterConfig, provider: ProviderConfig, instanceId: string, model: string, effort: Effort): DelegateTarget {
@@ -119,7 +155,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   const warnings: string[] = [];
   const maxEffortIdx = effortIndex(cfg.policy.max_effort);
 
-  type Draft = Omit<Candidate, "rank" | "utility" | "reasons"> & { pressure: number; imputedShare: number };
+  type Draft = Omit<Candidate, "rank" | "utility" | "reasons"> & { pressure: number; imputedShare: number; share: number };
   const drafts: Draft[] = [];
   const fallbacks: Draft[] = [];
 
@@ -150,17 +186,14 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       continue;
     }
     const reserve = cfg.pools[m.pool].reserve;
-    if (task.risk !== "high" && pool.known && pool.remaining < reserve) {
-      excluded.push({ model_key: m.key, reason: `pool ${m.pool} below reserve (${round(pool.remaining)} < ${reserve}), kept for high-risk tasks` });
-      continue;
-    }
+    const margin = quotaMargin(cfg, pool, ctx.now);
     if (task.risk === "high" && m.prior < cfg.policy.high_risk_min_prior) {
       excluded.push({ model_key: m.key, reason: `prior ${m.prior} < high_risk_min_prior ${cfg.policy.high_risk_min_prior}` });
       continue;
     }
 
     const base = modelQuality(cfg, m, task.task_type);
-    const blended = blendWithStats(cfg, base.quality, ctx.stats[`${m.family}|${task.task_type}`]);
+    const stale = staleScores(base.dated, ctx.now, cfg.data_stale_after_days);
     const curve = { ...cfg.default_effort_curve, ...(m.effort_curve ?? {}) };
     // Weak models: if `weak_max_effort` is not enough, escalate the model rather than the effort.
     const capIdx = m.prior < cfg.policy.weak_prior_below ? Math.min(maxEffortIdx, effortIndex(cfg.policy.weak_max_effort)) : maxEffortIdx;
@@ -170,10 +203,15 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       continue;
     }
 
-    const make = (effort: Effort, fit: number, below: boolean): Draft => {
+    // Fit at one effort: benchmark prior × effort curve, blended with own outcomes for exactly this cell.
+    const fitAt = (e: Effort) =>
+      blendWithStats(cfg, base.quality * (curve[e] ?? 1), ctx.stats[statsKey(instanceId, m.model, e, task.task_type, task.risk)]);
+
+    const make = (effort: Effort, below: boolean): Draft => {
       const { tokens, usd } = estimateCost(cfg, m, task.size, effort);
       const share = usd / Math.max(cfg.pools[m.pool].window_budget_usd, 0.01);
       const pressure = Math.min(1, share / Math.max(pool.remaining, 0.05));
+      const { fit, learned } = fitAt(effort);
       return {
         model_key: m.key,
         label: m.label,
@@ -181,34 +219,40 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
         family: m.family,
         effort,
         target: buildTarget(cfg, p, instanceId, m.model, effort),
-        fit: round(fit),
+        fit,
         threshold,
         below_threshold: below,
         est_tokens: tokens,
-        est_api_usd: round(usd),
-        pool: { key: m.pool, label: pool.label, remaining: round(pool.remaining), known: pool.known, remaining_after: round(Math.max(0, pool.remaining - share)) },
-        evidence: { measured: base.measured, imputed: base.imputed, learned: blended.learned },
+        est_api_usd: usd,
+        exp_api_usd: usd,
+        p_success: learned ? learned.score : Math.min(1, Math.max(0, fit)),
+        pool: { key: m.pool, label: pool.label, remaining: pool.remaining, known: pool.known, remaining_after: Math.max(0, pool.remaining - share), margin },
+        evidence: { measured: base.measured, imputed: base.imputed, stale, learned },
         same_as_current: sameAsCurrent(task.current, instanceId, m.model, effort),
         availability: task.available === undefined ? "unverified" : "verified",
         pressure,
         imputedShare: base.imputedShare,
+        share,
       };
     };
 
+    // The reserve is checked against the remaining share *after* this task, minus a margin for estimate error.
+    const breaksReserve = (d: Draft) => task.risk !== "high" && pool.known && pool.remaining - d.share - margin < reserve;
+    const reserveReason = (d: Draft) =>
+      `pool ${m.pool} would drop below reserve: ${round(pool.remaining)} − task ${round(d.share)} − margin ${round(margin)} = ` +
+      `${round(pool.remaining - d.share - margin)} < ${reserve}, kept for high-risk tasks`;
+
     // Minimal effort that clears the threshold.
-    let chosen: Draft | null = null;
-    for (const e of efforts) {
-      const fit = blended.quality * (curve[e] ?? 1);
-      if (fit >= threshold) {
-        chosen = make(e, fit, false);
-        break;
-      }
+    const minEffort = efforts.find((e) => fitAt(e).fit >= threshold);
+    const draft = make(minEffort ?? efforts[efforts.length - 1], !minEffort);
+    if (breaksReserve(draft)) {
+      excluded.push({ model_key: m.key, reason: reserveReason(draft) });
+      continue;
     }
-    if (chosen) drafts.push(chosen);
+    if (minEffort) drafts.push(draft);
     else {
-      const top = efforts[efforts.length - 1];
-      fallbacks.push(make(top, blended.quality * (curve[top] ?? 1), true));
-      excluded.push({ model_key: m.key, reason: `fit ${round(blended.quality * (curve[top] ?? 1))} at ${top} < threshold ${threshold}` });
+      fallbacks.push(draft);
+      excluded.push({ model_key: m.key, reason: `fit ${round(draft.fit)} at ${draft.effort} < threshold ${threshold}` });
     }
   }
 
@@ -227,17 +271,22 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       : "No model clears the threshold — showing the strongest available option. Requires explicit user review.");
   }
 
+  // Expected cost of the whole task: if this attempt fails, the user escalates to the strongest finalist
+  // (or retries the same model if it already is the strongest).
+  const strongest = [...finalists].sort((a, b) => b.fit - a.fit || b.est_api_usd - a.est_api_usd)[0];
+  for (const d of finalists) d.exp_api_usd = d.est_api_usd + (1 - d.p_success) * (strongest?.est_api_usd ?? d.est_api_usd);
+
   // Utility among adequate candidates: extra quality above the threshold saturates quickly,
   // cost is compared on a log scale (10× cheaper matters, 5% cheaper does not).
-  const usd = finalists.map((d) => Math.max(d.est_api_usd, 0.001));
-  const minUsd = Math.min(...usd);
+  const costOf = (d: Draft) => Math.max(ctx.expectedCost ? d.exp_api_usd : d.est_api_usd, 0.001);
+  const minUsd = Math.min(...finalists.map(costOf));
   const span = Math.log(Math.max(cfg.policy.cost_log_span, 1.0001));
   const scored = finalists.map((d) => {
     const headroom = Math.min(1, Math.max(0, (d.fit - threshold) / cfg.policy.headroom_scale));
-    const costTerm = Math.min(1, Math.log(Math.max(d.est_api_usd, 0.001) / minUsd) / span);
+    const costTerm = Math.min(1, Math.log(costOf(d) / minUsd) / span);
     const utility =
       weights.quality * headroom - weights.cost * costTerm - weights.quota * d.pressure - cfg.policy.uncertainty_penalty * d.imputedShare;
-    return { ...d, utility: round(utility, 4) };
+    return { ...d, utility };
   });
   scored.sort((a, b) => b.utility - a.utility || b.fit - a.fit);
 
@@ -252,20 +301,20 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
     const ru = cfg.language === "ru";
     if (!d.below_threshold) {
       reasons.push(ru
-        ? `минимальный effort, проходящий порог ${threshold}: ${d.effort} (fit ${d.fit})`
-        : `minimal effort that clears threshold ${threshold}: ${d.effort} (fit ${d.fit})`);
+        ? `минимальный effort, проходящий порог ${threshold}: ${d.effort} (fit ${round(d.fit)})`
+        : `minimal effort that clears threshold ${threshold}: ${d.effort} (fit ${round(d.fit)})`);
     }
     const ratio = d.est_api_usd > 0 && leader ? round(leader.est_api_usd / d.est_api_usd, 1) : 0;
     if (i === 0 && leader && leader.model_key !== d.model_key && ratio > 1.1) {
       reasons.push(ru
-        ? `лидер по качеству — ${leader.label} (fit ${leader.fit}), но ~в ${ratio}× дороже/тяжелее для лимита`
-        : `quality leader is ${leader.label} (fit ${leader.fit}) but ~${ratio}× more expensive`);
+        ? `лидер по качеству — ${leader.label} (fit ${round(leader.fit)}), но ~в ${ratio}× дороже/тяжелее для лимита`
+        : `quality leader is ${leader.label} (fit ${round(leader.fit)}) but ~${ratio}× more expensive`);
     }
     if (d.fit === bestFit && i === 0) reasons.push(ru ? "лучший fit среди кандидатов" : "best fit among candidates");
     if (d.pool.known && d.pool.remaining < 0.35) reasons.push(ru ? `мало лимита в ${d.pool.label}` : `low quota left in ${d.pool.label}`);
     if (d.evidence.imputed.length) reasons.push(ru ? `нет данных по: ${d.evidence.imputed.join(", ")} — использован приор` : `no data for: ${d.evidence.imputed.join(", ")} — prior used`);
-    if (d.evidence.learned) reasons.push(ru ? `учтена ваша статистика: n=${d.evidence.learned.n}, score=${d.evidence.learned.score}` : `your history applied: n=${d.evidence.learned.n}, score=${d.evidence.learned.score}`);
-    const { pressure: _p, imputedShare: _i, ...rest } = d;
+    if (d.evidence.learned) reasons.push(ru ? `учтена ваша статистика: n=${d.evidence.learned.n}, score=${round(d.evidence.learned.score)}` : `your history applied: n=${d.evidence.learned.n}, score=${round(d.evidence.learned.score)}`);
+    const { pressure: _p, imputedShare: _i, share: _s, ...rest } = d;
     return { ...rest, rank: i + 1, reasons };
   });
 
@@ -280,11 +329,12 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       ? "orchestrator_capabilities не вернул ни одной модели, способной выполнить дочернюю задачу: делегировать некому."
       : "orchestrator_capabilities returned no model that can run a child task: there is nothing to delegate to.");
   }
-  const ageDays = cfg.benchmarks_as_of ? (ctx.now.getTime() - new Date(cfg.benchmarks_as_of).getTime()) / 86_400_000 : Infinity;
-  if (ageDays > cfg.data_stale_after_days) {
-    warnings.push(cfg.language === "ru"
-      ? `Данные бенчмарков устарели (${cfg.benchmarks_as_of || "дата неизвестна"}). Обновите config/benchmarks.yaml.`
-      : `Benchmark data is stale (${cfg.benchmarks_as_of || "unknown date"}). Update config/benchmarks.yaml.`);
+  // Age of each score that actually fed a candidate in the card, not the file-wide `as_of`.
+  const stale = candidates.filter((c) => c.evidence.stale.length).map((c) => `${c.label} — ${c.evidence.stale.join(", ")}`);
+  if (stale.length) {
+    warnings.push(ru
+      ? `Устарели оценки, повлиявшие на выбор (старше ${cfg.data_stale_after_days} дн.): ${stale.join("; ")}. Обновите config/benchmarks.yaml.`
+      : `Scores behind this choice are older than ${cfg.data_stale_after_days} days: ${stale.join("; ")}. Update config/benchmarks.yaml.`);
   }
   const unknownPools = [...new Set(candidates.filter((c) => !c.pool.known).map((c) => c.pool.label))];
   if (unknownPools.length) {
@@ -313,4 +363,41 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   };
   rec.card_markdown = renderCard(cfg, rec);
   return rec;
+}
+
+function variant(rec: Recommendation, real: Recommendation): ShadowVariant {
+  const top = rec.candidates[0];
+  const realTop = real.candidates[0];
+  return {
+    top: top ? { model_key: top.model_key, effort: top.effort } : null,
+    changed: (top?.model_key ?? null) !== (realTop?.model_key ?? null) || (top?.effort ?? null) !== (realTop?.effort ?? null),
+    learned_cells: rec.candidates.filter((c) => c.evidence.learned).length,
+    candidates: rec.candidates.map((c) => ({
+      rank: c.rank,
+      model_key: c.model_key,
+      effort: c.effort,
+      fit: c.fit,
+      est_api_usd: c.est_api_usd,
+      exp_api_usd: c.exp_api_usd,
+      utility: c.utility,
+    })),
+  };
+}
+
+/**
+ * Recommendation as configured in `learning`: own history and expected cost change the card only in
+ * `active` mode; in `shadow` mode the alternative ranking is computed in parallel and kept in `rec.shadow`
+ * so the pilot can show in which tasks it would have changed the choice.
+ */
+export function routeTask(cfg: RouterConfig, task: TaskInput, ctx: RouteContext): Recommendation {
+  const learnActive = cfg.learning.mode === "active";
+  const costActive = cfg.learning.expected_cost === "active";
+  const stats = learnActive ? ctx.stats : {};
+  const decisionId = ctx.decisionId ?? randomUUID();
+  const real = recommend(cfg, task, { ...ctx, decisionId, stats, expectedCost: costActive });
+  const shadow: ShadowInfo = { learning_mode: cfg.learning.mode, expected_cost_mode: cfg.learning.expected_cost, variants: {} };
+  if (!learnActive) shadow.variants.learning = variant(recommend(cfg, task, { ...ctx, decisionId, stats: ctx.stats, expectedCost: costActive }), real);
+  if (cfg.learning.expected_cost === "shadow") shadow.variants.expected_cost = variant(recommend(cfg, task, { ...ctx, decisionId, stats, expectedCost: true }), real);
+  real.shadow = shadow;
+  return real;
 }

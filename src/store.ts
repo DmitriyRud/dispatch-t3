@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
-import type { Candidate, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig } from "./types.ts";
+import { statsKey } from "./router.ts";
+import type { Candidate, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig, ShadowInfo } from "./types.ts";
 import { remainingFromWindows } from "./usage.ts";
 
 // node:sqlite is still flagged experimental in Node 22 and prints a warning on load; the server
@@ -59,8 +60,8 @@ export interface DecisionRecord {
   excluded: Recommendation["excluded"];
   warnings: string[];
   benchmarks_as_of: string;
-  /** Shadow-mode recommendation (filled once shadow learning exists). */
-  shadow?: unknown;
+  /** Rankings computed in shadow mode (own history, expected cost) and whether they would change the choice. */
+  shadow?: ShadowInfo;
 }
 
 export interface ApprovalRecord {
@@ -96,9 +97,40 @@ export interface AttemptRecord {
   finished_at: string | null;
   api_usd: number | null;
   actual_tokens: number | null;
-  /** Observed change of the pool's remaining share (filled once before/after snapshots exist). */
+  /**
+   * Observed drop of the pool's remaining share between the snapshots taken when the attempt was planned and
+   * when it was logged (null unless the quota was re-read in between). Includes any other use of the same
+   * subscription in that time, so it is shown next to the API-equivalent estimate, not instead of it.
+   */
   quota_delta: number | null;
+  /** Remaining share as last reported by sync_quota / update_quota (without local spend) at plan and log time. */
+  quota_before: number | null;
+  quota_before_at: string | null;
+  quota_after: number | null;
+  quota_after_at: string | null;
   note: string | null;
+}
+
+/** Cost of a whole task (decision): all executor attempts plus the orchestrator thread. */
+export interface TaskCost {
+  decision_id: string;
+  created_at: string;
+  task_type: string | null;
+  size: string | null;
+  risk: string | null;
+  choice: Choice | null;
+  attempts: number;
+  escalations: number;
+  /** Outcome of the latest finished executor attempt. */
+  final_outcome: Outcome | null;
+  /** The latest outcome is success or corrected. */
+  accepted: boolean;
+  first_attempt_success: boolean;
+  executor_usd: number;
+  orchestrator_usd: number;
+  total_usd: number;
+  /** pool -> summed observed drop of remaining share; only attempts with both snapshots. */
+  quota_observed: Record<string, number>;
 }
 
 /** Attempt fields set when it is planned; the rest are filled by `finishAttempt`. */
@@ -116,7 +148,7 @@ export const OUTCOME_SCORE: Record<Outcome, number> = {
 
 export const attemptId = (decisionId: string, n: number) => `${decisionId}#${n}`;
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pools (key TEXT PRIMARY KEY, state TEXT NOT NULL);
@@ -152,9 +184,21 @@ CREATE TABLE IF NOT EXISTS attempts (
   outcome TEXT CHECK (outcome IN ('success', 'corrected', 'failure', 'escalated')),
   finished_at TEXT,
   api_usd REAL, actual_tokens INTEGER, quota_delta REAL, note TEXT,
+  quota_before REAL, quota_before_at TEXT, quota_after REAL, quota_after_at TEXT,
   UNIQUE (decision_id, attempt_no)
 );
 `;
+
+/** Columns added after schema v1; ALTER TABLE adds them to databases created by older versions. */
+const ADDED_COLUMNS: Array<[table: string, column: string, type: string]> = [
+  ["attempts", "quota_before", "REAL"],
+  ["attempts", "quota_before_at", "TEXT"],
+  ["attempts", "quota_after", "REAL"],
+  ["attempts", "quota_after_at", "TEXT"],
+];
+
+/** The orchestrator thread's own usage is stored as attempt 0 of the decision. */
+export const ORCHESTRATOR_ATTEMPT = 0;
 
 type Row = Record<string, any>;
 const json = (v: unknown) => (v === undefined ? null : JSON.stringify(v));
@@ -186,10 +230,14 @@ export class Store {
     this.tx(() => {
       this.db.exec(SCHEMA);
       const v = this.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as Row | undefined;
-      if (!v) {
-        this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?)").run(String(SCHEMA_VERSION));
-        migrateLegacyFiles(this);
+      if (!v) migrateLegacyFiles(this);
+      for (const [table, column, type] of ADDED_COLUMNS) {
+        const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
+        if (!cols.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
       }
+      this.db
+        .prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .run(String(SCHEMA_VERSION));
     });
   }
 
@@ -250,8 +298,8 @@ export class Store {
   recordDecision(rec: Recommendation, cfg: Pick<RouterConfig, "benchmarks_as_of">, createdAt: Date): void {
     this.db
       .prepare(
-        `INSERT INTO decisions (decision_id, created_at, task_type, size, risk, profile, threshold, task, candidates, excluded, warnings, benchmarks_as_of)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO decisions (decision_id, created_at, task_type, size, risk, profile, threshold, task, candidates, excluded, warnings, benchmarks_as_of, shadow)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         rec.decision_id,
@@ -266,6 +314,7 @@ export class Store {
         JSON.stringify(rec.excluded),
         JSON.stringify(rec.warnings),
         cfg.benchmarks_as_of,
+        json(rec.shadow),
       );
   }
 
@@ -313,10 +362,11 @@ export class Store {
     return { ...(r as AttemptRecord), target: parse(r.target, null) };
   }
 
+  /** Executor attempts (1, 2, …) of one decision, or of all decisions. The orchestrator row is not included. */
   attempts(decisionId?: string): AttemptRecord[] {
     const rows = decisionId
-      ? (this.db.prepare("SELECT * FROM attempts WHERE decision_id = ? ORDER BY attempt_no").all(decisionId) as Row[])
-      : (this.db.prepare("SELECT * FROM attempts ORDER BY created_at, attempt_no").all() as Row[]);
+      ? (this.db.prepare("SELECT * FROM attempts WHERE decision_id = ? AND role = 'executor' ORDER BY attempt_no").all(decisionId) as Row[])
+      : (this.db.prepare("SELECT * FROM attempts WHERE role = 'executor' ORDER BY created_at, attempt_no").all() as Row[]);
     return rows.map((r) => this.toAttempt(r));
   }
 
@@ -325,27 +375,61 @@ export class Store {
     return r ? this.toAttempt(r) : undefined;
   }
 
-  /** Creates attempt `n`, or re-plans it while it has no outcome yet. Returns the stored row. */
+  /** Last reported remaining share of a pool (no local spend applied), used for before/after snapshots. */
+  private observedQuota(pool: string, now: Date) {
+    return observedRemaining(this.readPool(pool), now);
+  }
+
+  /** Creates attempt `n`, or re-plans it while it has no outcome yet. Snapshots the pool's quota. Returns the stored row. */
   planAttempt(decisionId: string, n: number, a: PlannedAttempt, now: Date, role: Role = "executor"): AttemptRecord {
     return this.tx(() => {
       const existing = this.getAttempt(decisionId, n);
-      if (existing?.outcome) throw new Error(`attempt ${n} of ${decisionId} is already finished`);
+      if (existing?.outcome || existing?.finished_at) throw new Error(`attempt ${n} of ${decisionId} is already finished`);
+      const q = this.observedQuota(a.pool, now);
       this.db
         .prepare(
-          `INSERT INTO attempts (attempt_id, decision_id, attempt_no, role, created_at, model_key, family, pool, providerInstanceId, model, effort, task_type, risk, target)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO attempts (attempt_id, decision_id, attempt_no, role, created_at, model_key, family, pool, providerInstanceId, model, effort, task_type, risk, target,
+             quota_before, quota_before_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(attempt_id) DO UPDATE SET created_at = excluded.created_at, role = excluded.role, model_key = excluded.model_key,
              family = excluded.family, pool = excluded.pool, providerInstanceId = excluded.providerInstanceId, model = excluded.model,
-             effort = excluded.effort, target = excluded.target`,
+             effort = excluded.effort, target = excluded.target, quota_before = excluded.quota_before, quota_before_at = excluded.quota_before_at`,
         )
-        .run(attemptId(decisionId, n), decisionId, n, role, now.toISOString(), a.model_key, a.family, a.pool, a.providerInstanceId, a.model, a.effort, a.task_type, a.risk, json(a.target));
+        .run(
+          attemptId(decisionId, n), decisionId, n, role, now.toISOString(), a.model_key, a.family, a.pool, a.providerInstanceId, a.model, a.effort,
+          a.task_type, a.risk, json(a.target), q?.remaining ?? null, q?.at ?? null,
+        );
       return this.getAttempt(decisionId, n)!;
+    });
+  }
+
+  /**
+   * Records the orchestrator thread's own usage for a decision (attempt 0, role `orchestrator`) and charges
+   * its pool, atomically. Idempotent like `finishAttempt`: a second call returns the stored row.
+   */
+  recordOrchestrator(decisionId: string, a: PlannedAttempt, r: { api_usd: number; actual_tokens: number }, now: Date): { attempt: AttemptRecord; duplicate: boolean } {
+    return this.tx(() => {
+      const existing = this.getAttempt(decisionId, ORCHESTRATOR_ATTEMPT);
+      if (existing) return { attempt: existing, duplicate: true };
+      const usd = Math.max(0, r.api_usd);
+      this.db
+        .prepare(
+          `INSERT INTO attempts (attempt_id, decision_id, attempt_no, role, created_at, model_key, family, pool, providerInstanceId, model, effort, task_type, risk, target,
+             finished_at, api_usd, actual_tokens)
+           VALUES (?, ?, ?, 'orchestrator', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          attemptId(decisionId, ORCHESTRATOR_ATTEMPT), decisionId, ORCHESTRATOR_ATTEMPT, now.toISOString(), a.model_key, a.family, a.pool,
+          a.providerInstanceId, a.model, a.effort, a.task_type, a.risk, json(a.target), now.toISOString(), usd, r.actual_tokens,
+        );
+      this.addSpend(a.pool, usd);
+      return { attempt: this.getAttempt(decisionId, ORCHESTRATOR_ATTEMPT)!, duplicate: false };
     });
   }
 
   /** Removes attempts of a decision that were planned but never finished. */
   deletePlannedAttempts(decisionId: string): void {
-    this.db.prepare("DELETE FROM attempts WHERE decision_id = ? AND outcome IS NULL").run(decisionId);
+    this.db.prepare("DELETE FROM attempts WHERE decision_id = ? AND role = 'executor' AND outcome IS NULL").run(decisionId);
   }
 
   /**
@@ -363,9 +447,13 @@ export class Store {
       if (!a) throw new Error(`attempt ${n} of ${decisionId} not found`);
       if (a.outcome) return { attempt: a, duplicate: true };
       const usd = Math.max(0, r.api_usd);
+      const q = this.observedQuota(a.pool, now);
       this.db
-        .prepare("UPDATE attempts SET outcome = ?, finished_at = ?, api_usd = ?, actual_tokens = ?, note = ? WHERE attempt_id = ?")
-        .run(r.outcome, now.toISOString(), usd, r.actual_tokens ?? null, r.note ?? null, a.attempt_id);
+        .prepare(
+          `UPDATE attempts SET outcome = ?, finished_at = ?, api_usd = ?, actual_tokens = ?, note = ?,
+             quota_after = ?, quota_after_at = ?, quota_delta = ? WHERE attempt_id = ?`,
+        )
+        .run(r.outcome, now.toISOString(), usd, r.actual_tokens ?? null, r.note ?? null, q?.remaining ?? null, q?.at ?? null, quotaDelta(a, q), a.attempt_id);
       this.addSpend(a.pool, usd);
       return { attempt: this.getAttempt(decisionId, n)!, duplicate: false };
     });
@@ -375,7 +463,9 @@ export class Store {
 
   /** Finished executor attempts, as input for `buildStats`. */
   outcomeRows(): StatsRow[] {
-    return this.db.prepare("SELECT family, task_type, outcome FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL").all() as StatsRow[];
+    return this.db
+      .prepare("SELECT providerInstanceId, model, effort, task_type, risk, outcome FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL")
+      .all() as StatsRow[];
   }
 
   summary() {
@@ -383,17 +473,139 @@ export class Store {
     const choices: Record<Choice, number> = { first: 0, alternative: 0, custom: 0, declined: 0 };
     for (const r of this.db.prepare("SELECT choice, COUNT(*) AS n FROM approvals GROUP BY choice").all() as Row[]) choices[r.choice as Choice] = r.n;
     const outcomes: Record<string, number> = {};
-    for (const r of this.db.prepare("SELECT outcome, COUNT(*) AS n FROM attempts WHERE outcome IS NOT NULL GROUP BY outcome").all() as Row[]) outcomes[r.outcome] = r.n;
+    for (const r of this.db.prepare("SELECT outcome, COUNT(*) AS n FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL GROUP BY outcome").all() as Row[])
+      outcomes[r.outcome] = r.n;
     return {
       decisions: one("SELECT COUNT(*) AS n FROM decisions"),
       approvals: choices,
-      attempts: one("SELECT COUNT(*) AS n FROM attempts"),
-      attempts_unfinished: one("SELECT COUNT(*) AS n FROM attempts WHERE outcome IS NULL"),
+      attempts: one("SELECT COUNT(*) AS n FROM attempts WHERE role = 'executor'"),
+      attempts_unfinished: one("SELECT COUNT(*) AS n FROM attempts WHERE role = 'executor' AND outcome IS NULL"),
       escalated_decisions: one("SELECT COUNT(DISTINCT decision_id) AS n FROM attempts WHERE attempt_no > 1"),
       outcomes,
+      /** All roles: executor attempts and orchestrator usage. */
       api_usd_total: Math.round(((this.db.prepare("SELECT COALESCE(SUM(api_usd), 0) AS n FROM attempts").get() as Row).n as number) * 100) / 100,
     };
   }
+
+  /** Shadow rankings stored with decisions: how often each variant would have changed the first candidate. */
+  shadowSummary() {
+    const out: Record<string, { compared: number; changed: number; with_learned_cells: number; examples: Array<{ decision_id: string; real: unknown; shadow: unknown }> }> = {};
+    for (const r of this.db.prepare("SELECT decision_id, candidates, shadow FROM decisions WHERE shadow IS NOT NULL ORDER BY created_at DESC").all() as Row[]) {
+      const shadow = parse<ShadowInfo | null>(r.shadow, null);
+      if (!shadow) continue;
+      const realTop = parse<Candidate[]>(r.candidates, [])[0];
+      for (const [name, v] of Object.entries(shadow.variants)) {
+        if (!v) continue;
+        const acc = (out[name] ??= { compared: 0, changed: 0, with_learned_cells: 0, examples: [] });
+        acc.compared += 1;
+        if (v.learned_cells) acc.with_learned_cells += 1;
+        if (v.changed) {
+          acc.changed += 1;
+          if (acc.examples.length < 5)
+            acc.examples.push({ decision_id: r.decision_id, real: realTop ? { model_key: realTop.model_key, effort: realTop.effort } : null, shadow: v.top });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Cost of each task: executor attempts (incl. escalations) plus orchestrator usage, API-equivalent and observed quota separately. */
+  taskCosts(decisionId?: string): TaskCost[] {
+    const decisions = (
+      decisionId
+        ? this.db.prepare("SELECT d.*, a.choice FROM decisions d LEFT JOIN approvals a USING (decision_id) WHERE d.decision_id = ?").all(decisionId)
+        : this.db.prepare("SELECT d.*, a.choice FROM decisions d LEFT JOIN approvals a USING (decision_id) ORDER BY d.created_at").all()
+    ) as Row[];
+    const rows = (
+      decisionId
+        ? this.db.prepare("SELECT * FROM attempts WHERE decision_id = ? ORDER BY attempt_no").all(decisionId)
+        : this.db.prepare("SELECT * FROM attempts ORDER BY decision_id, attempt_no").all()
+    ) as Row[];
+    const byDecision = new Map<string, Row[]>();
+    for (const r of rows) byDecision.set(r.decision_id, [...(byDecision.get(r.decision_id) ?? []), r]);
+    return decisions.map((d) => {
+      const all = byDecision.get(d.decision_id) ?? [];
+      const exec = all.filter((a) => a.role === "executor");
+      const finished = exec.filter((a) => a.outcome);
+      const final = (finished.at(-1)?.outcome ?? null) as Outcome | null;
+      const sum = (xs: Row[]) => xs.reduce((s, a) => s + (a.api_usd ?? 0), 0);
+      const quota: Record<string, number> = {};
+      for (const a of exec) if (typeof a.quota_delta === "number") quota[a.pool] = (quota[a.pool] ?? 0) + a.quota_delta;
+      const executorUsd = sum(exec);
+      const orchestratorUsd = sum(all.filter((a) => a.role === "orchestrator"));
+      return {
+        decision_id: d.decision_id,
+        created_at: d.created_at,
+        task_type: d.task_type ?? null,
+        size: d.size ?? null,
+        risk: d.risk ?? null,
+        choice: (d.choice ?? null) as Choice | null,
+        attempts: exec.length,
+        escalations: Math.max(0, exec.length - 1),
+        final_outcome: final,
+        accepted: final === "success" || final === "corrected",
+        first_attempt_success: exec.find((a) => a.attempt_no === 1)?.outcome === "success",
+        executor_usd: executorUsd,
+        orchestrator_usd: orchestratorUsd,
+        total_usd: executorUsd + orchestratorUsd,
+        quota_observed: quota,
+      };
+    });
+  }
+}
+
+/** Groups task costs by risk × size for the pilot report. Money is rounded only here. */
+export function aggregateTaskCosts(costs: TaskCost[]) {
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  const groups: Record<string, {
+    tasks: number; accepted: number; first_attempt_success: number; escalations: number;
+    executor_usd: number; orchestrator_usd: number; total_usd: number; usd_per_accepted: number | null;
+    quota_observed: Record<string, number>;
+  }> = {};
+  for (const c of costs.filter((x) => x.attempts > 0)) {
+    const g = (groups[`${c.risk ?? "?"}|${c.size ?? "?"}`] ??= {
+      tasks: 0, accepted: 0, first_attempt_success: 0, escalations: 0, executor_usd: 0, orchestrator_usd: 0, total_usd: 0, usd_per_accepted: null, quota_observed: {},
+    });
+    g.tasks += 1;
+    if (c.accepted) g.accepted += 1;
+    if (c.first_attempt_success) g.first_attempt_success += 1;
+    g.escalations += c.escalations;
+    g.executor_usd += c.executor_usd;
+    g.orchestrator_usd += c.orchestrator_usd;
+    g.total_usd += c.total_usd;
+    for (const [pool, d] of Object.entries(c.quota_observed)) g.quota_observed[pool] = (g.quota_observed[pool] ?? 0) + d;
+  }
+  for (const g of Object.values(groups)) {
+    g.usd_per_accepted = g.accepted ? r2(g.total_usd / g.accepted) : null;
+    g.executor_usd = r2(g.executor_usd);
+    g.orchestrator_usd = r2(g.orchestrator_usd);
+    g.total_usd = r2(g.total_usd);
+    for (const k of Object.keys(g.quota_observed)) g.quota_observed[k] = Math.round(g.quota_observed[k] * 1000) / 1000;
+  }
+  return groups;
+}
+
+/** Remaining share as last reported (windows or manual value), without local spend; undefined if unknown or reset. */
+export function observedRemaining(s: PoolState, now: Date): { remaining: number; at: string } | undefined {
+  if (!s.reported_at) return undefined;
+  if (s.windows?.length) {
+    const r = remainingFromWindows(s.windows, now);
+    return r ? { remaining: r.remaining, at: s.reported_at } : undefined;
+  }
+  if (typeof s.remaining !== "number") return undefined;
+  if (s.resets_at && new Date(s.resets_at) <= now) return undefined;
+  return { remaining: s.remaining, at: s.reported_at };
+}
+
+/**
+ * Observed drop of remaining share for an attempt: only when the quota was re-read after the attempt was
+ * planned. A negative drop means a window reset in between and is not a usable measurement.
+ */
+export function quotaDelta(a: Pick<AttemptRecord, "quota_before" | "quota_before_at">, after: { remaining: number; at: string } | undefined): number | null {
+  if (a.quota_before === null || !a.quota_before_at || !after) return null;
+  if (!(Date.parse(after.at) > Date.parse(a.quota_before_at))) return null;
+  const d = a.quota_before - after.remaining;
+  return d < 0 ? null : Math.round(d * 10_000) / 10_000;
 }
 
 // ---- migration of the pre-SQLite state.json / log.jsonl ----------------------------------------------
@@ -518,18 +730,24 @@ export interface StatsCell {
 }
 
 export interface StatsRow {
-  family?: string;
+  providerInstanceId?: string;
+  model?: string;
+  effort?: string;
   task_type?: string;
+  risk?: string;
   outcome?: string | null;
 }
 
-/** Success statistics per `${family}|${task_type}` built from finished attempts. */
+/**
+ * Success statistics per cell `statsKey(instance, model, effort, task_type, risk)` from finished executor
+ * attempts. Cells are this narrow so that outcomes at one effort or via one provider do not move another.
+ */
 export function buildStats(rows: StatsRow[]): Record<string, StatsCell> {
   const acc: Record<string, { n: number; sum: number }> = {};
   for (const e of rows) {
     const outcome = e.outcome as Outcome | undefined;
-    if (!e.family || !e.task_type || !outcome || !(outcome in OUTCOME_SCORE)) continue;
-    const k = `${e.family}|${e.task_type}`;
+    if (!e.providerInstanceId || !e.model || !e.effort || !e.task_type || !e.risk || !outcome || !(outcome in OUTCOME_SCORE)) continue;
+    const k = statsKey(e.providerInstanceId, e.model, e.effort, e.task_type, e.risk);
     acc[k] ??= { n: 0, sum: 0 };
     acc[k].n += 1;
     acc[k].sum += OUTCOME_SCORE[outcome];

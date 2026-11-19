@@ -36,6 +36,12 @@ export type Outcome = (typeof OUTCOMES)[number];
 
 export type ScoreKind = "independent" | "vendor" | "derived";
 
+export const LEARNING_MODES = ["shadow", "active"] as const;
+export type LearningMode = (typeof LEARNING_MODES)[number];
+
+export const EXPECTED_COST_MODES = ["off", "shadow", "active"] as const;
+export type ExpectedCostMode = (typeof EXPECTED_COST_MODES)[number];
+
 /** Where a pool's remaining quota is read from automatically. */
 export const USAGE_SOURCES = ["claude_code", "codex", "none"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
@@ -139,7 +145,14 @@ export interface RouterConfig {
     source_weight: Record<ScoreKind, number>;
     learning_prior_weight: number;
     min_outcomes_for_learning: number;
+    /**
+     * Safety margin (share of a window) subtracted on top of the task's estimated share before comparing
+     * with the pool reserve. Wider when the quota estimate is less reliable: manual reports and old values.
+     */
+    quota_margin: { auto: number; manual: number; per_hour: number; max: number };
   };
+  /** How own outcome history and expected cost take part in the choice (shadow = computed and logged only). */
+  learning: { mode: LearningMode; expected_cost: ExpectedCostMode };
   task_benchmarks: Record<TaskType, Record<string, number>>;
   providers: Record<string, ProviderConfig>;
   pools: Record<string, PoolConfig>;
@@ -203,9 +216,20 @@ export interface Candidate {
   below_threshold: boolean;
   est_tokens: number;
   est_api_usd: number;
+  /** Expected API-equivalent USD including a possible escalation: est + (1 − p_success) × escalation cost. */
+  exp_api_usd: number;
+  /** Rough success probability: own success rate if learned, otherwise fit as a proxy. */
+  p_success: number;
   utility: number;
-  pool: { key: string; label: string; remaining: number; known: boolean; remaining_after: number };
-  evidence: { measured: string[]; imputed: string[]; learned?: { n: number; score: number } };
+  /** `margin` is the safety margin used in the reserve check (0 for unknown pools). */
+  pool: { key: string; label: string; remaining: number; known: boolean; remaining_after: number; margin: number };
+  evidence: {
+    measured: string[];
+    imputed: string[];
+    /** Measured scores older than data_stale_after_days (or undated), as "benchmark (date)". */
+    stale: string[];
+    learned?: { n: number; score: number };
+  };
   reasons: string[];
   /** True only when instance, model and effort of the current thread are all known and match. */
   same_as_current: boolean;
@@ -222,4 +246,22 @@ export interface Recommendation {
   excluded: Array<{ model_key: string; reason: string }>;
   warnings: string[];
   card_markdown: string;
+  /** Alternative choices computed in shadow mode, stored in the decision journal only. */
+  shadow?: ShadowInfo;
+}
+
+/** Top of an alternative (shadow) ranking compared with the real one. */
+export interface ShadowVariant {
+  top: { model_key: string; effort: Effort } | null;
+  /** True when the variant's first candidate (model or effort) differs from the real one. */
+  changed: boolean;
+  /** Candidates whose fit was adjusted by own history (learning variant only). */
+  learned_cells: number;
+  candidates: Array<{ rank: number; model_key: string; effort: Effort; fit: number; est_api_usd: number; exp_api_usd: number; utility: number }>;
+}
+
+export interface ShadowInfo {
+  learning_mode: LearningMode;
+  expected_cost_mode: ExpectedCostMode;
+  variants: { learning?: ShadowVariant; expected_cost?: ShadowVariant };
 }

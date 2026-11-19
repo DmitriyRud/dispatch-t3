@@ -4,9 +4,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { loadConfig, resolvePaths } from "./config.ts";
 import { approve, estimateAttemptUsd, planEscalation } from "./approval.ts";
-import { recommend } from "./router.ts";
-import { Store, buildStats, poolStatuses } from "./store.ts";
+import { round, routeTask } from "./router.ts";
+import { Store, aggregateTaskCosts, buildStats, poolStatuses } from "./store.ts";
 import { syncPools, type SyncResult } from "./usage.ts";
+import type { DecisionRecord } from "./store.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
 const VERSION = "0.1.0";
@@ -72,7 +73,7 @@ server.registerTool(
       const c = await cfg();
       const synced = await autoSync(c);
       const now = new Date();
-      const rec = recommend(c, input, {
+      const rec = routeTask(c, input, {
         now,
         pools: poolStatuses(c, store.readState(), now),
         stats: buildStats(store.outcomeRows()),
@@ -88,8 +89,8 @@ server.registerTool(
           label: x.label,
           effort: x.effort,
           target: x.target,
-          fit: x.fit,
-          est_api_usd: x.est_api_usd,
+          fit: round(x.fit),
+          est_api_usd: round(x.est_api_usd),
           below_threshold: x.below_threshold,
           same_as_current: x.same_as_current,
           availability: x.availability,
@@ -132,6 +133,8 @@ server.registerTool(
       const c = await cfg();
       const decision = store.getDecision(input.decision_id);
       if (!decision) return fail(`decision_id ${input.decision_id} not found`);
+      // Fresh quota for the "before" snapshot of the planned attempt.
+      await autoSync(c);
       const result = store.attempts(input.decision_id).some((a) => a.outcome)
         ? planEscalation(c, store, decision, input, new Date())
         : approve(c, store, decision, input, new Date());
@@ -158,7 +161,13 @@ server.registerTool(
       model_key: z.string().optional().describe("Only if approve_executor was not called: config model key that actually ran"),
       effort: z.enum(EFFORTS).optional().describe("Only if approve_executor was not called: effort that actually ran"),
       rank: z.number().int().min(1).max(3).optional().describe("Only if approve_executor was not called: rank of the candidate that ran"),
-      actual_tokens: z.number().int().positive().optional().describe("Total tokens used, if known"),
+      actual_tokens: z.number().int().positive().optional().describe("Total tokens used by the executor attempt, if known"),
+      orchestrator_tokens: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Tokens used by THIS (orchestrating) thread for routing and coordination, if known. Recorded once per decision; skip when the work ran in this thread"),
       note: z.string().optional(),
     },
   },
@@ -184,6 +193,8 @@ server.registerTool(
         n = planned.attempt;
       }
 
+      // Fresh quota for the "after" snapshot (observed quota change of the attempt).
+      await autoSync(c);
       const planned = store.getAttempt(input.decision_id, n)!;
       const model = c.models.find((m) => m.key === planned.model_key);
       let usd = planned.outcome ? (planned.api_usd ?? 0) : estimateAttemptUsd(c, decision, planned);
@@ -193,6 +204,7 @@ server.registerTool(
       }
       const { attempt, duplicate } = store.finishAttempt(input.decision_id, n, { outcome: input.outcome, api_usd: usd, actual_tokens: input.actual_tokens, note: input.note }, now);
       if (duplicate) warnings.push(`attempt ${n} was already logged as ${attempt.outcome}; nothing was changed or charged.`);
+      const orchestrator = input.orchestrator_tokens ? logOrchestrator(c, decision, input.orchestrator_tokens, now, warnings) : undefined;
       return text({
         ok: true,
         duplicate,
@@ -202,7 +214,9 @@ server.registerTool(
         effort: attempt.effort,
         outcome: attempt.outcome,
         pool: attempt.pool,
-        spent_usd_added: duplicate ? 0 : Math.round((attempt.api_usd ?? 0) * 100) / 100,
+        spent_usd_added: duplicate ? 0 : round(attempt.api_usd ?? 0),
+        quota_delta: attempt.quota_delta,
+        orchestrator,
         warnings,
       });
     } catch (e) {
@@ -210,6 +224,40 @@ server.registerTool(
     }
   },
 );
+
+/** Records the orchestrating thread's usage (attempt 0) when its model is known and differs from the executor. */
+function logOrchestrator(c: RouterConfig, decision: DecisionRecord, tokens: number, now: Date, warnings: string[]) {
+  const cur = decision.task.current;
+  if (store.getApproval(decision.decision_id)?.same_as_current) {
+    warnings.push("orchestrator_tokens ignored: the work ran in this thread, so it is already the executor attempt.");
+    return undefined;
+  }
+  const p = Object.values(c.providers).find((x) => x.providerInstanceId === cur?.providerInstanceId);
+  const m = p && c.models.find((x) => x.provider === p.key && x.model === cur?.model);
+  if (!m || !cur?.providerInstanceId) {
+    warnings.push("orchestrator_tokens ignored: pass `current` (providerInstanceId and model of this thread) to recommend_executor so its pool and price are known.");
+    return undefined;
+  }
+  const usd = (tokens / 1e6) * (c.input_share * m.price.input + (1 - c.input_share) * m.price.output);
+  const { attempt, duplicate } = store.recordOrchestrator(
+    decision.decision_id,
+    {
+      model_key: m.key,
+      family: m.family,
+      pool: m.pool,
+      providerInstanceId: cur.providerInstanceId,
+      model: m.model,
+      effort: cur.effort ?? "medium",
+      task_type: decision.task.task_type ?? "unknown",
+      risk: decision.task.risk ?? "unknown",
+      target: null,
+    },
+    { api_usd: usd, actual_tokens: tokens },
+    now,
+  );
+  if (duplicate) warnings.push("orchestrator usage was already logged for this decision; nothing was changed or charged.");
+  return { model_key: attempt.model_key, pool: attempt.pool, api_usd: round(attempt.api_usd ?? 0), duplicate };
+}
 
 server.registerTool(
   "update_quota",
@@ -307,6 +355,7 @@ server.registerTool(
         version: VERSION,
         profile: c.profile,
         benchmarks_as_of: c.benchmarks_as_of,
+        learning: c.learning,
         paths,
         pools: poolStatuses(c, store.readState(), now),
         models: c.models.map((m) => ({ key: m.key, enabled: m.enabled, provider: m.provider, model: m.model, pool: m.pool, efforts: m.efforts })),
@@ -322,18 +371,35 @@ server.registerTool(
   {
     title: "Routing statistics",
     description:
-      "Decision, approval and attempt counts, user overrides (approvals whose choice is not the first candidate), " +
-      "outcomes, total API-equivalent spend and success statistics per model family and task type.",
-    inputSchema: {},
+      "Decision, approval and attempt counts, user overrides (approvals whose choice is not the first candidate), outcomes, " +
+      "total API-equivalent spend, cost per task (all attempts + orchestrator, grouped by risk × size, observed quota change separately), " +
+      "shadow-mode comparisons and success statistics per instance × model × effort × task type × risk. " +
+      "With decision_id: the full cost breakdown of that one task.",
+    inputSchema: {
+      decision_id: z.string().optional().describe("Show the cost breakdown of this task only"),
+    },
   },
-  async () => {
+  async ({ decision_id }) => {
     try {
+      if (decision_id) {
+        const [cost] = store.taskCosts(decision_id);
+        if (!cost) return fail(`decision_id ${decision_id} not found`);
+        return text({
+          ...cost,
+          approval: store.getApproval(decision_id) ?? null,
+          attempts: store.attempts(decision_id),
+          orchestrator: store.getAttempt(decision_id, 0) ?? null,
+          shadow: store.getDecision(decision_id)?.shadow ?? null,
+        });
+      }
       const summary = store.summary();
       const a = summary.approvals;
       return text({
         ...summary,
         user_overrides: a.alternative + a.custom + a.declined,
-        by_family_and_task: buildStats(store.outcomeRows()),
+        task_cost_by_risk_and_size: aggregateTaskCosts(store.taskCosts()),
+        shadow: store.shadowSummary(),
+        by_executor_and_task: buildStats(store.outcomeRows()),
       });
     } catch (e) {
       return fail((e as Error).message);
