@@ -1,7 +1,8 @@
 // Shared types and enumerations. Keep this file free of runtime logic beyond constants
 // so it stays compatible with Node's built-in type stripping (no enums, no namespaces).
 
-export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+// `ultra` (Codex): maximum reasoning with automatic task delegation; above `policy.max_effort: max` by default.
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
 export const TASK_TYPES = [
@@ -75,15 +76,25 @@ export interface PoolConfig {
 
 /** Where a model field's effective value came from (see src/catalog.ts). */
 export interface FieldOrigin {
-  /** yaml = set by hand in config/router.yaml; catalog:<source> = catalog overlay; default = neither. */
+  /** yaml = from config/router.yaml; catalog:<source> = catalog overlay; default = neither. */
   source: string;
+  /** The YAML value is pinned (`pinned:` in the model) and always wins over the catalog. */
+  pinned?: boolean;
+  /** YAML seed value that the catalog value replaced. */
+  seed?: unknown;
   /** Date of the catalog value. */
   date?: string;
   expires?: string;
   note?: string;
-  /** Catalog value hidden by a manual YAML value. */
+  /** Catalog value not applied (pinned YAML value, change above catalog_sync.max_price_change, temporary price). */
   shadowed?: { value: unknown; source: string; date?: string; expires?: string };
 }
+
+export const PINNABLE_FIELDS = ["price", "efforts", "label"] as const;
+export type PinnableField = (typeof PINNABLE_FIELDS)[number];
+
+export const PRICE_SOURCES = ["litellm", "openrouter"] as const;
+export type PriceSource = (typeof PRICE_SOURCES)[number];
 
 export interface ModelConfig {
   key: string;
@@ -105,6 +116,12 @@ export interface ModelConfig {
   notes?: string;
   /** Origin of the fields the catalog may supply: price.input, price.output, efforts, label. */
   origin?: Record<string, FieldOrigin>;
+  /** YAML fields that always win over the catalog: price | efforts | label. Other YAML values are seeds. */
+  pinned: PinnableField[];
+  /** Known temporary price: a source price equal to it is stored with `expires: until` and never becomes permanent. */
+  promo?: { price: { input: number; output: number }; until: string };
+  /** Ids of this model in price sources; null disables a source. Defaults: see sourceIds() in src/refresh.ts. */
+  source_ids?: { openrouter?: string | null; litellm?: string | null };
 }
 
 export interface BenchmarkDef {
@@ -138,6 +155,15 @@ export interface RouterConfig {
   data_stale_after_days: number;
   /** Automatic quota reading for pools with a usage_source. */
   quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number };
+  /** Catalog refresh: price sources in priority order, Codex models cache, max automatic price change. */
+  catalog_sync: {
+    timeout_ms: number;
+    price_sources: PriceSource[];
+    /** Path to Codex CLI's models cache; default $CODEX_HOME/models_cache.json or ~/.codex/models_cache.json. */
+    codex_models_cache?: string;
+    /** A catalog price that differs from the YAML seed by more than this share is not applied, only warned about. */
+    max_price_change: number;
+  };
   profiles: Record<Profile, ProfileWeights>;
   thresholds: Record<Risk, number>;
   size_threshold_shift: Record<Size, number>;

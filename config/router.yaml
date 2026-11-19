@@ -18,6 +18,18 @@ quota_sync:
   max_age_minutes: 5
   timeout_ms: 4000
 
+# Catalog overlay (~/.dispatch-t3/catalog.json): prices from LiteLLM / OpenRouter and Codex effort levels
+# from ~/.codex/models_cache.json, refreshed by the refresh_catalog tool or `npm run refresh-catalog`.
+# Model values below are seeds: the catalog replaces them, except
+#   - fields listed in a model's `pinned: [price, efforts, label]` (manual, always win);
+#   - a price that differs from the seed by more than max_price_change (shown as a warning instead);
+#   - a temporary price declared in `promo` (stored with an end date, never replaces the seed).
+catalog_sync:
+  timeout_ms: 15000
+  price_sources: [litellm, openrouter]   # priority order; LiteLLM mirrors vendor price lists
+  max_price_change: 0.10
+  # codex_models_cache: ~/.codex/models_cache.json   # default: $CODEX_HOME/models_cache.json
+
 # Among candidates that clear the threshold:
 # utility = quality*headroom − cost*log_cost − quota*quota_pressure − uncertainty_penalty*share_of_missing_benchmarks
 # headroom = (fit − threshold) / headroom_scale, capped at 1
@@ -34,11 +46,12 @@ task_threshold_shift: { docs: -0.08, research: -0.05, tests: -0.03, architecture
 
 # Rough total tokens per task at medium effort (input + output, incl. tool results).
 est_tokens: { small: 40000, medium: 150000, large: 500000 }
-effort_token_multiplier: { low: 0.6, medium: 1.0, high: 1.6, xhigh: 2.4, max: 3.5 }
+effort_token_multiplier: { low: 0.6, medium: 1.0, high: 1.6, xhigh: 2.4, max: 3.5, ultra: 5.0 }
 input_share: 0.85       # agentic sessions are input-heavy; used to blend input/output prices
 
 # Share of the model's best quality reached at each effort (relative to high = 1.0).
-default_effort_curve: { low: 0.86, medium: 0.94, high: 1.0, xhigh: 1.02, max: 1.03 }
+# ultra (Codex: max reasoning + automatic task delegation) is above policy.max_effort=max, so it is never recommended by default.
+default_effort_curve: { low: 0.86, medium: 0.94, high: 1.0, xhigh: 1.02, max: 1.03, ultra: 1.035 }
 
 policy:
   max_effort: max                 # hard cap for every recommendation
@@ -88,7 +101,7 @@ providers:
     providerInstanceId: codex
     driver_kind: codex
     effort_option_id: reasoningEffort          # Codex models expose `reasoningEffort` (t3code #32850)
-    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh, max: max }
+    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh, max: max, ultra: ultra }
   claude:
     label: Claude Code
     providerInstanceId: claudeAgent
@@ -230,7 +243,8 @@ models:
     pool: google-ai-pro-argon
     prior: 0.92
     efforts: [low, medium, high]
-    price: { input: 4.0, output: 20.0 }          # $2/$10 intro until 2026-11-30
+    price: { input: 4.0, output: 20.0 }
+    promo: { price: { input: 2.0, output: 10.0 }, until: "2026-11-30" }   # intro price, must not become permanent
     capabilities: [vision, long_context, terminal]
   gemini-4-hydrogen:
     provider: antigravity

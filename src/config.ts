@@ -7,6 +7,8 @@ import {
   EXPECTED_COST_MODES,
   LEARNING_MODES,
   NEEDS,
+  PINNABLE_FIELDS,
+  PRICE_SOURCES,
   PROFILES,
   RISKS,
   SIZES,
@@ -117,6 +119,9 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
     effort_curve: m.effort_curve,
     fallback_only: m.fallback_only === true,
     notes: m.notes,
+    pinned: Array.isArray(m.pinned) ? m.pinned : m.pinned ? [m.pinned] : [],
+    promo: m.promo ? { price: { input: m.promo.price?.input, output: m.promo.price?.output }, until: String(m.promo.until ?? "") } : undefined,
+    source_ids: m.source_ids,
   }));
   const benchmarks: Record<string, BenchmarkDef> = {};
   for (const [key, b] of Object.entries<any>(bench?.benchmarks ?? {})) {
@@ -129,7 +134,8 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       scores[family][bkey] = { value: e.value, kind: e.kind ?? "vendor", date: String(e.date ?? ""), note: e.note };
     }
   }
-  const catalogWarnings = [...catalog.errors, ...applyCatalog(models, yamlHas, providers, catalog.catalog, now)];
+  const maxChange = raw.catalog_sync?.max_price_change ?? 0.1;
+  const catalogWarnings = [...catalog.errors, ...applyCatalog(models, yamlHas, providers, catalog.catalog, now, maxChange)];
   return {
     language: raw.language ?? "ru",
     profile: raw.profile ?? "balanced",
@@ -139,6 +145,12 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       enabled: raw.quota_sync?.enabled ?? true,
       max_age_minutes: raw.quota_sync?.max_age_minutes ?? 5,
       timeout_ms: raw.quota_sync?.timeout_ms ?? 4000,
+    },
+    catalog_sync: {
+      timeout_ms: raw.catalog_sync?.timeout_ms ?? 15000,
+      price_sources: raw.catalog_sync?.price_sources ?? ["litellm", "openrouter"],
+      codex_models_cache: raw.catalog_sync?.codex_models_cache,
+      max_price_change: raw.catalog_sync?.max_price_change ?? 0.1,
     },
     profiles: raw.profiles,
     thresholds: raw.thresholds,
@@ -214,6 +226,10 @@ export function validateConfig(cfg: RouterConfig): string[] {
     errors.push(`learning.expected_cost must be ${EXPECTED_COST_MODES.join(" | ")}`);
   if (!(cfg.quota_sync.max_age_minutes >= 0)) errors.push(`quota_sync.max_age_minutes must be >= 0`);
   if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
+  if (!(cfg.catalog_sync.timeout_ms > 0)) errors.push(`catalog_sync.timeout_ms must be > 0`);
+  if (!(cfg.catalog_sync.max_price_change >= 0)) errors.push(`catalog_sync.max_price_change must be >= 0`);
+  if (!Array.isArray(cfg.catalog_sync.price_sources) || cfg.catalog_sync.price_sources.some((s) => !(PRICE_SOURCES as readonly string[]).includes(s)))
+    errors.push(`catalog_sync.price_sources must be a list of ${PRICE_SOURCES.join(" | ")}`);
   for (const p of Object.values(cfg.pools))
     if (!(USAGE_SOURCES as readonly string[]).includes(p.usage_source))
       errors.push(`pools.${p.key}.usage_source must be one of ${USAGE_SOURCES.join(" | ")}`);
@@ -237,6 +253,9 @@ export function validateConfig(cfg: RouterConfig): string[] {
     if (!m.price || !Number.isFinite(m.price.input) || !Number.isFinite(m.price.output))
       errors.push(`models.${m.key}: price.input/output required (in YAML or in the catalog)`);
     for (const c of m.capabilities) if (!(NEEDS as readonly string[]).includes(c)) errors.push(`models.${m.key}: unknown capability '${c}'`);
+    for (const f of m.pinned) if (!(PINNABLE_FIELDS as readonly string[]).includes(f)) errors.push(`models.${m.key}: pinned must list ${PINNABLE_FIELDS.join(" | ")}, got '${f}'`);
+    if (m.promo && (!Number.isFinite(m.promo.price.input) || !Number.isFinite(m.promo.price.output) || !/^\d{4}-\d{2}-\d{2}$/.test(m.promo.until)))
+      errors.push(`models.${m.key}: promo needs price.input, price.output and until (YYYY-MM-DD)`);
   }
   for (const [family, entries] of Object.entries(cfg.scores)) {
     for (const b of Object.keys(entries)) if (!cfg.benchmarks[b]) errors.push(`scores.${family}: unknown benchmark '${b}'`);

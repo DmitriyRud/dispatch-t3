@@ -37,6 +37,8 @@ description: Use at the START of every new coding task, before reading code or e
 8. On a usage/rate-limit error call `mark_rate_limited`; if the user tells you
    remaining quota, call `update_quota`. Claude Pro and ChatGPT Plus quotas are read
    automatically from the local CLI logins; `sync_quota` forces a refresh.
+9. If the user asks to update model prices or the Codex model list, call `refresh_catalog`
+   and report its `changed` and `warnings`. It never edits the YAML config.
 
 ## Rules
 - Never raise model or effort on your own — propose it and wait for approval.

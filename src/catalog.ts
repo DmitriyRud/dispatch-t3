@@ -1,8 +1,8 @@
 // Catalog overlay: objective model data (prices, effort levels, labels) collected automatically from
 // external sources and stored in <stateDir>/catalog.json, separately from the hand-edited YAML.
-// Every field carries its own value, source and date. When the config is loaded, a value set in YAML
-// (manual) always wins over the catalog; the catalog only fills fields that YAML leaves out.
-// The router never rewrites YAML itself.
+// Every field carries its own value, source and date. YAML values are seeds that the catalog may replace
+// (prices only within catalog_sync.max_price_change); fields listed in a model's `pinned` are manual and
+// always win. The router never rewrites YAML itself. See applyCatalog() and src/refresh.ts.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
@@ -141,9 +141,17 @@ const originOf = (e: CatalogEntry, extra: Partial<FieldOrigin> = {}): FieldOrigi
   ...extra,
 });
 
+const pinKey = (field: CatalogField) => (field.startsWith("price.") ? "price" : field) as ModelConfig["pinned"][number];
+const priceSide = (field: CatalogField) => (field === "price.input" ? "input" : "output");
+const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
+
 /**
- * Fills model fields that YAML leaves out from the catalog and records where every overlay field came from.
- * `yamlHas` tells which fields were set in YAML (manual values win). Mutates `models`; returns warnings.
+ * Applies the catalog to the models and records where every overlay field came from (`m.origin`).
+ * - A field listed in the model's `pinned` keeps its YAML value; the catalog value is only shown in `shadowed`.
+ * - Other YAML values are seeds: the catalog replaces them, except a price that changes by more than
+ *   `maxPriceChange` (shown in a warning instead) or a temporary price with `expires` (never replaces a seed).
+ * - Fields missing in YAML are filled from the catalog.
+ * Expired entries are never applied. Mutates `models`; returns warnings.
  */
 export function applyCatalog(
   models: ModelConfig[],
@@ -151,50 +159,76 @@ export function applyCatalog(
   providers: Record<string, ProviderConfig>,
   catalog: Catalog,
   now: Date,
+  maxPriceChange = 0.1,
 ): string[] {
   const warnings: string[] = [];
   for (const m of models) {
-    const manual = yamlHas.get(m.key) ?? new Set<CatalogField>();
+    const inYaml = yamlHas.get(m.key) ?? new Set<CatalogField>();
     const provider = providers[m.provider];
     const instance = provider?.providerInstanceId;
     const origin: Partial<Record<CatalogField, FieldOrigin>> = {};
     for (const field of CATALOG_FIELDS) {
       const e = lookup(catalog, instance, m.model, field);
-      const usable = e && !isExpired(e, now) ? e : undefined;
-      if (manual.has(field)) {
-        // YAML wins; keep the catalog value visible so differences can be spotted.
-        origin[field] = { source: "yaml", ...(usable ? { shadowed: { value: usable.value, ...originOf(usable) } } : {}) };
-        continue;
-      }
+      const seed = inYaml.has(field);
+      const base: FieldOrigin = seed ? { source: "yaml" } : { source: "default" };
       if (!e) {
-        origin[field] = { source: "default" };
+        origin[field] = base;
         continue;
       }
-      if (!usable) {
+      if (isExpired(e, now)) {
         warnings.push(`catalog ${m.model}.${field} (${e.source}) expired on ${e.expires}; not applied`);
-        origin[field] = { source: "default", note: `catalog value from ${e.source} expired on ${e.expires}` };
+        origin[field] = { ...base, note: `catalog value from ${e.source} expired on ${e.expires}` };
+        continue;
+      }
+      const shadowed = { value: e.value, ...originOf(e) };
+      if (seed && m.pinned.includes(pinKey(field))) {
+        origin[field] = { source: "yaml", pinned: true, shadowed };
         continue;
       }
       if (field === "efforts") {
-        const values = usable.value as string[];
+        const values = e.value as string[];
         // Only levels the router knows and the provider can pass on (effort_values); a catalog must not break the config.
         const ok = (v: string): v is Effort => (EFFORTS as readonly string[]).includes(v) && !!provider?.effort_values[v as Effort];
         const known = values.filter(ok);
         const dropped = values.filter((v) => !ok(v));
         if (!known.length) {
           warnings.push(`catalog ${m.model}.efforts (${e.source}) has no effort levels the router and provider know: ${values.join(", ")}`);
-          origin[field] = { source: "default", note: `catalog efforts from ${e.source} unusable: ${values.join(", ")}` };
+          origin[field] = { ...base, shadowed, note: "no usable effort levels in the catalog" };
           continue;
         }
+        const before = m.efforts;
         m.efforts = known;
-        origin[field] = originOf(usable, dropped.length ? { note: `levels unknown to the router or provider ignored: ${dropped.join(", ")}` } : {});
+        origin[field] = originOf(e, {
+          ...(seed && before.join() !== known.join() ? { seed: before } : {}),
+          ...(dropped.length ? { note: `levels unknown to the router or provider ignored: ${dropped.join(", ")}` } : {}),
+        });
       } else if (field === "label") {
-        m.label = usable.value as string;
-        origin[field] = originOf(usable);
+        const before = m.label;
+        m.label = e.value as string;
+        origin[field] = originOf(e, seed && before !== m.label ? { seed: before } : {});
       } else {
-        const side = field === "price.input" ? "input" : "output";
-        m.price = { ...(m.price ?? { input: NaN, output: NaN }), [side]: usable.value as number };
-        origin[field] = originOf(usable);
+        const side = priceSide(field);
+        const next = e.value as number;
+        const current = m.price[side];
+        if (seed) {
+          const change = current > 0 ? Math.abs(next - current) / current : next === current ? 0 : Infinity;
+          if (e.expires) {
+            // A temporary (promo) price never replaces the regular one silently.
+            origin[field] = { source: "yaml", shadowed, note: `temporary price until ${e.expires}, not applied` };
+            continue;
+          }
+          if (change > maxPriceChange + 1e-9) {
+            // Disabled models do not affect choices: the difference is only visible in router_status.
+            if (m.enabled) warnings.push(
+              `${m.key}: ${field} ${next} from ${e.source} differs from config/router.yaml (${current}) by ${pct(change)}, ` +
+                `more than ${pct(maxPriceChange)}; not applied. Check the price and update the YAML (or pin it).`,
+            );
+            origin[field] = { source: "yaml", shadowed, note: `differs by ${pct(change)}, above catalog_sync.max_price_change` };
+            continue;
+          }
+        }
+        m.price = { ...m.price, [side]: next };
+        origin[field] = originOf(e, seed && next !== current ? { seed: current } : {});
       }
     }
     m.origin = origin;
