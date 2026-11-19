@@ -7,9 +7,11 @@ import { after, before, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { parse, stringify } from "yaml";
+import { emptyCatalog, setCatalogField, writeCatalog } from "../src/catalog.ts";
 import { ROOT } from "../src/config.ts";
 
 let client: Client;
+let stateDir: string;
 
 /** Calls a tool and returns its parsed JSON payload; fails the test on transport errors. */
 async function call(name: string, args: Record<string, unknown> = {}): Promise<any> {
@@ -23,6 +25,7 @@ const feature = { task_summary: "Add CSV export", task_type: "feature", size: "m
 
 before(async () => {
   const dir = mkdtempSync(join(tmpdir(), "dispatch-it-"));
+  stateDir = join(dir, "state");
   // Same config as shipped, but without reading real Claude Code / Codex logins.
   const raw = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
   raw.quota_sync = { ...(raw.quota_sync ?? {}), enabled: false };
@@ -34,7 +37,7 @@ before(async () => {
     new StdioClientTransport({
       command: process.execPath,
       args: [join(ROOT, "src", "index.ts")],
-      env: { ...env, DISPATCH_STATE_DIR: join(dir, "state"), DISPATCH_CONFIG: join(dir, "router.yaml") },
+      env: { ...env, DISPATCH_STATE_DIR: stateDir, DISPATCH_CONFIG: join(dir, "router.yaml") },
       stderr: "ignore",
     }),
   );
@@ -159,5 +162,29 @@ describe("stdio integration", () => {
 
     const match = await call("recommend_executor", { ...bugfix, current: { ...current, effort: top.effort } });
     assert.equal(match.candidates.find((c: any) => c.model_key === top.model_key).same_as_current, true);
+  });
+
+  it("Д1: router_status shows the catalog and where each model field comes from", async () => {
+    const before = await call("router_status");
+    assert.equal(before.catalog.models, 0);
+    assert.equal(before.paths.catalog, join(stateDir, "catalog.json"));
+
+    const c = emptyCatalog();
+    setCatalogField(c, "gemini-3.8-flash", "price.input", { value: 0.825, source: "openrouter", date: "2026-11-19" });
+    setCatalogField(c, "gemini-3.8-flash", "label", { value: "Gemini 3.8 Flash", source: "openrouter", date: "2026-11-19" });
+    setCatalogField(c, "broken", "price.input", { value: "x" as any, source: "openrouter", date: "2026-11-19" });
+    writeCatalog(join(stateDir, "catalog.json"), c);
+
+    const status = await call("router_status");
+    assert.equal(status.catalog.models, 2);
+    assert.equal(status.catalog.updated_at, "2026-11-19");
+    assert.ok(status.catalog.warnings.some((w: string) => /broken\.price\.input/.test(w)));
+    const flash = status.models.find((m: any) => m.key === "gemini-3.8-flash");
+    assert.equal(flash.price.input, 0.75);
+    assert.equal(flash.origin["price.input"].source, "yaml");
+    assert.equal(flash.origin["price.input"].shadowed.value, 0.825);
+
+    const rec = await call("recommend_executor", bugfix);
+    assert.ok(rec.warnings.some((w: string) => /broken\.price\.input/.test(w)));
   });
 });

@@ -73,6 +73,18 @@ export interface PoolConfig {
   usage_source: UsageSource;
 }
 
+/** Where a model field's effective value came from (see src/catalog.ts). */
+export interface FieldOrigin {
+  /** yaml = set by hand in config/router.yaml; catalog:<source> = catalog overlay; default = neither. */
+  source: string;
+  /** Date of the catalog value. */
+  date?: string;
+  expires?: string;
+  note?: string;
+  /** Catalog value hidden by a manual YAML value. */
+  shadowed?: { value: unknown; source: string; date?: string; expires?: string };
+}
+
 export interface ModelConfig {
   key: string;
   provider: string;
@@ -91,6 +103,8 @@ export interface ModelConfig {
   /** Only used when no other provider can run the same family (e.g. Claude via Antigravity). */
   fallback_only: boolean;
   notes?: string;
+  /** Origin of the fields the catalog may supply: price.input, price.output, efforts, label. */
+  origin?: Record<string, FieldOrigin>;
 }
 
 export interface BenchmarkDef {
@@ -161,6 +175,8 @@ export interface RouterConfig {
   /** family -> benchmark key -> score */
   scores: Record<string, Record<string, ScoreEntry>>;
   benchmarks_as_of: string;
+  /** Catalog overlay that was applied (path, last update, entry count) and problems found while applying it. */
+  catalog: { path: string | null; updated_at?: string; models: number; warnings: string[] };
 }
 
 export interface AvailableModel {

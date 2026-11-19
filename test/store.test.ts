@@ -12,7 +12,7 @@ import type { RouterConfig, TaskInput } from "../src/types.ts";
 
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig();
+  cfg = await loadConfig({ catalog: null });
 });
 
 const tmp = () => mkdtempSync(join(tmpdir(), "dispatch-store-"));
