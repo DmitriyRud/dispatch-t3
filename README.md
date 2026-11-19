@@ -58,7 +58,7 @@ npm run demo    # рекомендации для нескольких типо�
 
 T3 Code запускает агентов через их родные харнессы, поэтому MCP-сервер регистрируется **в каждом провайдере**, из треда которого вы будете оркестрировать. Везде замените `/ABSOLUTE/PATH/TO` на путь к репозиторию.
 
-**Antigravity внутри T3 Code** работает со своим профилем (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), а не с `~/.gemini`. Поэтому MCP-серверы из `~/.gemini/config/mcp_config.json` в Antigravity-тредах T3 Code не видны: регистрация выше нужна только для `agy` вне T3 Code. Оркестрировать из Antigravity-тредов и так не рекомендуется (см. ниже). Лимиты Antigravity T3 Code читает по токену `antigravity-acp/acp_token.json` в том же профиле. Токен должен появляться после входа через Google в настройках T3 Code, но agy 1.5.12 сохраняет его в Keychain, а не в файл, и тогда в снимке «Sign in with Google to see Antigravity limits» (проверено 2026-11-19). Пока это не исправлено в T3 Code или agy, сообщайте остаток Antigravity через `update_quota`.
+**Antigravity внутри T3 Code** работает со своим профилем (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), а не с `~/.gemini`. Поэтому MCP-серверы из `~/.gemini/config/mcp_config.json` в Antigravity-тредах T3 Code не видны: регистрация выше нужна только для `agy` вне T3 Code. Оркестрировать из Antigravity-тредов и так не рекомендуется (см. ниже). Лимиты Antigravity T3 Code читает по токену `antigravity-acp/acp_token.json` в том же профиле. Токен должен появляться после входа через Google в настройках T3 Code, но agy 1.5.12 сохраняет его в Keychain, а не в файл, и тогда в снимке «Sign in with Google to see Antigravity limits» (проверено 2026-11-19). Поэтому роутер читает лимиты Antigravity сам, из локального хаба `agy --hub` (см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)); если Antigravity не запущен — `update_quota`.
 
 **Node в `command`.** T3 Code запускает агентов со своим окружением, и `node` в его `PATH` может быть старше 22.18 (например, nvm по умолчанию на Node 20): тогда сервер не стартует и инструменты `dispatch` просто не появятся. Укажите в `command` абсолютный путь к Node ≥ 22.18 (`nvm which 22.18` или `which node` в нужном окружении). Для Claude Code удобнее подключить сервер для всех проектов: `claude mcp add -s user dispatch -- /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts`.
 
@@ -73,7 +73,7 @@ T3 Code запускает агентов через их родные харн�
 1. **Инструкция агенту.** Вставьте [templates/AGENTS.md](templates/AGENTS.md) в `AGENTS.md` и/или `CLAUDE.md` проекта. Для Claude можно вместо этого скопировать скилл [skills/dispatch](skills/dispatch/SKILL.md) в `.claude/skills/`.
 2. **Опционально: хук-напоминание для Claude Code.** [templates/claude/settings.json](templates/claude/settings.json) → `.claude/settings.json`. Хук на каждое новое сообщение напоминает агенту о роутинге. T3 Code выполняет проектные хуки Claude (`.claude/settings.json` и `.claude/settings.local.json`), проверено 2026-11-19.
 3. **Сверьте идентификаторы.** Попросите агента вызвать `orchestrator_capabilities` и сравните `providerInstanceId`, id моделей и опции effort с `config/router.yaml` (`providers.*`, `models.*.model`). Если у вас несколько аккаунтов (`claude-work` и т. п.), роутер сопоставит их по `driverKind`, когда агент передаст `available`.
-4. **Лимиты.** Остаток Claude Pro и ChatGPT Plus роутер читает сам: нужно только, чтобы на этой машине был выполнен вход в Claude Code и Codex CLI по подписке (см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)). Остаток Antigravity берётся из снимка T3 Code, пока Antigravity включён в T3 Code. Иначе его можно сообщить самим: например, «остаток Google AI Pro 60%, сброс через 2 часа», и агент вызовет `update_quota`. Без этого лимит считается неизвестным, и карточка об этом предупредит.
+4. **Лимиты.** Остаток Claude Pro и ChatGPT Plus роутер читает сам: нужно только, чтобы на этой машине был выполнен вход в Claude Code и Codex CLI по подписке (см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)). Остаток Antigravity роутер читает из локального хаба Antigravity 2.0, пока запущен Antigravity или `agy`, а без него — из снимка T3 Code. Иначе его можно сообщить самим: например, «остаток Google AI Pro 60%, сброс через 2 часа», и агент вызовет `update_quota`. Без этого лимит считается неизвестным, и карточка об этом предупредит.
 
 **Оркестрируйте из дешёвого треда.** Тред, который классифицирует задачу и делегирует, держите на быстрой модели с низким effort (например, Sonnet 5.5 low или GPT-6.2 Sol low). Иначе экономия уйдёт на сам роутинг. **Не оркестрируйте из Antigravity**: в некоторых версиях T3 Code `delegate_task` в Antigravity-тредах недоступен (t3code#37911).
 
@@ -84,7 +84,7 @@ T3 Code запускает агентов через их родные харн�
 | `recommend_executor` | Топ-3 исполнителя, готовый `target` для `delegate_task`, `card_markdown` для показа |
 | `approve_executor` | Записывает ответ пользователя на карточку (номер варианта, своя модель + effort или отказ) и возвращает `target` для запуска; повторный вызов после неудачной попытки планирует эскалацию |
 | `log_outcome` | Исход попытки (`success / corrected / escalated / failure`); обновляет статистику и локальный расход лимита, записывает наблюдаемое изменение квоты. Необязательный `orchestrator_tokens` добавляет к задаче расход треда-оркестратора. Повторный вызов для той же попытки ничего не списывает |
-| `update_quota` | Остаток пула в % и время до сброса (вручную; нужен в основном для Antigravity) |
+| `update_quota` | Остаток пула в % и время до сброса (вручную; нужен, если источник лимитов недоступен, например Antigravity не запущен) |
 | `sync_quota` | Сразу перечитать лимиты Claude Pro и ChatGPT Plus из локальных логинов |
 | `mark_rate_limited` | Исключить пул до сброса после ошибки лимита |
 | `router_status` | Пулы, модели, свежесть данных, пути к файлам, каталог-оверлей и источник каждой цены и списка effort |
@@ -102,7 +102,7 @@ T3 Code запускает агентов через их родные харн�
 - `models.*`: `enabled`, `prior`, `efforts`, `effort_curve`, `price`, `capabilities`.
 - `policy.quota_margin`: запас к резерву пула на неточность оценки остатка (`auto`, `manual`, `per_hour`, `max`).
 - `learning.mode`: `shadow | active` — влияет ли ваша статистика на выбор; `learning.expected_cost`: `off | shadow | active` — ранжировать ли по ожидаемой стоимости с учётом возможной эскалации.
-- `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | none` или список (первое свежее показание); для `t3_snapshot` — `usage_instance` и шаблоны окон `usage_windows`.
+- `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` или список (первое свежее показание); для `t3_snapshot` — `usage_instance` и шаблоны окон `usage_windows`, для `antigravity_hub` — шаблоны меток моделей `usage_models` (каталог хаба меняется в `quota_sync.antigravity_daemon_dir`).
 - `options_format`: `array` (`[{id, value}]`) или `object` (`{id: value}`), в зависимости от того, что принимает `delegate_task` в вашей версии T3 Code.
 
 Переменные окружения: `DISPATCH_CONFIG`, `DISPATCH_BENCHMARKS`, `DISPATCH_CATALOG` (каталог-оверлей, по умолчанию `catalog.json` в каталоге состояния, см. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-каталог-оверлей)), `DISPATCH_STATE_DIR` (по умолчанию `~/.dispatch-t3`, там лежит база `dispatch.db`; старые `state.json` и `log.jsonl` при первом запуске переносятся в неё и переименовываются в `*.migrated`). Старые имена `ROUTER_*` по-прежнему принимаются. Если `~/.dispatch-t3` ещё нет, а `~/.t3-executor-router` есть, используется старый каталог, так что накопленные данные не теряются.
@@ -113,6 +113,7 @@ T3 Code запускает агентов через их родные харн�
 |---|---|---|
 | Claude Code | Keychain «Claude Code-credentials» через `/usr/bin/security`, запасной вариант — `~/.claude/.credentials.json` (или `$CLAUDE_CONFIG_DIR/.credentials.json`) | `GET https://api.anthropic.com/api/oauth/usage` |
 | Codex CLI | `~/.codex/auth.json` (`tokens.access_token`, `tokens.account_id`; учитывается `$CODEX_HOME`) | `GET https://chatgpt.com/backend-api/wham/usage`; если запрос не удался — последние данные из журналов `~/.codex/sessions` |
+| Antigravity 2.0 | `~/.gemini/antigravity/daemon/hub_<port>.json` (CSRF-токен локального хаба `agy --hub`) | `POST http://127.0.0.1:<port>/…/GetUserStatus`: остаток по каждой модели; только пока Antigravity или `agy` запущен |
 | T3 Code | ничего не читает, кроме снимков `~/.t3/caches/<instanceId>.json` (учитывается `$T3CODE_HOME`) | окна `usageLimits`, которые T3 Code сам получил от провайдера: Antigravity, дополнительные аккаунты и запасной источник для Claude и Codex |
 
 - Значения обновляются перед `recommend_executor` и `router_status`, если они старше `quota_sync.max_age_minutes` (5 минут). После ошибки источник тоже не опрашивается повторно раньше этого срока. `sync_quota` обновляет сразу.
@@ -126,7 +127,7 @@ T3 Code запускает агентов через их родные харн�
 
 - **Бенчмарки — только приор.** Часть цифр vendor-reported, у части моделей нужных бенчмарков нет. Effort-кривые — экспертная оценка. Точность придёт из `log_outcome`.
 - **Классификацию задачи делает агент.** Ошибки классификации ведут к ошибкам выбора.
-- **Остаток лимитов** читается автоматически (см. выше) и между обновлениями уточняется по локальному расходу. Antigravity — только из снимка T3 Code, поэтому данные свежи настолько, насколько недавно T3 Code их перечитал.
+- **Остаток лимитов** читается автоматически (см. выше) и между обновлениями уточняется по локальному расходу. Antigravity — из локального хаба, пока запущен Antigravity 2.0 или `agy`; иначе из снимка T3 Code (при agy 1.5.12 T3 Code лимитов не получает) или через `update_quota`.
 - **Без `delegate_task`** (Orchestrator V2 выключен или тред в Antigravity) рекомендацию применяете вы: переключите модель и effort треда вручную.
 - Модели и тарифы меняются быстро. Цены, модели и уровни effort обновляются в каталоге сами; бенчмарки и цены в `config/*.yaml` еженедельно предлагает PR (см. «Обновление данных»). Роутер предупредит, когда какая-либо оценка, повлиявшая на выбор, старше `data_stale_after_days`, и назовёт её.
 

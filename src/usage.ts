@@ -1,5 +1,6 @@
 // Reads subscription usage straight from the local Claude Code and Codex CLI logins,
-// and (Д9) from the usage windows T3 Code keeps in its provider snapshots (~/.t3/caches/<instanceId>.json).
+// (Д9) from the usage windows T3 Code keeps in its provider snapshots (~/.t3/caches/<instanceId>.json),
+// and from the local Antigravity 2.0 hub (`agy --hub`), which answers on 127.0.0.1 with a CSRF token from its daemon file.
 // Credentials are only READ (never refreshed or written) and are only sent to their own provider.
 // Both endpoints are internal (they back Claude's /usage and Codex's /status) and may change without notice.
 
@@ -21,7 +22,7 @@ export interface UsageSnapshot {
   windows: UsageWindow[];
   /** When the numbers were observed (now for API calls, event time for Codex session logs). */
   observed_at: string;
-  source: "claude-api" | "codex-api" | "codex-sessions" | "t3-snapshot";
+  source: "claude-api" | "codex-api" | "codex-sessions" | "t3-snapshot" | "antigravity-hub";
 }
 
 export interface UsageDeps {
@@ -257,12 +258,134 @@ export function readT3SnapshotUsage(cfg: RouterConfig, pool: PoolConfig, deps: U
   return { windows, observed_at: checkedAt, source: "t3-snapshot" };
 }
 
+// ---------- Antigravity hub (agy --hub) ----------
+
+export const AGY_STATUS_PATH = "/exa.language_server_pb.LanguageServerService/GetUserStatus";
+
+/** Daemon directory of Antigravity 2.0: one hub_<port>.json per running `agy --hub` (csrfToken, httpPort, pid). */
+export const antigravityDaemonDir = (cfg: Pick<RouterConfig, "quota_sync">, deps: Pick<UsageDeps, "home">) =>
+  cfg.quota_sync.antigravity_daemon_dir ?? join(deps.home, ".gemini", "antigravity", "daemon");
+
+interface HubFile {
+  file: string;
+  mtime: number;
+  csrf: string;
+  port: number;
+}
+
+/** Hub connection files, newest first; unreadable or incomplete files are skipped. */
+export function readHubFiles(dir: string): HubFile[] {
+  if (!existsSync(dir)) return [];
+  const out: HubFile[] = [];
+  for (const name of readdirSync(dir)) {
+    if (!/^hub_\d+\.json$/.test(name)) continue;
+    const file = join(dir, name);
+    try {
+      const body = JSON.parse(readFileSync(file, "utf8"));
+      const port = Number(body?.httpPort);
+      if (typeof body?.csrfToken === "string" && body.csrfToken && Number.isInteger(port) && port > 0 && port < 65536)
+        out.push({ file, mtime: statSync(file).mtimeMs, csrf: body.csrfToken, port });
+    } catch {
+      // a half-written or foreign file: try the others
+    }
+  }
+  return out.sort((a, b) => b.mtime - a.mtime);
+}
+
+export interface HubQuota {
+  label: string;
+  /** Remaining share 0..1 after normalisation. */
+  remaining: number;
+  resets_at?: string;
+}
+
+/**
+ * Per-model quotas from GetUserStatus (`userStatus.cascadeModelConfigData.clientModelConfigs[].quotaInfo`).
+ * Only labels and quotas are read; account fields (email, name, picture) are never touched.
+ * - `quotaInfo: {}` → the model is not metered: skipped;
+ * - `resetTime` without `remainingFraction` → exhausted (protobuf drops 0.0 from JSON);
+ * - `resetTime` in the past → the window has reset: full.
+ */
+export function parseHubQuotas(body: any, now: Date): HubQuota[] {
+  const configs = body?.userStatus?.cascadeModelConfigData?.clientModelConfigs;
+  if (!Array.isArray(configs)) throw new Error("Antigravity hub answer has no clientModelConfigs (format changed?)");
+  const out: HubQuota[] = [];
+  for (const c of configs) {
+    const label = typeof c?.label === "string" ? c.label : undefined;
+    const q = c?.quotaInfo;
+    if (!label || !q || typeof q !== "object") continue;
+    const resetsAt = isoOrUndef(q.resetTime);
+    const fraction = typeof q.remainingFraction === "number" && Number.isFinite(q.remainingFraction) ? q.remainingFraction : undefined;
+    if (fraction === undefined && !resetsAt) continue;
+    let remaining = Math.min(1, Math.max(0, fraction ?? 0));
+    if (resetsAt && Date.parse(resetsAt) <= now.getTime()) remaining = 1;
+    out.push({ label, remaining, ...(resetsAt && Date.parse(resetsAt) > now.getTime() ? { resets_at: resetsAt } : {}) });
+  }
+  return out;
+}
+
+/** The pool's windows: one per distinct (remaining, reset) among its models, named after the first model of each. */
+export function hubWindows(quotas: HubQuota[], patterns: string[]): UsageWindow[] {
+  const groups = new Map<string, { label: string; used: number; resets_at?: string; models: number }>();
+  for (const q of quotas) {
+    if (!matchesWindowPatterns(q.label, patterns)) continue;
+    const key = `${q.remaining.toFixed(4)}|${q.resets_at ?? ""}`;
+    const g = groups.get(key);
+    if (g) g.models++;
+    else groups.set(key, { label: q.label, used: 1 - q.remaining, resets_at: q.resets_at, models: 1 });
+  }
+  return [...groups.values()].map((g) => ({ name: `antigravity: ${g.label}${g.models > 1 ? ` +${g.models - 1}` : ""}`, used: g.used, resets_at: g.resets_at }));
+}
+
+async function postHubStatus(deps: UsageDeps, hub: HubFile): Promise<any> {
+  // Plain HTTP on the loopback port: no TLS bypass for the hub's self-signed certificate is needed.
+  const res = await deps.fetch(`http://127.0.0.1:${hub.port}${AGY_STATUS_PATH}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Connect-Protocol-Version": "1", "X-Codeium-Csrf-Token": hub.csrf },
+    body: JSON.stringify({ metadata: { ideName: "antigravity", extensionName: "antigravity", locale: "en" } }),
+    redirect: "error",
+    signal: AbortSignal.timeout(deps.timeoutMs),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} from the Antigravity hub on port ${hub.port}`);
+  return res.json();
+}
+
+/** Usage of one pool from the newest running Antigravity hub; stale daemon files of closed hubs are skipped. */
+export async function readAntigravityHubUsage(cfg: RouterConfig, pool: PoolConfig, deps: UsageDeps): Promise<UsageSnapshot> {
+  if (!pool.usage_models?.length) throw new Error(`pool ${pool.key} has no usage_models for antigravity_hub`);
+  const dir = antigravityDaemonDir(cfg, deps);
+  const hubs = readHubFiles(dir);
+  // Antigravity simply not running is a normal state, not a broken source: no warning on every call.
+  if (!hubs.length) throw new SourceUnavailable(`no Antigravity hub found in ${dir}; start Antigravity 2.0 or agy`);
+  const errors: string[] = [];
+  let refused = 0;
+  for (const hub of hubs) {
+    let body: any;
+    try {
+      body = await postHubStatus(deps, hub);
+    } catch (e) {
+      const cause = (e as any)?.cause?.code ?? (e as Error).name;
+      if (cause === "ECONNREFUSED") refused++;
+      errors.push(/^HTTP /.test((e as Error).message) ? (e as Error).message : `port ${hub.port}: ${cause}`);
+      continue;
+    }
+    const now = deps.now();
+    const windows = hubWindows(parseHubQuotas(body, now), pool.usage_models);
+    if (!windows.length) throw new Error(`Antigravity hub reports no quota for models matching ${pool.usage_models.join(", ")}`);
+    return { windows, observed_at: now.toISOString(), source: "antigravity-hub" };
+  }
+  const message = `no running Antigravity hub answered (${errors.join("; ")})`;
+  // Only daemon files of closed hubs left: Antigravity is not running.
+  throw refused === hubs.length ? new SourceUnavailable(message) : new Error(message);
+}
+
 // ---------- Pool sync ----------
 
 export async function fetchUsage(source: UsageSource, deps: UsageDeps, ctx?: { cfg: RouterConfig; pool: PoolConfig }): Promise<UsageSnapshot> {
   if (source === "claude_code") return fetchClaudeUsage(deps);
   if (source === "codex") return fetchCodexUsage(deps);
   if (source === "t3_snapshot" && ctx) return readT3SnapshotUsage(ctx.cfg, ctx.pool, deps);
+  if (source === "antigravity_hub" && ctx) return readAntigravityHubUsage(ctx.cfg, ctx.pool, deps);
   throw new Error(`unknown usage_source '${source}'`);
 }
 

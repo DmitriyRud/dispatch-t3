@@ -129,6 +129,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       usage_sources: Array.isArray(p.usage_source) ? p.usage_source : [p.usage_source ?? "none"],
       ...(p.usage_instance ? { usage_instance: String(p.usage_instance) } : {}),
       ...(p.usage_windows ? { usage_windows: (Array.isArray(p.usage_windows) ? p.usage_windows : [p.usage_windows]).map(String) } : {}),
+      ...(p.usage_models ? { usage_models: (Array.isArray(p.usage_models) ? p.usage_models : [p.usage_models]).map(String) } : {}),
     };
   }
   // Fields set by hand in YAML; they win over the catalog.
@@ -191,6 +192,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       enabled: raw.quota_sync?.enabled ?? true,
       max_age_minutes: raw.quota_sync?.max_age_minutes ?? 5,
       timeout_ms: raw.quota_sync?.timeout_ms ?? 4000,
+      ...(raw.quota_sync?.antigravity_daemon_dir ? { antigravity_daemon_dir: String(raw.quota_sync.antigravity_daemon_dir) } : {}),
     },
     catalog_refresh: {
       enabled: raw.catalog_refresh?.enabled ?? true,
@@ -309,6 +311,8 @@ export function validateConfig(cfg: RouterConfig): string[] {
       if (instances.length !== 1)
         errors.push(`pools.${p.key}: usage_source t3_snapshot needs usage_instance (the pool's models run on ${instances.length ? instances.join(", ") : "no instance"})`);
     }
+    if (p.usage_sources.includes("antigravity_hub") && !p.usage_models?.some((m) => !m.startsWith("!")))
+      errors.push(`pools.${p.key}: usage_source antigravity_hub needs usage_models (model label patterns of the pool's quota bucket)`);
   }
   for (const p of Object.values(cfg.providers)) {
     if (!p.providerInstanceId) errors.push(`providers.${p.key}.providerInstanceId is missing`);
