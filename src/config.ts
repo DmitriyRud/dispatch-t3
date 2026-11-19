@@ -22,7 +22,7 @@ import {
   type RouterConfig,
   type ScoreEntry,
 } from "./types.ts";
-import { applyCatalog, readCatalog, type CatalogField, type LoadedCatalog } from "./catalog.ts";
+import { applyCatalog, applyInstances, readCatalog, type CatalogField, type LoadedCatalog } from "./catalog.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -135,7 +135,12 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
     }
   }
   const maxChange = raw.catalog_sync?.max_price_change ?? 0.1;
-  const catalogWarnings = [...catalog.errors, ...applyCatalog(models, yamlHas, providers, catalog.catalog, now, maxChange)];
+  const useSnapshots = raw.catalog_sync?.t3_snapshots !== false;
+  const catalogWarnings = [
+    ...catalog.errors,
+    ...(useSnapshots ? applyInstances(providers, pools, models, yamlHas, catalog.catalog, raw.catalog_sync?.auto_instances !== false) : []),
+    ...applyCatalog(models, yamlHas, providers, catalog.catalog, now, maxChange),
+  ];
   return {
     language: raw.language ?? "ru",
     profile: raw.profile ?? "balanced",
@@ -151,6 +156,10 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       price_sources: raw.catalog_sync?.price_sources ?? ["litellm", "openrouter"],
       codex_models_cache: raw.catalog_sync?.codex_models_cache,
       max_price_change: raw.catalog_sync?.max_price_change ?? 0.1,
+      t3_snapshots: useSnapshots,
+      t3_home: raw.catalog_sync?.t3_home,
+      t3_snapshot_max_age_days: raw.catalog_sync?.t3_snapshot_max_age_days ?? 7,
+      auto_instances: raw.catalog_sync?.auto_instances !== false,
     },
     profiles: raw.profiles,
     thresholds: raw.thresholds,
@@ -195,6 +204,10 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       path: catalog.path,
       updated_at: catalog.catalog.updated_at,
       models: Object.keys(catalog.catalog.models).length,
+      instances: Object.entries(catalog.catalog.instances ?? {}).map(([id, i]) => {
+        const p = Object.values(providers).find((x) => x.providerInstanceId === id);
+        return { id, driver: i.driver, status: i.status, checked_at: i.date, provider: p?.key ?? null, auto: !!p?.auto_instance };
+      }),
       warnings: catalogWarnings,
     },
   };
@@ -228,6 +241,7 @@ export function validateConfig(cfg: RouterConfig): string[] {
   if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.timeout_ms > 0)) errors.push(`catalog_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.max_price_change >= 0)) errors.push(`catalog_sync.max_price_change must be >= 0`);
+  if (!(cfg.catalog_sync.t3_snapshot_max_age_days > 0)) errors.push(`catalog_sync.t3_snapshot_max_age_days must be > 0`);
   if (!Array.isArray(cfg.catalog_sync.price_sources) || cfg.catalog_sync.price_sources.some((s) => !(PRICE_SOURCES as readonly string[]).includes(s)))
     errors.push(`catalog_sync.price_sources must be a list of ${PRICE_SOURCES.join(" | ")}`);
   for (const p of Object.values(cfg.pools))

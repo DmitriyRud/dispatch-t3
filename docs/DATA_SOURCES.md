@@ -41,7 +41,8 @@
 Цены API используются только как **прокси скорости расхода лимита подписки** (`est_api_usd`).
 
 Цены и списки effort в YAML — начальные значения. `refresh_catalog` (или `npm run refresh-catalog`) обновляет их в каталоге-оверлее
-`~/.dispatch-t3/catalog.json` из LiteLLM, OpenRouter и `~/.codex/models_cache.json`, с источником и датой каждого значения
+`~/.dispatch-t3/catalog.json` из LiteLLM, OpenRouter, снимков провайдеров T3 Code (`~/.t3/caches/<instanceId>.json`: модели,
+названия, уровни effort каждого экземпляра) и `~/.codex/models_cache.json` (запасной источник для Codex), с источником и датой каждого значения
 (см. [ARCHITECTURE.md](ARCHITECTURE.md#8-каталог-оверлей)). Цена, изменившаяся больше чем на 10 %, сама не применяется;
 закреплённые поля (`pinned`) каталог не трогает. Акционная цена Argon описана в `promo` и постоянной не становится.
 
@@ -52,6 +53,11 @@
 | Codex | `reasoningEffort` | pingdotgg/t3code#32850, #31344 |
 | Claude | `effort` | pingdotgg/t3code#32850 |
 | Antigravity | `thinking_level` | pingdotgg/t3code#26876; заметки сторонних интеграций |
+
+Ключи и значения сверяются со снимками T3 Code при каждой загрузке конфига (после `refresh_catalog`): расхождение
+показывается в `warnings`. Claude `ultrathink` — ключевое слово в промпте (`promptInjectedValues`), а не уровень effort;
+роутер его не предлагает. У Antigravity Gemini 3.8 Flash effort задаётся slug модели (`gemini-3.8-flash-high`), это
+учитывается автоматически, когда снимок Antigravity появится.
 
 Формат `options` в `delegate_task` — массив `[{id, value}]` (как в `modelSelection`). Если ваша
 версия T3 Code ожидает объект — `options_format: object`.

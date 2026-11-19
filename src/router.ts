@@ -102,7 +102,21 @@ export function quotaMargin(cfg: RouterConfig, pool: PoolStatus, now: Date): num
   return Math.min(q.max, base + q.per_hour * hours);
 }
 
-export function buildTarget(cfg: RouterConfig, provider: ProviderConfig, instanceId: string, model: string, effort: Effort): DelegateTarget {
+/** Instance ids of the other configured providers. */
+export const otherInstances = (cfg: Pick<RouterConfig, "providers">, p: ProviderConfig): Set<string> =>
+  new Set(Object.values(cfg.providers).filter((x) => x.key !== p.key).map((x) => x.providerInstanceId));
+
+/** delegate_task target; a model with `effort_slugs` (Antigravity Flash) gets effort through the slug and no effort option. */
+export function buildTarget(
+  cfg: RouterConfig,
+  provider: ProviderConfig,
+  instanceId: string,
+  m: Pick<ModelConfig, "model" | "effort_slugs">,
+  effort: Effort,
+): DelegateTarget {
+  const slug = m.effort_slugs?.[effort];
+  if (slug) return { providerInstanceId: instanceId, model: slug, options: cfg.options_format === "object" ? {} : [] };
+  const model = m.model;
   const value = provider.effort_values[effort] ?? effort;
   const options =
     cfg.options_format === "object"
@@ -116,12 +130,19 @@ export function buildTarget(cfg: RouterConfig, provider: ProviderConfig, instanc
  * `available: undefined` means "not checked" (configured instance, unverified); `available: []` means
  * "checked, nothing is runnable" and yields null for every model.
  */
-export function resolveInstance(m: ModelConfig, p: ProviderConfig, task: Pick<TaskInput, "available">): string | null {
+export function resolveInstance(
+  m: ModelConfig,
+  p: ProviderConfig,
+  task: Pick<TaskInput, "available">,
+  /** Instance ids configured for other providers: never borrowed by the driver fallback (their quota is another pool). */
+  taken: ReadonlySet<string> = new Set(),
+): string | null {
   if (task.available === undefined) return p.providerInstanceId;
-  const sameModel = task.available.filter((a) => a.model === m.model);
+  const slugs = new Set([m.model, ...Object.values(m.effort_slugs ?? {})]);
+  const sameModel = task.available.filter((a) => slugs.has(a.model));
   const exact = sameModel.find((a) => a.providerInstanceId === p.providerInstanceId);
   if (exact) return exact.providerInstanceId;
-  const byDriver = sameModel.find((a) => a.driverKind && a.driverKind === p.driver_kind);
+  const byDriver = sameModel.find((a) => a.driverKind && a.driverKind === p.driver_kind && !taken.has(a.providerInstanceId));
   return byDriver ? byDriver.providerInstanceId : null;
 }
 
@@ -171,7 +192,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       excluded.push({ model_key: m.key, reason: `missing capability: ${missing.join(", ")}` });
       continue;
     }
-    const instanceId = resolveInstance(m, p, task);
+    const instanceId = resolveInstance(m, p, task, otherInstances(cfg, p));
     if (!instanceId) {
       excluded.push({ model_key: m.key, reason: "not offered by orchestrator_capabilities" });
       continue;
@@ -218,7 +239,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
         provider: p.label,
         family: m.family,
         effort,
-        target: buildTarget(cfg, p, instanceId, m.model, effort),
+        target: buildTarget(cfg, p, instanceId, m, effort),
         fit,
         threshold,
         below_threshold: below,
@@ -228,7 +249,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
         p_success: learned ? learned.score : Math.min(1, Math.max(0, fit)),
         pool: { key: m.pool, label: pool.label, remaining: pool.remaining, known: pool.known, remaining_after: Math.max(0, pool.remaining - share), margin },
         evidence: { measured: base.measured, imputed: base.imputed, stale, learned },
-        same_as_current: sameAsCurrent(task.current, instanceId, m.model, effort),
+        same_as_current: sameAsCurrent(task.current, instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
         availability: task.available === undefined ? "unverified" : "verified",
         pressure,
         imputedShare: base.imputedShare,

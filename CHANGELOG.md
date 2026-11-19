@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Снимки провайдеров T3 Code (`~/.t3/caches/<instanceId>.json`, `$T3CODE_HOME`) — основной источник моделей, названий и уровней effort: `refresh_catalog` пишет записи `<instanceId>/<slug>` с источником `t3-snapshot` и датой `checkedAt`. Claude `ultrathink` явно отклоняется (ключевое слово в промпте), slug вида `gemini-3.8-flash-high` у Antigravity становятся уровнями effort базовой модели (`effort_slugs`, `target.model` = slug уровня). `~/.codex/models_cache.json` остаётся запасным источником для Codex. Выключенные и старые снимки (`catalog_sync.t3_snapshot_max_age_days`, 7 дней) не применяются, только попадают в `warnings`.
+- `effort_option_id` и `effort_values` провайдеров сверяются со снимками, расхождения в `warnings`.
+- Экземпляры из снимков, которых нет в YAML (второй аккаунт), добавляются автоматически копией провайдера того же драйвера; пул общий, если совпадает домашний каталог аккаунта, иначе свой `<пул>@<экземпляр>`. Выключается `catalog_sync.auto_instances: false`. `router_status.catalog.instances` показывает экземпляры из снимков.
+- У моделей Codex в YAML `pinned: [label]`, чтобы названия из снимка (`GPT-6.2-Sol`) не меняли карточку.
 - Обновление каталога: инструмент `refresh_catalog` и `npm run refresh-catalog`. Цены API из LiteLLM и OpenRouter (без `:batch` и `-pro`, соответствие id по префиксу или `source_ids`, приоритет `catalog_sync.price_sources`), модели Codex и их уровни effort из `~/.codex/models_cache.json`. Ошибка источника не ломает обновление.
 - Значения моделей в YAML стали начальными: каталог их заменяет, кроме полей из `pinned` и цен, изменившихся больше чем на `catalog_sync.max_price_change` (10 %, такие показываются в предупреждении). Известные акции описываются в `promo` и не становятся постоянными.
 - Новый уровень effort `ultra` (Codex). Он выше `policy.max_effort: max` и по умолчанию не рекомендуется.

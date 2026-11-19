@@ -1,5 +1,5 @@
 // Turns the user's answer to a recommendation card into a stored approval and a planned attempt.
-import { buildTarget, estimateCost, resolveInstance, sameAsCurrent } from "./router.ts";
+import { buildTarget, estimateCost, otherInstances, resolveInstance, sameAsCurrent } from "./router.ts";
 import { attemptId, type Choice, type DecisionRecord, type Store } from "./store.ts";
 import type { DelegateTarget, Effort, RouterConfig } from "./types.ts";
 
@@ -77,7 +77,7 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
   if (!m.efforts.includes(effort)) return { error: `${m.key} does not support effort ${effort} (supported: ${m.efforts.join(", ")})` };
   if (!m.enabled) warnings.push(`${m.key} is disabled in config/router.yaml`);
   const p = cfg.providers[m.provider];
-  let instanceId = resolveInstance(m, p, decision.task);
+  let instanceId = resolveInstance(m, p, decision.task, otherInstances(cfg, p));
   if (!instanceId) {
     instanceId = p.providerInstanceId;
     warnings.push(`${m.key} was not in orchestrator_capabilities for this task; T3 Code may be unable to run it`);
@@ -89,8 +89,8 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
     family: m.family,
     pool: m.pool,
     effort,
-    target: buildTarget(cfg, p, instanceId, m.model, effort),
-    same_as_current: sameAsCurrent(decision.task.current, instanceId, m.model, effort),
+    target: buildTarget(cfg, p, instanceId, m, effort),
+    same_as_current: sameAsCurrent(decision.task.current, instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
     warnings,
   };
 }

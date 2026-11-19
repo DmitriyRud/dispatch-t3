@@ -110,6 +110,32 @@ pressure  = min(1, (cost / window_budget_usd) / remaining)
   Для каждого экземпляра с `driver_kind: codex` пишутся записи `<экземпляр>/<slug>` с уровнями effort и датой `fetched_at` кэша;
   скрытые модели (`visibility: hide`) пропускаются. Уровень `ultra` (максимум рассуждений с автоматическим делегированием)
   есть в `EFFORTS`, но выше `policy.max_effort: max`, поэтому по умолчанию не рекомендуется.
+- **Снимки провайдеров T3 Code** (Д8, основной источник моделей и effort, код в `src/t3snapshot.ts`):
+  `<t3 home>/caches/<instanceId>.json`, где `<t3 home>` — `catalog_sync.t3_home`, `$T3CODE_HOME` или `~/.t3`.
+  Читаются только снимки драйверов, для которых в YAML есть провайдер; формат внутренний для T3 Code, поэтому форма
+  проверяется (`instanceId`, `driver`, `checkedAt`, `models[]`), а непонятный снимок своего экземпляра — ошибка источника.
+  - Для каждой модели пишутся `<instanceId>/<slug>`: `label`, `efforts` и источник `t3-snapshot` с датой `checkedAt`.
+    Опция effort — `effort_option_id` провайдера, иначе select-опция с `effort` / `reasoning` / `thinking` в id.
+    Значения переводятся в канонические через обратное `effort_values`. Значения из `promptInjectedValues`
+    (Claude `ultrathink` — ключевое слово в промпте, а не уровень effort) явно отклоняются и записываются в `note`.
+  - Модели без опции effort со slug вида `<base>-low|medium|high|…` (Antigravity `gemini-3.8-flash-high`) сворачиваются
+    в `<base>` с уровнями effort и полем `effort_slugs` (effort → slug). Для такой модели `target.model` — slug уровня,
+    а `options` пустые; `resolveInstance` принимает любой из этих slug в `available`.
+  - В каталог пишется и сам экземпляр (`instances.<id>`: драйвер, название, статус, группа продолжения, список slug,
+    id опций effort и их значения). При загрузке конфига `effort_option_id` и `effort_values` провайдера сверяются
+    с ним, расхождения идут в `warnings`.
+  - Снимок со `status: disabled` (или выключенный в настройках) и снимок старше `catalog_sync.t3_snapshot_max_age_days`
+    (7 дней) не применяются, только попадают в `warnings` отчёта.
+  - Codex: снимок важнее `~/.codex/models_cache.json`; кэш заполняет только модели, которых нет в свежем снимке.
+  - Названия Codex из снимка (`GPT-6.2-Sol`) в карточку не попадают: у моделей Codex в YAML `pinned: [label]`.
+- **Экземпляры из снимков** (`catalog_sync.auto_instances`, по умолчанию включено). Экземпляр, который есть в снимках,
+  но не в `providers` (второй аккаунт `claude-work`), добавляется копией YAML-провайдера того же `driver_kind`
+  (`auto_instance: true`, название — `displayName` снимка) вместе с моделями этого провайдера, которые есть в снимке
+  (ключ `<модель>@<экземпляр>`). Пул: если группа продолжения (`continuation.groupKey`, домашний каталог аккаунта) совпадает
+  с YAML-экземпляром, то тот же пул; иначе свой пул `<пул>@<экземпляр>` с `usage_source: none`, потому что локальный логин
+  Claude Code / Codex принадлежит основному аккаунту. Отбор по драйверу в `resolveInstance` не берёт экземпляры,
+  принадлежащие другим провайдерам конфига, чтобы расход не записывался не в тот пул.
+  `router_status.catalog.instances` показывает все экземпляры из снимков и какой провайдер им соответствует.
 - Ошибка одного источника не ломает обновление: она есть в `sources`, старые записи этого источника остаются.
 
 ## Состояние

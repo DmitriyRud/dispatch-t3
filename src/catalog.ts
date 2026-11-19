@@ -6,12 +6,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { EFFORTS, type Effort, type FieldOrigin, type ModelConfig, type ProviderConfig } from "./types.ts";
+import { effortMismatches } from "./t3snapshot.ts";
+import { EFFORTS, type Effort, type FieldOrigin, type ModelConfig, type PoolConfig, type ProviderConfig } from "./types.ts";
 
 export const CATALOG_SCHEMA = 1;
 
 /** Model fields the catalog may supply. */
-export const CATALOG_FIELDS = ["price.input", "price.output", "efforts", "label"] as const;
+export const CATALOG_FIELDS = ["price.input", "price.output", "efforts", "label", "effort_slugs"] as const;
 export type CatalogField = (typeof CATALOG_FIELDS)[number];
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "expected an ISO date");
@@ -32,6 +33,8 @@ const fieldSchemas = {
   "price.output": entry(z.number().nonnegative()),
   efforts: entry(z.array(z.string()).min(1)),
   label: entry(z.string().min(1)),
+  /** Effort chosen by model slug (Antigravity `gemini-3.8-flash-high`): canonical effort → slug. */
+  effort_slugs: entry(z.record(z.string(), z.string().min(1))),
 } satisfies Record<CatalogField, z.ZodType>;
 
 export interface CatalogEntry<T = unknown> {
@@ -43,9 +46,40 @@ export interface CatalogEntry<T = unknown> {
 }
 export type CatalogModel = Partial<Record<CatalogField, CatalogEntry>>;
 
+/** A T3 Code provider instance as its snapshot (~/.t3/caches/<instanceId>.json) last showed it. */
+export interface CatalogInstance {
+  driver: string;
+  label?: string;
+  status: string;
+  /** Continuation group: instances with the same key share an account home and therefore a quota pool. */
+  group_key?: string;
+  /** Model slugs the snapshot lists (slug-per-effort variants folded into their base slug). */
+  models: string[];
+  /** Effort option ids the models use and their raw values (prompt keywords excluded). */
+  effort_option_ids: string[];
+  effort_values: string[];
+  source: string;
+  /** checkedAt of the snapshot. */
+  date: string;
+}
+
+const instanceSchema = z.object({
+  driver: z.string().min(1),
+  label: z.string().optional(),
+  status: z.string(),
+  group_key: z.string().optional(),
+  models: z.array(z.string()),
+  effort_option_ids: z.array(z.string()),
+  effort_values: z.array(z.string()),
+  source: z.string().min(1),
+  date: isoDate,
+});
+
 export interface Catalog {
   schema: number;
   updated_at?: string;
+  /** T3 Code provider instances from snapshots (Д8), keyed by instanceId. */
+  instances?: Record<string, CatalogInstance>;
   /**
    * Keyed by model id as providers report it (`gpt-6.2-sol`), or by `providerInstanceId/model`
    * (`antigravity/claude-sonnet-5-5`) for provider-specific values such as effort levels.
@@ -83,6 +117,15 @@ export function readCatalog(path: string | null): LoadedCatalog {
     return result;
   }
   if (typeof raw.updated_at === "string") result.catalog.updated_at = raw.updated_at;
+  if (raw.instances !== undefined) {
+    const instances: Record<string, CatalogInstance> = {};
+    for (const [id, v] of Object.entries<any>(raw.instances && typeof raw.instances === "object" ? raw.instances : {})) {
+      const parsed = instanceSchema.safeParse(v);
+      if (parsed.success) instances[id] = parsed.data;
+      else result.errors.push(`catalog instances.${id}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`);
+    }
+    result.catalog.instances = instances;
+  }
   for (const [id, fields] of Object.entries<any>(raw.models ?? {})) {
     if (!fields || typeof fields !== "object") {
       result.errors.push(`catalog models.${id} must be an object`);
@@ -141,7 +184,8 @@ const originOf = (e: CatalogEntry, extra: Partial<FieldOrigin> = {}): FieldOrigi
   ...extra,
 });
 
-const pinKey = (field: CatalogField) => (field.startsWith("price.") ? "price" : field) as ModelConfig["pinned"][number];
+const pinKey = (field: CatalogField) =>
+  (field.startsWith("price.") ? "price" : field === "effort_slugs" ? "efforts" : field) as ModelConfig["pinned"][number];
 const priceSide = (field: CatalogField) => (field === "price.input" ? "input" : "output");
 const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
 
@@ -169,6 +213,20 @@ export function applyCatalog(
     const origin: Partial<Record<CatalogField, FieldOrigin>> = {};
     for (const field of CATALOG_FIELDS) {
       const e = lookup(catalog, instance, m.model, field);
+      if (field === "effort_slugs") {
+        // No YAML seed; shown in the origin only when the catalog has it.
+        if (!e || isExpired(e, now)) continue;
+        if (m.pinned.includes("efforts")) {
+          origin[field] = { source: "default", pinned: true, shadowed: { value: e.value, ...originOf(e) } };
+          continue;
+        }
+        const slugs = Object.fromEntries(Object.entries(e.value as Record<string, string>).filter(([k]) => m.efforts.includes(k as Effort)));
+        if (Object.keys(slugs).length) {
+          m.effort_slugs = slugs;
+          origin[field] = originOf(e);
+        }
+        continue;
+      }
       const seed = inYaml.has(field);
       const base: FieldOrigin = seed ? { source: "yaml" } : { source: "default" };
       if (!e) {
@@ -232,6 +290,59 @@ export function applyCatalog(
       }
     }
     m.origin = origin;
+  }
+  return warnings;
+}
+
+/**
+ * Д8: provider instances from T3 Code snapshots.
+ * - For every configured provider whose instance has a snapshot, checks `effort_option_id` / `effort_values` against it.
+ * - With `autoInstances`, an instance that is in the snapshots but not in YAML (a second account, `claude-work`) is added
+ *   as a copy of the YAML provider with the same driver, together with the models of that provider the snapshot lists.
+ *   Same continuation group as the YAML instance (same account home) → same pool; otherwise a pool of its own
+ *   (`<pool>@<instanceId>`, no automatic usage source: the local Claude Code / Codex login belongs to the default account).
+ * Runs before applyCatalog, so the added models get catalog values (prices, `<instanceId>/<slug>` efforts) too.
+ * Mutates providers, pools, models and yamlHas; returns warnings.
+ */
+export function applyInstances(
+  providers: Record<string, ProviderConfig>,
+  pools: Record<string, PoolConfig>,
+  models: ModelConfig[],
+  yamlHas: Map<string, Set<CatalogField>>,
+  catalog: Catalog,
+  autoInstances = true,
+): string[] {
+  const warnings: string[] = [];
+  const instances = catalog.instances ?? {};
+  const yamlProviders = Object.values(providers);
+  for (const p of yamlProviders) {
+    const seen = instances[p.providerInstanceId];
+    if (!seen) continue;
+    if (seen.driver !== p.driver_kind)
+      warnings.push(`providers.${p.key}: driver_kind is '${p.driver_kind}', T3 Code snapshot '${p.providerInstanceId}' has driver '${seen.driver}'`);
+    else warnings.push(...effortMismatches(p.providerInstanceId, seen, p));
+  }
+  if (!autoInstances) return warnings;
+  const configured = new Set(yamlProviders.map((p) => p.providerInstanceId));
+  for (const [id, seen] of Object.entries(instances)) {
+    if (configured.has(id) || seen.status === "disabled") continue;
+    const template = yamlProviders.find((p) => p.driver_kind === seen.driver);
+    if (!template) continue;
+    const key = providers[id] ? `t3:${id}` : id;
+    const provider: ProviderConfig = { ...template, key, label: seen.label ?? id, providerInstanceId: id, effort_values: { ...template.effort_values }, auto_instance: true };
+    providers[key] = provider;
+    warnings.push(...effortMismatches(id, seen, provider));
+    const shared = !!seen.group_key && seen.group_key === instances[template.providerInstanceId]?.group_key;
+    for (const m of models.filter((x) => x.provider === template.key && seen.models.includes(x.model))) {
+      let pool = m.pool;
+      if (!shared && pools[m.pool]) {
+        pool = `${m.pool}@${id}`;
+        pools[pool] ??= { ...pools[m.pool], key: pool, label: `${pools[m.pool].label} (${provider.label})`, usage_source: "none" };
+      }
+      const mkey = `${m.key}@${id}`;
+      models.push({ ...m, key: mkey, provider: key, pool, efforts: [...m.efforts], price: { ...m.price }, auto_instance: id });
+      yamlHas.set(mkey, new Set(yamlHas.get(m.key)));
+    }
   }
   return warnings;
 }
