@@ -234,7 +234,7 @@ describe("store: schema upgrade", () => {
     const store = new Store(dir);
     const cols = (store.db.prepare("PRAGMA table_info(attempts)").all() as Array<{ name: string }>).map((c) => c.name);
     for (const c of ["quota_before", "quota_before_at", "quota_after", "quota_after_at"]) assert.ok(cols.includes(c), c);
-    assert.equal((store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "2");
+    assert.equal((store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "3");
     const d = decide(store);
     assert.ok(!("error" in approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now)));
   });

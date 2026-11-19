@@ -24,6 +24,11 @@ export interface SyncSpec {
   page?: string;
   /** arena: dataset config (webdev, text, …). */
   category?: string;
+  /**
+   * What `reference` follows: `leader` (default) — the top row of the board; `configured` — the best row among the
+   * families in config/router.yaml, for boards topped by systems that are not a model you can run (Copilot Fusion).
+   */
+  reference?: "leader" | "configured";
 }
 
 export interface ScoreChange {
@@ -103,6 +108,18 @@ function lastPairEnd(doc: Document, path: string[], text: string): { end: number
   const valueStart = (first.value as any)?.range?.[0];
   const sameLine = typeof valueStart === "number" && !text.slice(keyStart, valueStart).includes("\n");
   return { end: lineEnd === -1 ? text.length : lineEnd, indent: text.slice(lineStart, keyStart), keyWidth: sameLine ? valueStart - keyStart : undefined };
+}
+
+/** End of the line of key `key` (whose value is empty) in the map at `path`, and the key's indentation. */
+function emptyKeyEnd(doc: Document, path: string[], key: string, text: string): { end: number; indent: string } | undefined {
+  const map = doc.getIn(path, true);
+  if (!isMap(map)) return undefined;
+  const pair = map.items.find((p) => isPair(p) && String((p.key as any)?.value) === key);
+  const range = (pair?.key as any)?.range;
+  if (!range) return undefined;
+  const lineStart = text.lastIndexOf("\n", range[0]) + 1;
+  const lineEnd = text.indexOf("\n", range[1]);
+  return { end: lineEnd === -1 ? text.length : lineEnd, indent: text.slice(lineStart, range[0]) };
 }
 
 // ---------- sources ----------
@@ -261,6 +278,14 @@ export async function updateData(routerText: string, benchText: string, deps: Up
         const e = pendingFamilies.get(family)!;
         e.text += `\n${e.indent}  ${bkey}: ${flowScore(to)}`;
         result.scores.push({ benchmark: bkey, family, to });
+      } else if (bench.scores && family in bench.scores && !bench.scores[family]) {
+        // A family key without scores (`gemini-4-hydrogen:` left empty): fill it instead of adding a second one.
+        const at = emptyKeyEnd(benchDoc, ["scores"], family, benchText);
+        if (!at) continue;
+        const e = { start: at.end, end: at.end, text: `\n${at.indent}  ${bkey}: ${flowScore(to)}`, indent: at.indent };
+        benchEdits.push(e);
+        pendingFamilies.set(family, e);
+        result.scores.push({ benchmark: bkey, family, to });
       } else if (bench.scores?.[family]) {
         const at = lastPairEnd(benchDoc, ["scores", family], benchText);
         if (!at) continue;
@@ -277,7 +302,12 @@ export async function updateData(routerText: string, benchText: string, deps: Up
       }
       changed = true;
     }
-    const leader = board.rows.reduce((a, r) => (r.score > a.score ? r : a));
+    const pool = spec.reference === "configured" ? [...best.values()] : board.rows;
+    if (!pool.length) {
+      result.notices.push(`${bkey}: no configured model on the board; reference left as is`);
+      continue;
+    }
+    const leader = pool.reduce((a, r) => (r.score > a.score ? r : a));
     if (Math.abs(Number(b.reference) - leader.score) >= (b.scale === "elo" ? 0.5 : 0.05)) {
       const range = rangeAt(benchDoc, ["benchmarks", bkey, "reference"]);
       if (range) {
@@ -299,7 +329,11 @@ export async function updateData(routerText: string, benchText: string, deps: Up
 
   result.router = applyEdits(routerText, routerEdits);
   result.benchmarks = applyEdits(benchText, benchEdits);
-  // Never propose a config the router would reject.
+  // Never propose a config the router would reject (or YAML that does not parse cleanly, e.g. a duplicate key).
+  for (const [name, text] of [["router.yaml", result.router], ["benchmarks.yaml", result.benchmarks]] as const) {
+    const errs = parseDocument(text).errors;
+    if (errs.length) throw new Error(`the updated ${name} is not valid YAML: ${errs.map((e) => e.message).join("; ")}`);
+  }
   const check = validateConfig(buildConfig(parseDocument(result.router).toJS(), parseDocument(result.benchmarks).toJS(), readCatalog(null), deps.now()));
   if (check.length) throw new Error(`the updated config does not validate:\n- ${check.join("\n- ")}`);
   return result;

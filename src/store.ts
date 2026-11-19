@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
 import { statsKey } from "./router.ts";
-import type { Candidate, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig, ShadowInfo } from "./types.ts";
+import type { Candidate, DataVersion, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig, ShadowInfo } from "./types.ts";
 import { remainingFromWindows } from "./usage.ts";
 
 // node:sqlite is still flagged experimental in Node 22 and prints a warning on load; the server
@@ -62,6 +62,8 @@ export interface DecisionRecord {
   benchmarks_as_of: string;
   /** Rankings computed in shadow mode (own history, expected cost) and whether they would change the choice. */
   shadow?: ShadowInfo;
+  /** Д7: data behind the choice (config, benchmarks, catalog); absent for decisions made before schema v3. */
+  data_version?: DataVersion;
 }
 
 export interface ApprovalRecord {
@@ -148,7 +150,7 @@ export const OUTCOME_SCORE: Record<Outcome, number> = {
 
 export const attemptId = (decisionId: string, n: number) => `${decisionId}#${n}`;
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pools (key TEXT PRIMARY KEY, state TEXT NOT NULL);
@@ -161,7 +163,8 @@ CREATE TABLE IF NOT EXISTS decisions (
   excluded TEXT NOT NULL DEFAULT '[]',
   warnings TEXT NOT NULL DEFAULT '[]',
   benchmarks_as_of TEXT,
-  shadow TEXT
+  shadow TEXT,
+  data_version TEXT
 );
 CREATE TABLE IF NOT EXISTS approvals (
   decision_id TEXT PRIMARY KEY REFERENCES decisions(decision_id),
@@ -195,6 +198,8 @@ const ADDED_COLUMNS: Array<[table: string, column: string, type: string]> = [
   ["attempts", "quota_before_at", "TEXT"],
   ["attempts", "quota_after", "REAL"],
   ["attempts", "quota_after_at", "TEXT"],
+  // v3 (Д7): data version behind the decision
+  ["decisions", "data_version", "TEXT"],
 ];
 
 /** The orchestrator thread's own usage is stored as attempt 0 of the decision. */
@@ -295,11 +300,11 @@ export class Store {
 
   // ---- decisions ---------------------------------------------------------------------------------
 
-  recordDecision(rec: Recommendation, cfg: Pick<RouterConfig, "benchmarks_as_of">, createdAt: Date): void {
+  recordDecision(rec: Recommendation, cfg: Pick<RouterConfig, "benchmarks_as_of"> & Partial<Pick<RouterConfig, "data_version">>, createdAt: Date): void {
     this.db
       .prepare(
-        `INSERT INTO decisions (decision_id, created_at, task_type, size, risk, profile, threshold, task, candidates, excluded, warnings, benchmarks_as_of, shadow)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO decisions (decision_id, created_at, task_type, size, risk, profile, threshold, task, candidates, excluded, warnings, benchmarks_as_of, shadow, data_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         rec.decision_id,
@@ -315,6 +320,7 @@ export class Store {
         JSON.stringify(rec.warnings),
         cfg.benchmarks_as_of,
         json(rec.shadow),
+        json(cfg.data_version),
       );
   }
 
@@ -332,6 +338,7 @@ export class Store {
       warnings: parse(r.warnings, []),
       benchmarks_as_of: r.benchmarks_as_of ?? "",
       shadow: parse(r.shadow, undefined),
+      data_version: parse(r.data_version, undefined),
     };
   }
 
@@ -485,6 +492,50 @@ export class Store {
       /** All roles: executor attempts and orchestrator usage. */
       api_usd_total: Math.round(((this.db.prepare("SELECT COALESCE(SUM(api_usd), 0) AS n FROM attempts").get() as Row).n as number) * 100) / 100,
     };
+  }
+
+  /** Д7: data versions seen in the journal, oldest first, with the parts that changed against the previous one. */
+  dataVersions(): Array<DataVersion & { decisions: number; first_at: string; last_at: string; changed: string[] }> {
+    const out: Array<DataVersion & { decisions: number; first_at: string; last_at: string; changed: string[] }> = [];
+    let prev: DataVersion | undefined;
+    for (const r of this.db.prepare("SELECT created_at, data_version FROM decisions WHERE data_version IS NOT NULL ORDER BY created_at").all() as Row[]) {
+      const dv = parse<DataVersion | null>(r.data_version, null);
+      if (!dv?.id) continue;
+      const last = out[out.length - 1];
+      if (last && last.id === dv.id) {
+        last.decisions += 1;
+        last.last_at = r.created_at;
+        continue;
+      }
+      out.push({ ...dv, decisions: 1, first_at: r.created_at, last_at: r.created_at, changed: prev ? changedParts(prev, dv) : [] });
+      prev = dv;
+    }
+    return out;
+  }
+
+  /**
+   * Д7: for pilot analysis — consecutive decisions for the same task class (type, size, risk, needs, profile) whose
+   * first candidate differs, and whether the data changed in between. `data_changed` points at new data;
+   * `same_data` means the change came from elsewhere: quota, availability, own history — or the router itself.
+   */
+  recommendationChanges(limit = 50) {
+    type Top = { decision_id: string; at: string; first: string | null; data_version?: DataVersion };
+    const last = new Map<string, Top>();
+    const out: Array<{ task_class: string; from: Top; to: Top; cause: "data_changed" | "same_data" | "unknown"; changed: string[] }> = [];
+    for (const r of this.db.prepare("SELECT decision_id, created_at, task, profile, candidates, data_version FROM decisions ORDER BY created_at").all() as Row[]) {
+      const t = parse<Partial<Recommendation["task"]>>(r.task, {});
+      const cls = [t.task_type, t.size, t.risk, [...(t.needs ?? [])].sort().join("+") || "-", r.profile].join("/");
+      const c = parse<Candidate[]>(r.candidates, [])[0];
+      const cur: Top = { decision_id: r.decision_id, at: r.created_at, first: c ? `${c.model_key}@${c.effort}` : null, data_version: parse(r.data_version, undefined) };
+      const prev = last.get(cls);
+      last.set(cls, cur);
+      if (!prev || prev.first === cur.first) continue;
+      const a = prev.data_version;
+      const b = cur.data_version;
+      const cause = !a || !b ? "unknown" : a.id === b.id ? "same_data" : "data_changed";
+      out.push({ task_class: cls, from: prev, to: cur, cause, changed: a && b ? changedParts(a, b) : [] });
+    }
+    return out.reverse().slice(0, limit);
   }
 
   /** Shadow rankings stored with decisions: how often each variant would have changed the first candidate. */
@@ -755,4 +806,9 @@ export function buildStats(rows: StatsRow[]): Record<string, StatsCell> {
   const out: Record<string, StatsCell> = {};
   for (const [k, v] of Object.entries(acc)) out[k] = { n: v.n, score: v.sum / v.n };
   return out;
+}
+
+/** Parts of the data version that differ: config, benchmarks, catalog. */
+export function changedParts(a: DataVersion, b: DataVersion): string[] {
+  return (["config", "benchmarks", "catalog"] as const).filter((k) => a[k] !== b[k]);
 }

@@ -80,7 +80,7 @@ T3 Code сам опрашивает провайдеров (`claudeUsageLimits.t
 | Бенчмарк | Тип | Reference | Ссылка |
 |---|---|---|---|
 | SWE-bench Pro | агрегат vendor-отчётов | 89.9 (Opus 5.5) | llm-stats.com/benchmarks/swe-bench-pro |
-| Terminal-Bench 4.0 | независимый лидерборд | 65.7 | tbench.ai |
+| Terminal-Bench 4.1 | независимый лидерборд | 65.76 (Opus 5.5, Fable 5.2; лучшая модель конфига) | tbench.ai/leaderboard |
 | DeepSWE v1.1 | в основном vendor | 77.9 (Argon) | ai.google.dev (Gemini 4 Argon) |
 | Code Arena WebDev | независимый (Elo, голоса) | 1824 | arena.ai/leaderboard/code/webdev |
 | Terminal-Bench-Science 0.1 | vendor | 77.1 (GPT-6.2 Astra) | openai.com (анонс GPT-6.2) |
@@ -92,16 +92,22 @@ T3 Code сам опрашивает провайдеров (`claudeUsageLimits.t
 | Бенчмарк | `sync` | Откуда | `kind` |
 |---|---|---|---|
 | SWE-bench Pro | `{ source: llm-stats, page: swe-bench-pro }` | JSON в странице llm-stats.com (`model_id` = семейство) | `vendor` для self-reported, `independent` для verified |
-| Terminal-Bench | `{ source: tbench, board: Terminal-Bench 4.0 }` | JSON в странице tbench.ai (текущая версия лидерборда) | `independent` |
+| Terminal-Bench | `{ source: tbench, board: Terminal-Bench 4.1, reference: configured }` | JSON в странице tbench.ai (текущая версия лидерборда) | `independent` |
 | Code Arena WebDev | `{ source: arena, category: webdev }` | датасет `lmarena-ai/leaderboard-dataset` через datasets-server Hugging Face (сайт arena.ai закрыт Cloudflare), строки `category: overall` | `independent` |
 
 - Для каждого семейства из `config/router.yaml` берётся лучший результат среди его вариантов effort и обвязок; effort и обвязка пишутся в `note`, дата — дата результата. Имя на лидерборде сопоставляется с семейством по нормализованному имени (`Opus 5.5` от Anthropic → `claude-opus-5-5`).
-- `reference` — лидер лидерборда, в том числе модели, которых нет в конфиге. `as_of` бенчмарка и файла меняется, только если что-то изменилось.
-- tbench.ai показывает только текущую версию Terminal-Bench. На 2026-11-19 это уже 4.1, а конфиг считает 4.0, поэтому цифры не обновляются, а в PR попадает предложение завести бенчмарк 4.1 со значениями нового лидерборда.
+- `reference` — по умолчанию лидер лидерборда, в том числе модели, которых нет в конфиге (см. `sync.reference` ниже). `as_of` бенчмарка и файла меняется, только если что-то изменилось.
+- tbench.ai показывает только текущую версию Terminal-Bench. Когда она сменится (сейчас 4.1), цифры не обновляются, а в PR попадает предложение завести бенчмарк новой версии со значениями нового лидерборда.
+- `sync.reference`: `leader` (по умолчанию) — эталон по первой строке борда, `configured` — по лучшей модели конфига (для бордов, где лидирует то, что нельзя выбрать).
 - DeepSWE и Terminal-Bench-Science синхронизации не имеют (цифры из анонсов вендоров).
 
 ### Известные оговорки
 - Vendor-цифры систематически выше независимых (пример: Sonnet 5.5 на Terminal-Bench 4.0 — 70.6% у вендора и 61.8% на официальном борде). Поэтому `policy.source_weight.vendor = 0.6`.
-- Для GPT-6.2 Astra/Sol на SWE-bench Pro и Terminal-Bench 4.0 числовых значений на дату сборки не найдено (только места в рейтинге) — используется `prior`.
-- Gemini 4 Hydrogen: значение Terminal-Bench 4.0 **выведено** из TB 4.1 (57.0 vs Sonnet 63.9) — помечено `kind: derived`.
+- Для GPT-6.2 Astra/Sol на SWE-bench Pro числовых значений на дату сборки не найдено (только места в рейтинге) — используется `prior`.
+- **Terminal-Bench 4.0 → 4.1 (2026-11-19).** tbench.ai показывает только текущую версию, поэтому бенчмарк заменён на `terminal_bench_4_1`
+  с теми же весами в `task_benchmarks`. Все оценки — с официального борда 4.1 (`independent`, лучший запуск модели, обвязка и effort в `note`);
+  прежние vendor-цифра Argon (57.4) и выведенная оценка Hydrogen (55.1) больше не нужны. Новые оценки есть у Haiku 5.5 (40),
+  GPT-6.2 Astra/Sol, GPT-6 Luna (15.2) и Gemini 3.8 Flash (18.2, обвязка mini-SWE-agent, а не Antigravity CLI — вероятно, занижена).
+  `reference` — лучшая модель конфига (65.76), а не лидер борда Copilot Fusion (71.2): это мультимодельная система GitHub, к ней
+  нельзя направить задачу, и эталон по ней занизил бы `fit` всех моделей на ~8 % и поднял бы effort.
 - Effort-кривые (`default_effort_curve`) — экспертная оценка, не измерение. Калибруйте через `log_outcome`.

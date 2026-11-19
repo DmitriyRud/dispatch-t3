@@ -110,17 +110,17 @@ learning:
 
 # Which benchmarks matter for which task type (weights are normalised per row).
 task_benchmarks:
-  bugfix:       { swe_bench_pro: 0.6, terminal_bench_4: 0.2, deepswe: 0.2 }
+  bugfix:       { swe_bench_pro: 0.6, terminal_bench_4_1: 0.2, deepswe: 0.2 }
   feature:      { swe_bench_pro: 0.5, deepswe: 0.5 }
   refactor:     { swe_bench_pro: 0.4, deepswe: 0.6 }
-  tests:        { swe_bench_pro: 0.6, terminal_bench_4: 0.4 }
+  tests:        { swe_bench_pro: 0.6, terminal_bench_4_1: 0.4 }
   ui:           { webdev_arena: 0.8, swe_bench_pro: 0.2 }
-  devops:       { terminal_bench_4: 1.0 }
+  devops:       { terminal_bench_4_1: 1.0 }
   review:       { swe_bench_pro: 0.7, deepswe: 0.3 }
   research:     { deepswe: 0.5, swe_bench_pro: 0.5 }
   docs:         { swe_bench_pro: 1.0 }
   architecture: { deepswe: 0.6, swe_bench_pro: 0.4 }
-  data_science: { terminal_bench_science: 0.7, terminal_bench_4: 0.3 }
+  data_science: { terminal_bench_science: 0.7, terminal_bench_4_1: 0.3 }
 
 # Provider instances as T3 Code reports them in orchestrator_capabilities.
 # Verify providerInstanceId and option ids once: ask the agent to call orchestrator_capabilities.

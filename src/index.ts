@@ -369,6 +369,7 @@ server.registerTool(
       const { warnings: refreshWarnings, ...refresh } = refreshStatus(c, paths.catalog, now);
       return text({
         version: VERSION,
+        data_version: c.data_version,
         profile: c.profile,
         benchmarks_as_of: c.benchmarks_as_of,
         learning: c.learning,
@@ -451,6 +452,8 @@ server.registerTool(
         user_overrides: a.alternative + a.custom + a.declined,
         task_cost_by_risk_and_size: aggregateTaskCosts(store.taskCosts()),
         shadow: store.shadowSummary(),
+        data_versions: store.dataVersions(),
+        recommendation_changes: store.recommendationChanges(20),
         by_executor_and_task: buildStats(store.outcomeRows()),
       });
     } catch (e) {

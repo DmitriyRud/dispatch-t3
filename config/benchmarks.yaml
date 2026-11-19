@@ -16,14 +16,15 @@ benchmarks:
     as_of: 2026-11-12
     note: Vendor numbers; Scale's standardised public board scores far lower and ranks differently.
     sync: { source: llm-stats, page: swe-bench-pro }
-  terminal_bench_4:
-    label: Terminal-Bench 4.0
+  terminal_bench_4_1:
+    label: Terminal-Bench 4.1
     scale: percent
-    reference: 65.7
-    url: https://www.tbench.ai
-    as_of: 2026-11-08
-    note: Harness and effort matter; vendor figures (e.g. Sonnet 5.5 at 70.6%) exceed leaderboard runs.
-    sync: { source: tbench, board: Terminal-Bench 4.0 }   # a new board version is reported, never mixed in
+    reference: 65.76
+    url: https://www.tbench.ai/leaderboard
+    as_of: 2026-11-19
+    note: Official board, best run per model; harness and effort are in each score's note. Replaced Terminal-Bench 4.0 on 2026-11-19 (tbench.ai only shows the current version). Reference = best configured model (Opus 5.5 / Fable 5.2); the board leader Copilot Fusion (71.2) is a multi-model system, not a model to route to.
+    # a new board version is reported, never mixed in; reference follows the best configured model, not the board leader
+    sync: { source: tbench, board: Terminal-Bench 4.1, reference: configured }
   deepswe:
     label: DeepSWE v1.1 (long-horizon SWE)
     scale: percent
@@ -48,27 +49,38 @@ benchmarks:
 scores:
   claude-opus-5-5:
     swe_bench_pro:    { value: 89.9, kind: vendor, date: 2026-09-22 }
-    terminal_bench_4: { value: 64.8, kind: independent, date: 2026-11-07, note: "tbench.ai, Claude Code harness, max effort" }
     deepswe:          { value: 74.2, kind: vendor, date: 2026-10-01, note: "from Google's Gemini 4 Argon comparison" }
     webdev_arena:     { value: 1818, kind: independent, date: 2026-11-18, note: "Max effort" }
+    terminal_bench_4_1: { value: 65.76, kind: independent, date: 2026-09-22, note: "tbench.ai, Claude Code harness, max effort" }
   claude-sonnet-5-5:
     swe_bench_pro:    { value: 81.3, kind: vendor, date: 2026-09-28 }
-    terminal_bench_4: { value: 61.8, kind: independent, date: 2026-11-08, note: "official board, Claude Code harness, max" }
     webdev_arena:     { value: 1773, kind: independent, date: 2026-11-18, note: "xHigh effort" }
+    terminal_bench_4_1: { value: 63.94, kind: independent, date: 2026-09-28, note: "tbench.ai, Claude Code harness, max effort" }
   claude-haiku-5-5:
     swe_bench_pro:    { value: 64.8, kind: vendor, date: 2026-10-07 }
+    terminal_bench_4_1: { value: 40, kind: independent, date: 2026-10-07, note: "tbench.ai, Claude Code harness, max effort" }
   gpt-6.2-astra:
     webdev_arena:           { value: 1781, kind: independent, date: 2026-11-18, note: "Max effort" }
     terminal_bench_science: { value: 77.1, kind: vendor, date: 2026-11-17 }
+    terminal_bench_4_1:     { value: 62.12, kind: independent, date: 2026-11-17, note: "tbench.ai, Codex harness, max effort" }
   gpt-6.2-sol:
     terminal_bench_science: { value: 68.0, kind: vendor, date: 2026-11-17 }
+    terminal_bench_4_1:     { value: 61.52, kind: independent, date: 2026-11-17, note: "tbench.ai, Codex harness, max effort" }
   gpt-6-luna:
     deepswe:          { value: 66.6, kind: vendor, date: 2026-09-23, note: "max effort" }
+    terminal_bench_4_1: { value: 15.15, kind: independent, date: 2026-09-22, note: "tbench.ai, Codex harness, max effort" }
   gemini-4-argon:
-    terminal_bench_4: { value: 57.4, kind: vendor, date: 2026-10-01 }
     deepswe:          { value: 77.9, kind: vendor, date: 2026-10-01 }
+    terminal_bench_4_1: { value: 55.45, kind: independent, date: 2026-09-30, note: "tbench.ai, Antigravity CLI harness, high effort" }
   gemini-4-hydrogen:
-    terminal_bench_4: { value: 55.1, kind: derived, date: 2026-11-12, note: "TB 4.1: Hydrogen 57.0 vs Sonnet 5.5 63.9 (Google), rescaled to Sonnet's TB 4.0 board score 61.8" }
+    terminal_bench_4_1: { value: 56.36, kind: independent, date: 2026-11-12, note: "tbench.ai, Antigravity CLI harness, high effort" }
   gemini-3.8-flash:
     swe_bench_pro:    { value: 61.6, kind: vendor, date: 2026-09-01 }
     deepswe:          { value: 73.7, kind: vendor, date: 2026-09-01 }
+    terminal_bench_4_1: { value: 18.18, kind: independent, date: 2026-09-02, note: "tbench.ai, mini-SWE-agent harness, high effort" }
+  claude-fable-5-2:
+    terminal_bench_4_1: { value: 65.76, kind: independent, date: 2026-11-09, note: "tbench.ai, Claude Code harness, max effort" }
+  gemini-4-carbon:
+    terminal_bench_4_1: { value: 64.55, kind: independent, date: 2026-10-28, note: "tbench.ai, Antigravity CLI harness, high effort" }
+  gpt-6.1-sol:
+    terminal_bench_4_1: { value: 60.91, kind: independent, date: 2026-09-29, note: "tbench.ai, Codex harness, max effort" }
