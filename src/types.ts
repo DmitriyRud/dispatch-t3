@@ -1,0 +1,210 @@
+// Shared types and enumerations. Keep this file free of runtime logic beyond constants
+// so it stays compatible with Node's built-in type stripping (no enums, no namespaces).
+
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
+
+export const TASK_TYPES = [
+  "bugfix",
+  "feature",
+  "refactor",
+  "tests",
+  "ui",
+  "devops",
+  "review",
+  "research",
+  "docs",
+  "architecture",
+  "data_science",
+] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+
+export const SIZES = ["small", "medium", "large"] as const;
+export type Size = (typeof SIZES)[number];
+
+export const RISKS = ["low", "normal", "high"] as const;
+export type Risk = (typeof RISKS)[number];
+
+export const NEEDS = ["vision", "long_context", "terminal"] as const;
+export type Need = (typeof NEEDS)[number];
+
+export const PROFILES = ["economy", "balanced", "quality"] as const;
+export type Profile = (typeof PROFILES)[number];
+
+export const OUTCOMES = ["success", "corrected", "failure", "escalated"] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+export type ScoreKind = "independent" | "vendor" | "derived";
+
+export interface ProviderConfig {
+  key: string;
+  label: string;
+  /** Instance id as reported by T3 Code `orchestrator_capabilities`. */
+  providerInstanceId: string;
+  /** T3 Code driver kind: codex | claudeAgent | antigravity | ... */
+  driver_kind: string;
+  /** Name of the model option that carries reasoning effort in delegate_task.target.options. */
+  effort_option_id: string;
+  /** Canonical effort -> provider-specific option value. */
+  effort_values: Partial<Record<Effort, string>>;
+  /** Whether a thread on this provider can act as orchestrator (call delegate_task). */
+  can_orchestrate: boolean;
+}
+
+export interface PoolConfig {
+  key: string;
+  label: string;
+  windows: string;
+  /** Fraction of the pool kept for risk=high tasks. */
+  reserve: number;
+  /** Rough API-equivalent USD that one usage window can absorb. Calibrate from your own usage. */
+  window_budget_usd: number;
+}
+
+export interface ModelConfig {
+  key: string;
+  provider: string;
+  model: string;
+  label: string;
+  /** Same underlying model served by different providers shares a family (and benchmark scores). */
+  family: string;
+  pool: string;
+  enabled: boolean;
+  /** Subjective tier prior in 0..1, used when a benchmark score is missing. */
+  prior: number;
+  efforts: Effort[];
+  price: { input: number; output: number };
+  capabilities: Need[];
+  effort_curve?: Partial<Record<Effort, number>>;
+  /** Only used when no other provider can run the same family (e.g. Claude via Antigravity). */
+  fallback_only: boolean;
+  notes?: string;
+}
+
+export interface BenchmarkDef {
+  key: string;
+  label: string;
+  scale: "percent" | "elo";
+  /** Best known score on the leaderboard at `as_of` (used for normalisation). */
+  reference: number;
+  url: string;
+  as_of: string;
+  note?: string;
+}
+
+export interface ScoreEntry {
+  value: number;
+  kind: ScoreKind;
+  date: string;
+  note?: string;
+}
+
+export interface ProfileWeights {
+  quality: number;
+  cost: number;
+  quota: number;
+}
+
+export interface RouterConfig {
+  language: "ru" | "en";
+  profile: Profile;
+  options_format: "array" | "object";
+  data_stale_after_days: number;
+  profiles: Record<Profile, ProfileWeights>;
+  thresholds: Record<Risk, number>;
+  size_threshold_shift: Record<Size, number>;
+  task_threshold_shift: Partial<Record<TaskType, number>>;
+  est_tokens: Record<Size, number>;
+  effort_token_multiplier: Record<Effort, number>;
+  input_share: number;
+  default_effort_curve: Record<Effort, number>;
+  policy: {
+    max_effort: Effort;
+    high_risk_min_prior: number;
+    imputed_penalty: number;
+    headroom_scale: number;
+    uncertainty_penalty: number;
+    cost_log_span: number;
+    weak_prior_below: number;
+    weak_max_effort: Effort;
+    unknown_quota_assumption: number;
+    source_weight: Record<ScoreKind, number>;
+    learning_prior_weight: number;
+    min_outcomes_for_learning: number;
+  };
+  task_benchmarks: Record<TaskType, Record<string, number>>;
+  providers: Record<string, ProviderConfig>;
+  pools: Record<string, PoolConfig>;
+  models: ModelConfig[];
+  benchmarks: Record<string, BenchmarkDef>;
+  /** family -> benchmark key -> score */
+  scores: Record<string, Record<string, ScoreEntry>>;
+  benchmarks_as_of: string;
+}
+
+export interface AvailableModel {
+  providerInstanceId: string;
+  model: string;
+  driverKind?: string;
+}
+
+export interface TaskInput {
+  task_summary: string;
+  task_type: TaskType;
+  size: Size;
+  risk: Risk;
+  needs?: Need[];
+  profile?: Profile;
+  /** Models the orchestrator can actually run (from orchestrator_capabilities). Optional. */
+  available?: AvailableModel[];
+  exclude_providers?: string[];
+  /** Provider instance + model of the current thread, if known. */
+  current?: { providerInstanceId?: string; model?: string };
+}
+
+export interface PoolStatus {
+  key: string;
+  label: string;
+  remaining: number;
+  known: boolean;
+  rate_limited: boolean;
+  rate_limited_until?: string;
+  resets_at?: string;
+}
+
+export interface DelegateTarget {
+  providerInstanceId: string;
+  model: string;
+  options: Array<{ id: string; value: string }> | Record<string, string>;
+}
+
+export interface Candidate {
+  rank: number;
+  model_key: string;
+  label: string;
+  provider: string;
+  family: string;
+  effort: Effort;
+  target: DelegateTarget;
+  fit: number;
+  threshold: number;
+  below_threshold: boolean;
+  est_tokens: number;
+  est_api_usd: number;
+  utility: number;
+  pool: { key: string; label: string; remaining: number; known: boolean; remaining_after: number };
+  evidence: { measured: string[]; imputed: string[]; learned?: { n: number; score: number } };
+  reasons: string[];
+  same_as_current: boolean;
+}
+
+export interface Recommendation {
+  decision_id: string;
+  task: TaskInput;
+  profile: Profile;
+  threshold: number;
+  candidates: Candidate[];
+  excluded: Array<{ model_key: string; reason: string }>;
+  warnings: string[];
+  card_markdown: string;
+}

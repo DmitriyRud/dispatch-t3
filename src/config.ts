@@ -1,0 +1,188 @@
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { homedir } from "node:os";
+import {
+  EFFORTS,
+  NEEDS,
+  PROFILES,
+  RISKS,
+  SIZES,
+  TASK_TYPES,
+  type BenchmarkDef,
+  type Effort,
+  type ModelConfig,
+  type PoolConfig,
+  type ProviderConfig,
+  type RouterConfig,
+  type ScoreEntry,
+} from "./types.ts";
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Reads DISPATCH_<name>, falling back to the legacy ROUTER_<name> (pre-rename t3-executor-router). */
+const env = (name: string) => process.env[`DISPATCH_${name}`] ?? process.env[`ROUTER_${name}`];
+
+/** Default state dir; keeps using the pre-rename directory if only that one exists, so history is not lost. */
+function defaultStateDir(): string {
+  const current = join(homedir(), ".dispatch-t3");
+  const legacy = join(homedir(), ".t3-executor-router");
+  return !existsSync(current) && existsSync(legacy) ? legacy : current;
+}
+
+export function resolvePaths() {
+  return {
+    config: env("CONFIG") ?? join(ROOT, "config", "router.yaml"),
+    benchmarks: env("BENCHMARKS") ?? join(ROOT, "config", "benchmarks.yaml"),
+    stateDir: env("STATE_DIR") ?? defaultStateDir(),
+  };
+}
+
+export async function parseFile(path: string): Promise<any> {
+  const text = readFileSync(path, "utf8");
+  if (path.endsWith(".json")) return JSON.parse(text);
+  const { parse } = await import("yaml");
+  return parse(text);
+}
+
+export async function loadConfig(): Promise<RouterConfig> {
+  const p = resolvePaths();
+  const [raw, bench] = await Promise.all([parseFile(p.config), parseFile(p.benchmarks)]);
+  const cfg = buildConfig(raw, bench);
+  const errors = validateConfig(cfg);
+  if (errors.length) throw new Error("Invalid router config:\n- " + errors.join("\n- "));
+  return cfg;
+}
+
+/** Turns parsed YAML/JSON objects into a typed RouterConfig (keys copied into entries). */
+export function buildConfig(raw: any, bench: any): RouterConfig {
+  const providers: Record<string, ProviderConfig> = {};
+  for (const [key, p] of Object.entries<any>(raw.providers ?? {})) {
+    providers[key] = {
+      key,
+      label: p.label ?? key,
+      providerInstanceId: p.providerInstanceId,
+      driver_kind: p.driver_kind ?? key,
+      effort_option_id: p.effort_option_id,
+      effort_values: p.effort_values ?? {},
+      can_orchestrate: p.can_orchestrate !== false,
+    };
+  }
+  const pools: Record<string, PoolConfig> = {};
+  for (const [key, p] of Object.entries<any>(raw.pools ?? {})) {
+    pools[key] = {
+      key,
+      label: p.label ?? key,
+      windows: p.windows ?? "",
+      reserve: p.reserve ?? 0,
+      window_budget_usd: p.window_budget_usd ?? 10,
+    };
+  }
+  const models: ModelConfig[] = Object.entries<any>(raw.models ?? {}).map(([key, m]) => ({
+    key,
+    provider: m.provider,
+    model: m.model,
+    label: m.label ?? m.model,
+    family: m.family ?? m.model,
+    pool: m.pool,
+    enabled: m.enabled !== false,
+    prior: m.prior,
+    efforts: m.efforts ?? [],
+    price: m.price,
+    capabilities: m.capabilities ?? [],
+    effort_curve: m.effort_curve,
+    fallback_only: m.fallback_only === true,
+    notes: m.notes,
+  }));
+  const benchmarks: Record<string, BenchmarkDef> = {};
+  for (const [key, b] of Object.entries<any>(bench?.benchmarks ?? {})) {
+    benchmarks[key] = { key, label: b.label ?? key, scale: b.scale ?? "percent", reference: b.reference, url: b.url ?? "", as_of: String(b.as_of ?? bench.as_of ?? ""), note: b.note };
+  }
+  const scores: Record<string, Record<string, ScoreEntry>> = {};
+  for (const [family, entries] of Object.entries<any>(bench?.scores ?? {})) {
+    scores[family] = {};
+    for (const [bkey, e] of Object.entries<any>(entries ?? {})) {
+      scores[family][bkey] = { value: e.value, kind: e.kind ?? "vendor", date: String(e.date ?? ""), note: e.note };
+    }
+  }
+  return {
+    language: raw.language ?? "ru",
+    profile: raw.profile ?? "balanced",
+    options_format: raw.options_format ?? "array",
+    data_stale_after_days: raw.data_stale_after_days ?? 45,
+    profiles: raw.profiles,
+    thresholds: raw.thresholds,
+    size_threshold_shift: raw.size_threshold_shift ?? { small: 0, medium: 0, large: 0 },
+    task_threshold_shift: raw.task_threshold_shift ?? {},
+    est_tokens: raw.est_tokens,
+    effort_token_multiplier: raw.effort_token_multiplier,
+    input_share: raw.input_share ?? 0.85,
+    default_effort_curve: raw.default_effort_curve,
+    policy: {
+      max_effort: raw.policy?.max_effort ?? "max",
+      high_risk_min_prior: raw.policy?.high_risk_min_prior ?? 0,
+      imputed_penalty: raw.policy?.imputed_penalty ?? 0.95,
+      headroom_scale: raw.policy?.headroom_scale ?? 0.1,
+      uncertainty_penalty: raw.policy?.uncertainty_penalty ?? 0.15,
+      cost_log_span: raw.policy?.cost_log_span ?? 100,
+      weak_prior_below: raw.policy?.weak_prior_below ?? 0.8,
+      weak_max_effort: raw.policy?.weak_max_effort ?? "high",
+      unknown_quota_assumption: raw.policy?.unknown_quota_assumption ?? 0.6,
+      source_weight: raw.policy?.source_weight ?? { independent: 1, vendor: 0.6, derived: 0.4 },
+      learning_prior_weight: raw.policy?.learning_prior_weight ?? 10,
+      min_outcomes_for_learning: raw.policy?.min_outcomes_for_learning ?? 5,
+    },
+    task_benchmarks: raw.task_benchmarks,
+    providers,
+    pools,
+    models,
+    benchmarks,
+    scores,
+    benchmarks_as_of: String(bench?.as_of ?? ""),
+  };
+}
+
+export function validateConfig(cfg: RouterConfig): string[] {
+  const errors: string[] = [];
+  const isEffort = (e: unknown): e is Effort => (EFFORTS as readonly unknown[]).includes(e);
+  if (!["ru", "en"].includes(cfg.language)) errors.push(`language must be ru|en`);
+  if (!(PROFILES as readonly string[]).includes(cfg.profile)) errors.push(`unknown profile ${cfg.profile}`);
+  for (const p of PROFILES) if (!cfg.profiles?.[p]) errors.push(`profiles.${p} is missing`);
+  for (const r of RISKS) if (typeof cfg.thresholds?.[r] !== "number") errors.push(`thresholds.${r} is missing`);
+  for (const s of SIZES) if (typeof cfg.est_tokens?.[s] !== "number") errors.push(`est_tokens.${s} is missing`);
+  for (const e of EFFORTS) {
+    if (typeof cfg.effort_token_multiplier?.[e] !== "number") errors.push(`effort_token_multiplier.${e} is missing`);
+    if (typeof cfg.default_effort_curve?.[e] !== "number") errors.push(`default_effort_curve.${e} is missing`);
+  }
+  if (!isEffort(cfg.policy.max_effort)) errors.push(`policy.max_effort is invalid`);
+  if (!isEffort(cfg.policy.weak_max_effort)) errors.push(`policy.weak_max_effort is invalid`);
+  for (const t of TASK_TYPES) {
+    const w = cfg.task_benchmarks?.[t];
+    if (!w || !Object.keys(w).length) { errors.push(`task_benchmarks.${t} is missing`); continue; }
+    for (const b of Object.keys(w)) if (!cfg.benchmarks[b]) errors.push(`task_benchmarks.${t} references unknown benchmark '${b}'`);
+  }
+  for (const p of Object.values(cfg.providers)) {
+    if (!p.providerInstanceId) errors.push(`providers.${p.key}.providerInstanceId is missing`);
+    if (!p.effort_option_id) errors.push(`providers.${p.key}.effort_option_id is missing`);
+  }
+  const keys = new Set<string>();
+  for (const m of cfg.models) {
+    if (keys.has(m.key)) errors.push(`duplicate model key ${m.key}`);
+    keys.add(m.key);
+    const p = cfg.providers[m.provider];
+    if (!p) errors.push(`models.${m.key}: unknown provider '${m.provider}'`);
+    if (!cfg.pools[m.pool]) errors.push(`models.${m.key}: unknown pool '${m.pool}'`);
+    if (!(m.prior >= 0 && m.prior <= 1)) errors.push(`models.${m.key}: prior must be within 0..1`);
+    if (!m.efforts.length) errors.push(`models.${m.key}: efforts list is empty`);
+    for (const e of m.efforts) {
+      if (!isEffort(e)) errors.push(`models.${m.key}: unknown effort '${e}'`);
+      else if (p && !p.effort_values[e]) errors.push(`models.${m.key}: provider '${p.key}' has no effort_values.${e}`);
+    }
+    if (!m.price || typeof m.price.input !== "number" || typeof m.price.output !== "number") errors.push(`models.${m.key}: price.input/output required`);
+    for (const c of m.capabilities) if (!(NEEDS as readonly string[]).includes(c)) errors.push(`models.${m.key}: unknown capability '${c}'`);
+  }
+  for (const [family, entries] of Object.entries(cfg.scores)) {
+    for (const b of Object.keys(entries)) if (!cfg.benchmarks[b]) errors.push(`scores.${family}: unknown benchmark '${b}'`);
+  }
+  return errors;
+}

@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/user-prompt-submit.mjs"
+          }
+        ]
+      }
+    ]
+  }
+}
