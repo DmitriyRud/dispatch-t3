@@ -9,6 +9,7 @@ import {
   RISKS,
   SIZES,
   TASK_TYPES,
+  USAGE_SOURCES,
   type BenchmarkDef,
   type Effort,
   type ModelConfig,
@@ -76,6 +77,7 @@ export function buildConfig(raw: any, bench: any): RouterConfig {
       windows: p.windows ?? "",
       reserve: p.reserve ?? 0,
       window_budget_usd: p.window_budget_usd ?? 10,
+      usage_source: p.usage_source ?? "none",
     };
   }
   const models: ModelConfig[] = Object.entries<any>(raw.models ?? {}).map(([key, m]) => ({
@@ -110,6 +112,11 @@ export function buildConfig(raw: any, bench: any): RouterConfig {
     profile: raw.profile ?? "balanced",
     options_format: raw.options_format ?? "array",
     data_stale_after_days: raw.data_stale_after_days ?? 45,
+    quota_sync: {
+      enabled: raw.quota_sync?.enabled ?? true,
+      max_age_minutes: raw.quota_sync?.max_age_minutes ?? 5,
+      timeout_ms: raw.quota_sync?.timeout_ms ?? 4000,
+    },
     profiles: raw.profiles,
     thresholds: raw.thresholds,
     size_threshold_shift: raw.size_threshold_shift ?? { small: 0, medium: 0, large: 0 },
@@ -161,6 +168,11 @@ export function validateConfig(cfg: RouterConfig): string[] {
     if (!w || !Object.keys(w).length) { errors.push(`task_benchmarks.${t} is missing`); continue; }
     for (const b of Object.keys(w)) if (!cfg.benchmarks[b]) errors.push(`task_benchmarks.${t} references unknown benchmark '${b}'`);
   }
+  if (!(cfg.quota_sync.max_age_minutes >= 0)) errors.push(`quota_sync.max_age_minutes must be >= 0`);
+  if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
+  for (const p of Object.values(cfg.pools))
+    if (!(USAGE_SOURCES as readonly string[]).includes(p.usage_source))
+      errors.push(`pools.${p.key}.usage_source must be one of ${USAGE_SOURCES.join(" | ")}`);
   for (const p of Object.values(cfg.providers)) {
     if (!p.providerInstanceId) errors.push(`providers.${p.key}.providerInstanceId is missing`);
     if (!p.effort_option_id) errors.push(`providers.${p.key}.effort_option_id is missing`);

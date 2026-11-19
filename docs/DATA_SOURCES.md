@@ -14,6 +14,16 @@
 
 Если у вас другие планы — поменяйте `enabled`, `pool` и `pools.*.window_budget_usd`.
 
+## Остаток лимитов
+
+| Пул | `usage_source` | Источник |
+|---|---|---|
+| ChatGPT Plus | `codex` | `~/.codex/auth.json` → `GET https://chatgpt.com/backend-api/wham/usage` (заголовки `Authorization: Bearer`, `ChatGPT-Account-Id`); запасной вариант — последнее событие `token_count.rate_limits` в `~/.codex/sessions/ГГГГ/ММ/ДД/*.jsonl` |
+| Claude Pro | `claude_code` | Keychain «Claude Code-credentials» (`claudeAiOauth.accessToken`), иначе `~/.claude/.credentials.json` → `GET https://api.anthropic.com/api/oauth/usage` (заголовок `anthropic-beta: oauth-2025-04-20`) |
+| Google AI Pro, Gemini 4 Argon | `none` | только `update_quota` |
+
+Используемые поля: у Claude `five_hour` и `seven_day` (`utilization` в %, `resets_at`). Лимиты на отдельные модели (`seven_day_opus` и т. п.) не учитываются, потому что относятся не ко всему пулу. У Codex — `rate_limit.primary_window` и `secondary_window` (`used_percent`, `limit_window_seconds`, `reset_at` в секундах Unix), а также `limit_reached`. Форматы сверены с ответами реальных эндпоинтов 2026-11-19. Эндпоинты внутренние и могут измениться.
+
 ## Модели и параметры
 
 | Модель | ID | Effort / thinking | Цена API, $/1M (in/out) | Источник |

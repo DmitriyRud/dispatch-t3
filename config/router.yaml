@@ -8,6 +8,16 @@ profile: balanced       # economy | balanced | quality
 options_format: array   # array -> [{id, value}] (T3 Code modelSelection format); object -> {id: value}
 data_stale_after_days: 45
 
+# Remaining quota is read automatically for pools with `usage_source` (see docs/DATA_SOURCES.md):
+#   claude_code — the local Claude Code login (macOS Keychain or ~/.claude/.credentials.json) → Anthropic usage API
+#   codex       — ~/.codex/auth.json → ChatGPT usage API; if that fails, the latest limits in ~/.codex/sessions
+#   none        — only what you report via update_quota
+# Values are refreshed before recommend_executor / router_status when older than max_age_minutes.
+quota_sync:
+  enabled: true
+  max_age_minutes: 5
+  timeout_ms: 4000
+
 # Among candidates that clear the threshold:
 # utility = quality*headroom − cost*log_cost − quota*quota_pressure − uncertainty_penalty*share_of_missing_benchmarks
 # headroom = (fit − threshold) / headroom_scale, capped at 1
@@ -92,11 +102,13 @@ pools:
     windows: 5h + weekly
     reserve: 0.15
     window_budget_usd: 6
+    usage_source: codex
   claude-pro:
     label: Claude Pro
     windows: 5h + weekly
     reserve: 0.15
     window_budget_usd: 5
+    usage_source: claude_code
   google-ai-pro:
     label: Google AI Pro (Antigravity)
     windows: 5h refresh + weekly

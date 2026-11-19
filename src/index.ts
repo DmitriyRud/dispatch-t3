@@ -5,6 +5,7 @@ import { z } from "zod";
 import { loadConfig, resolvePaths } from "./config.ts";
 import { recommend } from "./router.ts";
 import { Store, buildStats, poolStatuses } from "./store.ts";
+import { syncPools, type SyncResult } from "./usage.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type Candidate, type RouterConfig } from "./types.ts";
 
 const VERSION = "0.1.0";
@@ -20,6 +21,18 @@ const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
 });
 const fail = (message: string) => ({ ...text({ error: message }), isError: true });
+
+/** Best-effort refresh of auto-synced pools; never fails the calling tool. */
+async function autoSync(c: RouterConfig): Promise<SyncResult[]> {
+  try {
+    return await syncPools(c, store);
+  } catch (e) {
+    console.error(`dispatch-t3: quota sync failed: ${(e as Error).message}`);
+    return [];
+  }
+}
+const syncWarnings = (results: SyncResult[]) =>
+  results.filter((r) => r.status === "error").map((r) => `Quota sync for ${r.pool} (${r.source}) failed: ${r.error}`);
 
 const server = new McpServer({ name: "dispatch-t3", version: VERSION });
 
@@ -54,6 +67,7 @@ server.registerTool(
   async (input) => {
     try {
       const c = await cfg();
+      const synced = await autoSync(c);
       const now = new Date();
       const rec = recommend(c, input, {
         now,
@@ -75,7 +89,7 @@ server.registerTool(
           below_threshold: x.below_threshold,
           same_as_current: x.same_as_current,
         })),
-        warnings: rec.warnings,
+        warnings: [...rec.warnings, ...syncWarnings(synced)],
         next_steps:
           "1) Show card_markdown to the user verbatim and wait. " +
           "2) On approval, call delegate_task with `target` of the chosen candidate exactly as given (always include options). " +
@@ -150,6 +164,7 @@ server.registerTool(
     title: "Update remaining quota of a subscription pool",
     description:
       "Record how much of a subscription usage window is left (as shown in the provider's usage UI, e.g. Codex /status, Claude /usage, Antigravity quota panel). " +
+      "Needed mainly for pools without automatic sync (Antigravity); Claude Pro and ChatGPT Plus are read automatically, see sync_quota. " +
       "Resets local spend tracking for that pool.",
     inputSchema: {
       pool: z.string().describe("Pool key from router_status (e.g. chatgpt-plus, claude-pro, google-ai-pro)"),
@@ -167,8 +182,33 @@ server.registerTool(
         reported_at: now.toISOString(),
         resets_at: resets_in_minutes ? new Date(now.getTime() + resets_in_minutes * 60_000).toISOString() : undefined,
         spent_usd: 0,
+        windows: undefined,
+        source: "manual",
       });
       return text({ ok: true, pool, state });
+    } catch (e) {
+      return fail((e as Error).message);
+    }
+  },
+);
+
+server.registerTool(
+  "sync_quota",
+  {
+    title: "Read remaining quota from local Claude Code / Codex logins",
+    description:
+      "Re-reads remaining subscription quota now for pools with a usage_source (Claude Pro via the local Claude Code login, ChatGPT Plus via the local Codex login). " +
+      "Normally not needed: recommend_executor and router_status refresh values older than quota_sync.max_age_minutes automatically.",
+    inputSchema: {
+      pool: z.string().optional().describe("Only this pool (default: all auto-synced pools)"),
+    },
+  },
+  async ({ pool }) => {
+    try {
+      const c = await cfg();
+      if (pool && !c.pools[pool]) return fail(`unknown pool ${pool}. Known: ${Object.keys(c.pools).join(", ")}`);
+      const results = await syncPools(c, store, { force: true, pools: pool ? [pool] : undefined });
+      return text({ results, pools: poolStatuses(c, store.readState(), new Date()) });
     } catch (e) {
       return fail((e as Error).message);
     }
@@ -208,6 +248,7 @@ server.registerTool(
   async () => {
     try {
       const c = await cfg();
+      await autoSync(c);
       const now = new Date();
       return text({
         version: VERSION,
