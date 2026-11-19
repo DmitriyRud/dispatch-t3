@@ -92,7 +92,7 @@ describe("Д2: price sources", () => {
     const path = join(h, "state", "catalog.json");
     const d = deps(h, { [OPENROUTER_URL]: OPENROUTER, [LITELLM_URL]: LITELLM });
     const report = await refreshCatalog(cfg, path, d);
-    assert.deepEqual(report.sources.map((s) => `${s.source}:${s.status}`).sort(), ["codex-models-cache:ok", "litellm:ok", "openrouter:ok"]);
+    assert.deepEqual(report.sources.map((s) => `${s.source}:${s.status}`).sort(), ["codex-models-cache:ok", "litellm:ok", "openrouter:ok", "t3-snapshot:error"]);
     const cat = readCatalog(path).catalog;
     assert.deepEqual(cat.models["gpt-6.2-sol"]["price.input"], { value: 2, source: "litellm", date: "2026-11-19", note: "openrouter: 2" });
     assert.equal(cat.models["gemini-3.8-flash"]["price.input"]?.value, 0.75);
@@ -148,7 +148,7 @@ describe("Д2: price sources", () => {
     await refreshCatalog(cfg, path, deps(h, { [OPENROUTER_URL]: OPENROUTER, [LITELLM_URL]: LITELLM }));
     const report = await refreshCatalog(cfg, path, deps(h, { [OPENROUTER_URL]: new Error("network down"), [LITELLM_URL]: { nothing: 1 } }));
     assert.deepEqual(
-      report.sources.filter((s) => s.status === "error").map((s) => s.source).sort(),
+      report.sources.filter((s) => s.status === "error" && s.source !== "t3-snapshot").map((s) => s.source).sort(),
       ["litellm", "openrouter"],
     );
     assert.equal(readCatalog(path).catalog.models["gpt-6.2-sol"]["price.input"]?.value, 2);

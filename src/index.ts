@@ -386,7 +386,8 @@ server.registerTool(
   {
     title: "Refresh the model catalog",
     description:
-      "Re-reads API prices (LiteLLM, OpenRouter) and Codex models with their effort levels (~/.codex/models_cache.json) " +
+      "Re-reads API prices (LiteLLM, OpenRouter), models, labels and effort levels of every T3 Code provider instance " +
+      "(snapshots in ~/.t3/caches, extra accounts included) and Codex models (~/.codex/models_cache.json, fallback) " +
       "into the catalog overlay. Never edits config/*.yaml. Returns what changed, source errors and price disagreements; " +
       "router_status then shows which values are applied. Call when the user asks to update prices or models.",
     inputSchema: {},
@@ -397,7 +398,7 @@ server.registerTool(
       const report = await refreshCatalog(c, paths.catalog);
       // Re-load to report the warnings the new catalog produces (e.g. a price change above max_price_change).
       const after = await cfg();
-      return text({ ...report, warnings: after.catalog.warnings });
+      return text({ ...report, warnings: [...report.warnings, ...after.catalog.warnings] });
     } catch (e) {
       return fail((e as Error).message);
     }

@@ -1,0 +1,773 @@
+{
+  "displayName": "Codex",
+  "showInteractionModeToggle": true,
+  "reportsContextWindow": true,
+  "enabled": true,
+  "installed": true,
+  "version": "0.170.0",
+  "status": "ready",
+  "auth": {
+    "status": "authenticated",
+    "type": "chatgpt",
+    "label": "ChatGPT Plus Subscription"
+  },
+  "checkedAt": "2026-11-19T19:43:24.298Z",
+  "models": [
+    {
+      "slug": "gpt-6.2-sol",
+      "name": "GPT-6.2-Sol",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low",
+                "isDefault": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "low"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "2x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gpt-6.2-astra",
+      "name": "GPT-6.2-Astra",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low",
+                "isDefault": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "low"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "2x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low",
+                "isDefault": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "low"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "1.5x speed"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gpt-6.1-sol",
+      "name": "GPT-6.1-Sol",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low",
+                "isDefault": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "low"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "2x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gpt-6-astra",
+      "name": "GPT-6-Astra",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "isDefault": true
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "medium"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "2x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      },
+      "isDefault": true
+    },
+    {
+      "slug": "gpt-6-sol",
+      "name": "GPT-6-Sol",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "isDefault": true
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "medium"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "1.5x speed"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      },
+      "isLegacy": true
+    },
+    {
+      "slug": "gpt-6-luna",
+      "name": "GPT-6-Luna",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "isDefault": true
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              }
+            ],
+            "currentValue": "medium"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "1.5x speed"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gpt-5.6-sol",
+      "name": "GPT-5.6-Sol",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low",
+                "isDefault": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "low"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "1.5x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      },
+      "isLegacy": true
+    },
+    {
+      "slug": "gpt-5.6-terra",
+      "name": "GPT-5.6-Terra",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "isDefault": true
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              },
+              {
+                "id": "ultra",
+                "label": "Ultra"
+              }
+            ],
+            "currentValue": "medium"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "1.5x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      },
+      "isLegacy": true
+    },
+    {
+      "slug": "gpt-5.6-luna",
+      "name": "GPT-5.6-Luna",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium",
+                "isDefault": true
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              }
+            ],
+            "currentValue": "medium"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "1.5x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      },
+      "isLegacy": true
+    }
+  ],
+  "usageLimits": {
+    "checkedAt": "2026-11-19T19:43:24.298Z",
+    "windows": [
+      {
+        "id": "primary",
+        "kind": "session",
+        "label": "Session",
+        "usedPercent": 0,
+        "windowDurationMins": 300,
+        "resetsAt": "2026-11-20T00:43:25.000Z"
+      },
+      {
+        "id": "secondary",
+        "kind": "weekly",
+        "label": "Weekly",
+        "usedPercent": 95,
+        "windowDurationMins": 10080,
+        "resetsAt": "2026-11-20T10:55:45.000Z"
+      }
+    ],
+    "resetCredits": {
+      "availableCount": 0
+    }
+  },
+  "instanceId": "codex",
+  "driver": "codex",
+  "continuation": {
+    "groupKey": "codex:home:/home/user/.codex"
+  }
+}

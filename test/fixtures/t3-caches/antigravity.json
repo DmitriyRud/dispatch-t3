@@ -1,0 +1,27 @@
+{
+  "displayName": "Antigravity",
+  "showInteractionModeToggle": false,
+  "supportedRuntimeModes": [
+    "approval-required",
+    "auto-accept-edits",
+    "full-access"
+  ],
+  "enabled": false,
+  "installed": false,
+  "version": null,
+  "status": "disabled",
+  "auth": {
+    "status": "unknown",
+    "type": "oauth-personal"
+  },
+  "checkedAt": "2026-11-17T08:42:53.652Z",
+  "message": "Antigravity is disabled in T3 Code settings.",
+  "models": [],
+  "supportsConversationRollback": false,
+  "supportsTextGeneration": false,
+  "instanceId": "antigravity",
+  "driver": "antigravity",
+  "continuation": {
+    "groupKey": "antigravity:instance:antigravity"
+  }
+}

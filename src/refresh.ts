@@ -1,11 +1,13 @@
 // Catalog refresh: reads objective model data from external sources and writes it into the catalog overlay.
 //   Д2 — API prices: LiteLLM (model_prices_and_context_window.json) and OpenRouter (/api/v1/models), no key needed.
-//   Д3 — Codex models and effort levels: Codex CLI's local models cache (~/.codex/models_cache.json).
+//   Д3 — Codex models and effort levels: Codex CLI's local models cache (~/.codex/models_cache.json), fallback after Д8.
+//   Д8 — models, labels and effort levels of every T3 Code provider instance: ~/.t3/caches/<instanceId>.json.
 // A failing source never fails the whole refresh: its error is reported and its old catalog entries stay.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readCatalog, setCatalogField, writeCatalog, type Catalog, type CatalogEntry } from "./catalog.ts";
+import { readCatalog, setCatalogField, writeCatalog, type Catalog, type CatalogEntry, type CatalogField } from "./catalog.ts";
+import { analyseSnapshot, parseT3Snapshot, type T3Snapshot } from "./t3snapshot.ts";
 import type { ModelConfig, PriceSource, RouterConfig } from "./types.ts";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/models";
@@ -37,6 +39,8 @@ export interface RefreshReport {
   missing: Array<{ model: string; source: PriceSource }>;
   /** Price sources disagree by more than catalog_sync.max_price_change; the higher-priority one was stored. */
   disagreements: Array<{ model: string; field: "price.input" | "price.output"; values: Partial<Record<PriceSource, number>> }>;
+  /** Snapshots not applied (disabled, stale) and effort values that could not be mapped. */
+  warnings: string[];
 }
 
 /** Rounds $/1M to 6 decimals so per-token floats (8.25e-7 × 1e6) do not leave noise. */
@@ -115,6 +119,10 @@ async function getJson(deps: RefreshDeps, url: string, timeoutMs: number): Promi
   return res.json();
 }
 
+/** T3 Code base dir: catalog_sync.t3_home, else $T3CODE_HOME, else ~/.t3. */
+export const t3HomePath = (cfg: RouterConfig, deps: Pick<RefreshDeps, "home" | "env">) =>
+  cfg.catalog_sync.t3_home?.replace(/^~(?=\/|$)/, deps.home) ?? deps.env.T3CODE_HOME ?? join(deps.home, ".t3");
+
 export const codexModelsCachePath = (cfg: RouterConfig, deps: Pick<RefreshDeps, "home" | "env">) =>
   cfg.catalog_sync.codex_models_cache?.replace(/^~(?=\/|$)/, deps.home) ??
   join(deps.env.CODEX_HOME ?? join(deps.home, ".codex"), "models_cache.json");
@@ -130,9 +138,9 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
   const loaded = readCatalog(catalogPath);
   // A broken file is rebuilt from scratch; its content is automatic data only.
   const catalog: Catalog = loaded.catalog;
-  const report: RefreshReport = { catalog: catalogPath, updated_at: now.toISOString(), changed: [], sources: [], missing: [], disagreements: [] };
+  const report: RefreshReport = { catalog: catalogPath, updated_at: now.toISOString(), changed: [], sources: [], missing: [], disagreements: [], warnings: [] };
 
-  const set = (id: string, field: "price.input" | "price.output" | "efforts" | "label", entry: CatalogEntry) => {
+  const set = (id: string, field: CatalogField, entry: CatalogEntry) => {
     const old = catalog.models[id]?.[field];
     if (!old || JSON.stringify(old.value) !== JSON.stringify(entry.value) || old.expires !== entry.expires)
       report.changed.push({ id, field, from: old?.value, to: entry.value, source: entry.source });
@@ -199,7 +207,12 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
     }
   }
 
-  // ---- Д3: Codex models and effort levels ----
+  // ---- Д8: T3 Code provider snapshots ----
+  // Catalog ids written from a fresh snapshot in this run; the Codex models cache does not override them.
+  const fromSnapshot = new Set<string>();
+  if (cfg.catalog_sync.t3_snapshots) refreshFromSnapshots(cfg, deps, catalog, report, set, fromSnapshot);
+
+  // ---- Д3: Codex models and effort levels (fallback for what the snapshots do not cover) ----
   const codexInstances = Object.values(cfg.providers).filter((p) => p.driver_kind === "codex").map((p) => p.providerInstanceId);
   if (codexInstances.length) {
     const path = codexModelsCachePath(cfg, deps);
@@ -216,7 +229,8 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
       if (!listed.length) throw new Error(`${path} lists no models`);
       const asOf = date && !Number.isNaN(Date.parse(date)) ? day(new Date(date)) : today;
       for (const inst of codexInstances)
-        for (const m of listed) set(`${inst}/${m.slug}`, "efforts", { value: m.efforts, source: "codex-models-cache", date: asOf });
+        for (const m of listed)
+          if (!fromSnapshot.has(`${inst}/${m.slug}`)) set(`${inst}/${m.slug}`, "efforts", { value: m.efforts, source: "codex-models-cache", date: asOf });
       report.sources.push({ source: "codex-models-cache", status: "ok", entries: listed.length });
     } catch (e) {
       report.sources.push({ source: "codex-models-cache", status: "error", error: (e as Error).message });
@@ -226,4 +240,89 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
   catalog.updated_at = now.toISOString();
   writeCatalog(catalogPath, catalog);
   return report;
+}
+
+/**
+ * Reads every T3 Code snapshot whose driver has a provider in the config and writes
+ * `<instanceId>/<slug>` efforts, labels and effort slugs plus the instance entry (driver, group, effort option)
+ * into the catalog. Disabled or stale snapshots are not applied, only reported in `report.warnings`.
+ */
+function refreshFromSnapshots(
+  cfg: RouterConfig,
+  deps: RefreshDeps,
+  catalog: Catalog,
+  report: RefreshReport,
+  set: (id: string, field: CatalogField, entry: CatalogEntry) => void,
+  fromSnapshot: Set<string>,
+): void {
+  const dir = join(t3HomePath(cfg, deps), "caches");
+  if (!existsSync(dir)) {
+    report.sources.push({ source: "t3-snapshot", status: "error", error: `${dir} not found; start T3 Code once to create it` });
+    return;
+  }
+  const providers = Object.values(cfg.providers).filter((p) => !p.auto_instance);
+  const configured = new Set(providers.map((p) => p.providerInstanceId));
+  const drivers = new Set(providers.map((p) => p.driver_kind));
+  const now = deps.now();
+  const maxAgeMs = cfg.catalog_sync.t3_snapshot_max_age_days * 86_400_000;
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+    const path = join(dir, file);
+    const name = file.slice(0, -".json".length);
+    let snap: T3Snapshot;
+    try {
+      snap = parseT3Snapshot(JSON.parse(readFileSync(path, "utf8")));
+    } catch (e) {
+      // Snapshots of providers the router does not use are not its business; ours must be readable.
+      if (configured.has(name)) report.sources.push({ source: `t3-snapshot:${name}`, status: "error", error: `${path}: ${(e as Error).message}` });
+      continue;
+    }
+    if (!drivers.has(snap.driver)) continue;
+    const source = `t3-snapshot:${snap.instanceId}`;
+    const known = catalog.instances?.[snap.instanceId];
+    if (snap.status === "disabled" || !snap.enabled) {
+      report.warnings.push(`T3 Code snapshot '${snap.instanceId}' is ${snap.status}${snap.enabled ? "" : " (disabled in T3 Code settings)"}; not applied`);
+      if (known) known.status = "disabled";
+      report.sources.push({ source, status: "ok", entries: 0 });
+      continue;
+    }
+    const age = now.getTime() - Date.parse(snap.checkedAt);
+    if (age > maxAgeMs) {
+      report.warnings.push(
+        `T3 Code snapshot '${snap.instanceId}' was checked ${Math.floor(age / 86_400_000)} days ago (${snap.checkedAt}), ` +
+          `older than catalog_sync.t3_snapshot_max_age_days=${cfg.catalog_sync.t3_snapshot_max_age_days}; not applied`,
+      );
+      report.sources.push({ source, status: "ok", entries: 0 });
+      continue;
+    }
+    // Effort values are mapped with the YAML provider of this instance, or of the same driver for an extra account.
+    const provider = providers.find((p) => p.providerInstanceId === snap.instanceId) ?? providers.find((p) => p.driver_kind === snap.driver)!;
+    const a = analyseSnapshot(snap, provider);
+    const date = snap.checkedAt.slice(0, 10);
+    const unknown = new Set<string>();
+    for (const m of a.models) {
+      const id = `${snap.instanceId}/${m.slug}`;
+      if (m.label) set(id, "label", { value: m.label, source: "t3-snapshot", date });
+      if (m.efforts.length) {
+        const note = m.refused.length ? `not effort levels: ${m.refused.map((r) => `${r.value} (${r.reason})`).join(", ")}` : undefined;
+        set(id, "efforts", { value: m.efforts, source: "t3-snapshot", date, ...(note ? { note } : {}) });
+        fromSnapshot.add(id);
+      }
+      if (m.effortSlugs) set(id, "effort_slugs", { value: m.effortSlugs, source: "t3-snapshot", date, note: "effort is chosen by model slug" });
+      for (const r of m.refused) if (r.reason === "unknown effort value") unknown.add(r.value);
+    }
+    if (unknown.size)
+      report.warnings.push(`T3 Code snapshot '${snap.instanceId}' has effort values the router does not know: ${[...unknown].join(", ")}; ignored`);
+    (catalog.instances ??= {})[snap.instanceId] = {
+      driver: snap.driver,
+      ...(snap.displayName ? { label: snap.displayName } : {}),
+      status: snap.status,
+      ...(snap.groupKey ? { group_key: snap.groupKey } : {}),
+      models: a.models.map((m) => m.slug),
+      effort_option_ids: a.effortOptionIds,
+      effort_values: a.effortValues,
+      source: "t3-snapshot",
+      date: snap.checkedAt,
+    };
+    report.sources.push({ source, status: "ok", entries: a.models.length });
+  }
 }

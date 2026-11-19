@@ -60,6 +60,8 @@ export interface ProviderConfig {
   effort_values: Partial<Record<Effort, string>>;
   /** Whether a thread on this provider can act as orchestrator (call delegate_task). */
   can_orchestrate: boolean;
+  /** Added from a T3 Code snapshot (not in YAML): a copy of the YAML provider with the same driver_kind. */
+  auto_instance?: boolean;
 }
 
 export interface PoolConfig {
@@ -122,6 +124,10 @@ export interface ModelConfig {
   promo?: { price: { input: number; output: number }; until: string };
   /** Ids of this model in price sources; null disables a source. Defaults: see sourceIds() in src/refresh.ts. */
   source_ids?: { openrouter?: string | null; litellm?: string | null };
+  /** Effort chosen by model slug instead of an option (from the catalog): effort → slug passed as `model`. */
+  effort_slugs?: Partial<Record<Effort, string>>;
+  /** Instance id when the model was added from a T3 Code snapshot as a copy of a YAML model (`<key>@<instanceId>`). */
+  auto_instance?: string;
 }
 
 export interface BenchmarkDef {
@@ -163,6 +169,14 @@ export interface RouterConfig {
     codex_models_cache?: string;
     /** A catalog price that differs from the YAML seed by more than this share is not applied, only warned about. */
     max_price_change: number;
+    /** Д8: read T3 Code provider snapshots (<t3 home>/caches/<instanceId>.json). */
+    t3_snapshots: boolean;
+    /** T3 Code base dir; default $T3CODE_HOME or ~/.t3. */
+    t3_home?: string;
+    /** Snapshots checked longer ago than this are not applied, only warned about. */
+    t3_snapshot_max_age_days: number;
+    /** Add instances found in snapshots but missing in YAML (second accounts) as copies of the YAML provider. */
+    auto_instances: boolean;
   };
   profiles: Record<Profile, ProfileWeights>;
   thresholds: Record<Risk, number>;
@@ -202,7 +216,14 @@ export interface RouterConfig {
   scores: Record<string, Record<string, ScoreEntry>>;
   benchmarks_as_of: string;
   /** Catalog overlay that was applied (path, last update, entry count) and problems found while applying it. */
-  catalog: { path: string | null; updated_at?: string; models: number; warnings: string[] };
+  catalog: {
+    path: string | null;
+    updated_at?: string;
+    models: number;
+    /** T3 Code instances known from snapshots; `auto` = added from the snapshot, not in YAML. */
+    instances: Array<{ id: string; driver: string; status: string; checked_at: string; provider: string | null; auto: boolean }>;
+    warnings: string[];
+  };
 }
 
 export interface AvailableModel {

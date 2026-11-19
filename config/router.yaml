@@ -18,8 +18,8 @@ quota_sync:
   max_age_minutes: 5
   timeout_ms: 4000
 
-# Catalog overlay (~/.dispatch-t3/catalog.json): prices from LiteLLM / OpenRouter and Codex effort levels
-# from ~/.codex/models_cache.json, refreshed by the refresh_catalog tool or `npm run refresh-catalog`.
+# Catalog overlay (~/.dispatch-t3/catalog.json): prices from LiteLLM / OpenRouter, models and effort levels from
+# T3 Code provider snapshots and ~/.codex/models_cache.json, refreshed by the refresh_catalog tool or `npm run refresh-catalog`.
 # Model values below are seeds: the catalog replaces them, except
 #   - fields listed in a model's `pinned: [price, efforts, label]` (manual, always win);
 #   - a price that differs from the seed by more than max_price_change (shown as a warning instead);
@@ -28,7 +28,17 @@ catalog_sync:
   timeout_ms: 15000
   price_sources: [litellm, openrouter]   # priority order; LiteLLM mirrors vendor price lists
   max_price_change: 0.10
-  # codex_models_cache: ~/.codex/models_cache.json   # default: $CODEX_HOME/models_cache.json
+  # codex_models_cache: ~/.codex/models_cache.json   # default: $CODEX_HOME/models_cache.json; fallback after T3 Code snapshots
+  # T3 Code provider snapshots (<t3 home>/caches/<instanceId>.json): models, labels and effort levels of every instance.
+  # Disabled snapshots and those checked more than t3_snapshot_max_age_days ago are not applied, only warned about.
+  # Effort option ids and values are checked against `providers` below; differences show up in warnings.
+  t3_snapshots: true
+  # t3_home: ~/.t3                       # default: $T3CODE_HOME or ~/.t3
+  t3_snapshot_max_age_days: 7
+  # Instances in the snapshots but not in `providers` (a second account) are added as copies of the provider
+  # with the same driver_kind, with the models of that provider they list. Same account home → same pool,
+  # otherwise a pool `<pool>@<instanceId>` without automatic usage reading.
+  auto_instances: true
 
 # Among candidates that clear the threshold:
 # utility = quality*headroom − cost*log_cost − quota*quota_pressure − uncertainty_penalty*share_of_missing_benchmarks
@@ -151,6 +161,7 @@ models:
     model: gpt-6.2-astra
     label: GPT-6.2 Astra
     family: gpt-6.2-astra
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
     pool: chatgpt-plus
     prior: 0.97
     efforts: [low, medium, high, xhigh, max]   # 'none' is rejected by the API
@@ -161,6 +172,7 @@ models:
     model: gpt-6.2-sol
     label: GPT-6.2 Sol
     family: gpt-6.2-sol
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
     pool: chatgpt-plus
     prior: 0.90
     efforts: [low, medium, high, xhigh, max]
@@ -171,6 +183,7 @@ models:
     model: gpt-6-luna
     label: GPT-6 Luna
     family: gpt-6-luna
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
     pool: chatgpt-plus
     prior: 0.72
     efforts: [low, medium, high, xhigh, max]
@@ -183,6 +196,7 @@ models:
     model: gpt-6.1-sol
     label: GPT-6.1 Sol
     family: gpt-6.1-sol
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
     pool: chatgpt-plus
     enabled: false                               # superseded by GPT-6.2 Sol at the same price
     prior: 0.87
