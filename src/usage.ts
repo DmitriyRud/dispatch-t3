@@ -1,4 +1,5 @@
-// Reads subscription usage straight from the local Claude Code and Codex CLI logins.
+// Reads subscription usage straight from the local Claude Code and Codex CLI logins,
+// and (Д9) from the usage windows T3 Code keeps in its provider snapshots (~/.t3/caches/<instanceId>.json).
 // Credentials are only READ (never refreshed or written) and are only sent to their own provider.
 // Both endpoints are internal (they back Claude's /usage and Codex's /status) and may change without notice.
 
@@ -6,7 +7,9 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { RouterConfig, UsageSource } from "./types.ts";
+import { poolInstances } from "./config.ts";
+import { t3HomePath } from "./refresh.ts";
+import type { PoolConfig, RouterConfig, UsageSource } from "./types.ts";
 import type { PoolState, Store, UsageWindow } from "./store.ts";
 
 export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
@@ -17,7 +20,7 @@ export interface UsageSnapshot {
   windows: UsageWindow[];
   /** When the numbers were observed (now for API calls, event time for Codex session logs). */
   observed_at: string;
-  source: "claude-api" | "codex-api" | "codex-sessions";
+  source: "claude-api" | "codex-api" | "codex-sessions" | "t3-snapshot";
 }
 
 export interface UsageDeps {
@@ -199,12 +202,96 @@ export async function fetchCodexUsage(deps: UsageDeps): Promise<UsageSnapshot> {
   }
 }
 
+// ---------- T3 Code snapshot ----------
+
+/** The source is switched off on purpose (instance disabled in T3 Code): not worth a warning on every call. */
+export class SourceUnavailable extends Error {}
+
+/** Glob (`*` only) with `!` for exclusion; a window passes if it matches an include (or there are none) and no exclude. */
+export function matchesWindowPatterns(id: string, patterns: string[]): boolean {
+  const re = (p: string) => new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$");
+  const include = patterns.filter((p) => !p.startsWith("!"));
+  const exclude = patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1));
+  return (!include.length || include.some((p) => re(p).test(id))) && !exclude.some((p) => re(p).test(id));
+}
+
+const durationName = (mins: number | undefined) =>
+  mins === undefined ? undefined : mins >= 6 * 1440 && mins <= 8 * 1440 ? "weekly" : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;
+
+/**
+ * Pool-wide windows of a snapshot's `usageLimits`. Without patterns, windows limited to some models
+ * (`modelIds` / `providerIds`, e.g. a Fable-only weekly cap) are skipped: they would wrongly penalise other models.
+ * With patterns, only the matching window ids are taken (Antigravity meters Gemini, Argon, Carbon and partner models apart).
+ */
+export function parseT3UsageLimits(limits: any, patterns?: string[]): { windows: UsageWindow[]; checkedAt?: string; unavailable?: string } {
+  const checkedAt = isoOrUndef(limits?.checkedAt);
+  if (limits?.unavailable) return { windows: [], checkedAt, unavailable: [limits.unavailable.reason, limits.unavailable.message].filter(Boolean).join(": ") || "unavailable" };
+  const out: UsageWindow[] = [];
+  for (const w of Array.isArray(limits?.windows) ? limits.windows : []) {
+    const id = typeof w?.id === "string" ? w.id : undefined;
+    const used = pct(w?.usedPercent);
+    if (!id || used === undefined) continue;
+    if (patterns?.length ? !matchesWindowPatterns(id, patterns) : (w.modelIds?.length || w.providerIds?.length)) continue;
+    const base = durationName(typeof w.windowDurationMins === "number" ? w.windowDurationMins : undefined) ?? (w.kind === "weekly" ? "weekly" : id);
+    // Two windows may share a duration name (Antigravity buckets); keep names unique so the state stays readable.
+    const name = out.some((x) => x.name === base) ? `${base} (${id})` : base;
+    out.push({ name, used, resets_at: isoOrUndef(w.resetsAt) });
+  }
+  return { windows: out, checkedAt };
+}
+
+/** Usage windows of one instance from T3 Code's snapshot; observed_at = when T3 Code read them (usageLimits.checkedAt). */
+export function readT3SnapshotUsage(cfg: RouterConfig, pool: PoolConfig, deps: UsageDeps): UsageSnapshot {
+  const instance = pool.usage_instance ?? poolInstances(cfg, pool.key)[0];
+  if (!instance) throw new Error(`pool ${pool.key} has no T3 Code instance; set usage_instance`);
+  const path = join(t3HomePath(cfg, deps), "caches", `${instance}.json`);
+  if (!existsSync(path)) throw new Error(`T3 Code snapshot ${path} not found; is the instance '${instance}' enabled in T3 Code?`);
+  let body: any;
+  try {
+    body = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new Error(`T3 Code snapshot ${path} is not valid JSON`);
+  }
+  if (body?.enabled === false || body?.status === "disabled") throw new SourceUnavailable(`T3 Code instance '${instance}' is disabled`);
+  if (!body?.usageLimits) throw new Error(`T3 Code snapshot '${instance}' has no usage limits yet`);
+  const { windows, checkedAt, unavailable } = parseT3UsageLimits(body.usageLimits, pool.usage_windows);
+  if (unavailable) throw new Error(`T3 Code has no usage limits for '${instance}' (${unavailable})`);
+  if (!checkedAt) throw new Error(`T3 Code snapshot '${instance}' usageLimits.checkedAt is missing`);
+  if (!windows.length)
+    throw new Error(`T3 Code snapshot '${instance}' has no pool-wide usage windows${pool.usage_windows ? ` matching ${pool.usage_windows.join(", ")}` : ""}`);
+  return { windows, observed_at: checkedAt, source: "t3-snapshot" };
+}
+
 // ---------- Pool sync ----------
 
-export function fetchUsage(source: UsageSource, deps: UsageDeps): Promise<UsageSnapshot> {
+export async function fetchUsage(source: UsageSource, deps: UsageDeps, ctx?: { cfg: RouterConfig; pool: PoolConfig }): Promise<UsageSnapshot> {
   if (source === "claude_code") return fetchClaudeUsage(deps);
   if (source === "codex") return fetchCodexUsage(deps);
-  return Promise.reject(new Error(`unknown usage_source '${source}'`));
+  if (source === "t3_snapshot" && ctx) return readT3SnapshotUsage(ctx.cfg, ctx.pool, deps);
+  throw new Error(`unknown usage_source '${source}'`);
+}
+
+/**
+ * Reads a pool's sources in order. A reading observed within `freshMs` wins at once (direct API calls are "now");
+ * otherwise the freshest successful reading is used (Codex session logs vs. a T3 Code snapshot).
+ */
+export async function fetchPoolUsage(cfg: RouterConfig, pool: PoolConfig, deps: UsageDeps, freshMs: number): Promise<UsageSnapshot> {
+  const errors: string[] = [];
+  let unavailable = 0;
+  let best: UsageSnapshot | undefined;
+  for (const source of pool.usage_sources.filter((s) => s !== "none")) {
+    try {
+      const snap = await fetchUsage(source, deps, { cfg, pool });
+      if (deps.now().getTime() - Date.parse(snap.observed_at) <= freshMs) return snap;
+      if (!best || snap.observed_at > best.observed_at) best = snap;
+    } catch (e) {
+      errors.push(`${source}: ${(e as Error).message}`);
+      if (e instanceof SourceUnavailable) unavailable++;
+    }
+  }
+  if (best) return best;
+  const message = errors.length > 1 ? errors.join("; ") : (errors[0]?.replace(/^[a-z_0-9]+: /, "") ?? "no usage source");
+  throw unavailable && unavailable === errors.length ? new SourceUnavailable(message) : new Error(message);
 }
 
 /** Remaining share of a pool = 1 − usage of its tightest window that has not reset yet. */
@@ -218,7 +305,8 @@ export function remainingFromWindows(windows: UsageWindow[], now: Date): { remai
 export interface SyncResult {
   pool: string;
   source: UsageSource;
-  status: "updated" | "fresh" | "skipped_recent_failure" | "stale_ignored" | "error";
+  /** unavailable = every source is switched off (e.g. the instance is disabled in T3 Code); not a warning. */
+  status: "updated" | "fresh" | "skipped_recent_failure" | "stale_ignored" | "unavailable" | "error";
   error?: string;
   state?: PoolState;
 }
@@ -251,23 +339,24 @@ export async function syncPools(cfg: RouterConfig, store: Store, opts: { force?:
   const maxAgeMs = cfg.quota_sync.max_age_minutes * 60_000;
   const state = store.readState();
   const jobs = Object.values(cfg.pools)
-    .filter((p) => p.usage_source && p.usage_source !== "none" && (!opts.pools || opts.pools.includes(p.key)))
+    .filter((p) => p.usage_sources.some((s) => s !== "none") && (!opts.pools || opts.pools.includes(p.key)))
     .map(async (p): Promise<SyncResult> => {
       const source = p.usage_source as UsageSource;
       const s = state.pools[p.key] ?? {};
       const lastAttempt = s.sync_attempt_at ? now.getTime() - Date.parse(s.sync_attempt_at) : Infinity;
       if (!opts.force && lastAttempt < maxAgeMs) return { pool: p.key, source, status: s.sync_error ? "skipped_recent_failure" : "fresh", error: s.sync_error };
       try {
-        const snap = await fetchUsage(source, deps);
-        // A session-log snapshot older than what we already have (e.g. a manual update_quota) must not overwrite it.
-        if (s.reported_at && snap.observed_at < s.reported_at) {
+        const snap = await fetchPoolUsage(cfg, p, deps, maxAgeMs);
+        // A reading older than what we already have (e.g. a manual update_quota) must not overwrite it, and the same
+        // reading again (a T3 Code snapshot not re-checked since) must not reset the spend counted after it.
+        if (s.reported_at && (snap.observed_at < s.reported_at || (snap.observed_at === s.reported_at && snap.source === s.source))) {
           return { pool: p.key, source, status: "stale_ignored", state: store.updatePool(p.key, { sync_attempt_at: now.toISOString(), sync_error: undefined }) };
         }
         return { pool: p.key, source, status: "updated", state: store.updatePool(p.key, snapshotPatch(snap, now)) };
       } catch (e) {
         const error = (e as Error).message;
         store.updatePool(p.key, { sync_attempt_at: now.toISOString(), sync_error: error });
-        return { pool: p.key, source, status: "error", error };
+        return { pool: p.key, source, status: e instanceof SourceUnavailable ? "unavailable" : "error", error };
       }
     });
   return Promise.all(jobs);

@@ -91,7 +91,10 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       windows: p.windows ?? "",
       reserve: p.reserve ?? 0,
       window_budget_usd: p.window_budget_usd ?? 10,
-      usage_source: p.usage_source ?? "none",
+      usage_source: (Array.isArray(p.usage_source) ? p.usage_source[0] : p.usage_source) ?? "none",
+      usage_sources: Array.isArray(p.usage_source) ? p.usage_source : [p.usage_source ?? "none"],
+      ...(p.usage_instance ? { usage_instance: String(p.usage_instance) } : {}),
+      ...(p.usage_windows ? { usage_windows: (Array.isArray(p.usage_windows) ? p.usage_windows : [p.usage_windows]).map(String) } : {}),
     };
   }
   // Fields set by hand in YAML; they win over the catalog.
@@ -244,9 +247,16 @@ export function validateConfig(cfg: RouterConfig): string[] {
   if (!(cfg.catalog_sync.t3_snapshot_max_age_days > 0)) errors.push(`catalog_sync.t3_snapshot_max_age_days must be > 0`);
   if (!Array.isArray(cfg.catalog_sync.price_sources) || cfg.catalog_sync.price_sources.some((s) => !(PRICE_SOURCES as readonly string[]).includes(s)))
     errors.push(`catalog_sync.price_sources must be a list of ${PRICE_SOURCES.join(" | ")}`);
-  for (const p of Object.values(cfg.pools))
-    if (!(USAGE_SOURCES as readonly string[]).includes(p.usage_source))
-      errors.push(`pools.${p.key}.usage_source must be one of ${USAGE_SOURCES.join(" | ")}`);
+  for (const p of Object.values(cfg.pools)) {
+    if (!p.usage_sources.length || p.usage_sources.some((s) => !(USAGE_SOURCES as readonly string[]).includes(s)))
+      errors.push(`pools.${p.key}.usage_source must be one of ${USAGE_SOURCES.join(" | ")} (or a list of them)`);
+    else if (p.usage_sources.includes("none") && p.usage_sources.length > 1) errors.push(`pools.${p.key}.usage_source: 'none' cannot be combined with other sources`);
+    if (p.usage_sources.includes("t3_snapshot") && !p.usage_instance) {
+      const instances = poolInstances(cfg, p.key);
+      if (instances.length !== 1)
+        errors.push(`pools.${p.key}: usage_source t3_snapshot needs usage_instance (the pool's models run on ${instances.length ? instances.join(", ") : "no instance"})`);
+    }
+  }
   for (const p of Object.values(cfg.providers)) {
     if (!p.providerInstanceId) errors.push(`providers.${p.key}.providerInstanceId is missing`);
     if (!p.effort_option_id) errors.push(`providers.${p.key}.effort_option_id is missing`);
@@ -275,4 +285,10 @@ export function validateConfig(cfg: RouterConfig): string[] {
     for (const b of Object.keys(entries)) if (!cfg.benchmarks[b]) errors.push(`scores.${family}: unknown benchmark '${b}'`);
   }
   return errors;
+}
+
+/** Provider instances the pool's models run on (for usage_source t3_snapshot). */
+export function poolInstances(cfg: Pick<RouterConfig, "models" | "providers">, pool: string): string[] {
+  const ids = cfg.models.filter((m) => m.pool === pool).map((m) => cfg.providers[m.provider]?.providerInstanceId).filter((x): x is string => !!x);
+  return [...new Set(ids)];
 }

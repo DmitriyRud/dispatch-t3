@@ -299,7 +299,8 @@ server.registerTool(
   {
     title: "Read remaining quota from local Claude Code / Codex logins",
     description:
-      "Re-reads remaining subscription quota now for pools with a usage_source (Claude Pro via the local Claude Code login, ChatGPT Plus via the local Codex login). " +
+      "Re-reads remaining subscription quota now for pools with a usage_source (Claude Pro via the local Claude Code login, ChatGPT Plus via the local Codex login, " +
+      "Antigravity and extra accounts via T3 Code's provider snapshots, which are also the fallback for Claude and Codex). " +
       "Normally not needed: recommend_executor and router_status refresh values older than quota_sync.max_age_minutes automatically.",
     inputSchema: {
       pool: z.string().optional().describe("Only this pool (default: all auto-synced pools)"),

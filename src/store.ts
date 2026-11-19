@@ -29,7 +29,7 @@ export interface PoolState {
   remaining?: number;
   /** Per-window usage from an automatic source; takes precedence over `remaining`. */
   windows?: UsageWindow[];
-  /** manual | claude-api | codex-api | codex-sessions */
+  /** manual | claude-api | codex-api | codex-sessions | t3-snapshot */
   source?: string;
   sync_attempt_at?: string;
   sync_error?: string;

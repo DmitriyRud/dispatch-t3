@@ -98,7 +98,7 @@ T3 Code запускает агентов через их родные харн�
 - `models.*`: `enabled`, `prior`, `efforts`, `effort_curve`, `price`, `capabilities`.
 - `policy.quota_margin`: запас к резерву пула на неточность оценки остатка (`auto`, `manual`, `per_hour`, `max`).
 - `learning.mode`: `shadow | active` — влияет ли ваша статистика на выбор; `learning.expected_cost`: `off | shadow | active` — ранжировать ли по ожидаемой стоимости с учётом возможной эскалации.
-- `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | none`.
+- `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | none` или список (первое свежее показание); для `t3_snapshot` — `usage_instance` и шаблоны окон `usage_windows`.
 - `options_format`: `array` (`[{id, value}]`) или `object` (`{id: value}`), в зависимости от того, что принимает `delegate_task` в вашей версии T3 Code.
 
 Переменные окружения: `DISPATCH_CONFIG`, `DISPATCH_BENCHMARKS`, `DISPATCH_CATALOG` (каталог-оверлей, по умолчанию `catalog.json` в каталоге состояния, см. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-каталог-оверлей)), `DISPATCH_STATE_DIR` (по умолчанию `~/.dispatch-t3`, там лежит база `dispatch.db`; старые `state.json` и `log.jsonl` при первом запуске переносятся в неё и переименовываются в `*.migrated`). Старые имена `ROUTER_*` по-прежнему принимаются. Если `~/.dispatch-t3` ещё нет, а `~/.t3-executor-router` есть, используется старый каталог, так что накопленные данные не теряются.
@@ -109,13 +109,14 @@ T3 Code запускает агентов через их родные харн�
 |---|---|---|
 | Claude Code | Keychain «Claude Code-credentials» через `/usr/bin/security`, запасной вариант — `~/.claude/.credentials.json` (или `$CLAUDE_CONFIG_DIR/.credentials.json`) | `GET https://api.anthropic.com/api/oauth/usage` |
 | Codex CLI | `~/.codex/auth.json` (`tokens.access_token`, `tokens.account_id`; учитывается `$CODEX_HOME`) | `GET https://chatgpt.com/backend-api/wham/usage`; если запрос не удался — последние данные из журналов `~/.codex/sessions` |
+| T3 Code | ничего не читает, кроме снимков `~/.t3/caches/<instanceId>.json` (учитывается `$T3CODE_HOME`) | окна `usageLimits`, которые T3 Code сам получил от провайдера: Antigravity, дополнительные аккаунты и запасной источник для Claude и Codex |
 
 - Значения обновляются перед `recommend_executor` и `router_status`, если они старше `quota_sync.max_age_minutes` (5 минут). После ошибки источник тоже не опрашивается повторно раньше этого срока. `sync_quota` обновляет сразу.
 - У подписок два окна: 5 часов и неделя. Остаток пула считается по самому заполненному окну, которое ещё не сбросилось. Когда окно сбрасывается, его использование считается нулевым. Если лимит исчерпан, пул исключается до сброса окна.
 - Токены не обновляются и не записываются, а отправляются только своему провайдеру. В базу состояния попадают лишь проценты и время сброса. Если токен Claude Code истёк, откройте Claude Code: он обновит токен сам.
 - При первом чтении Keychain macOS может спросить разрешение для `security`.
 - Это внутренние эндпоинты, на которых работают `/usage` в Claude Code и `/status` в Codex. Они могут измениться без предупреждения. Тогда роутер покажет ошибку синхронизации в `warnings` и `router_status`, а лимит можно сообщить вручную через `update_quota`. Отключить автоматическое чтение: `quota_sync.enabled: false` или `usage_source: none` у пула.
-- Читается аккаунт, под которым выполнен вход в CLI на этой машине. Если в T3 Code подключён другой аккаунт, данные будут не про него.
+- Прямой запрос читает аккаунт, под которым выполнен вход в CLI на этой машине. Дополнительные аккаунты T3 Code получают свои пулы, которые читаются из их снимков.
 
 ## Ограничения
 

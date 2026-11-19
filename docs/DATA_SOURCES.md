@@ -18,9 +18,21 @@
 
 | Пул | `usage_source` | Источник |
 |---|---|---|
-| ChatGPT Plus | `codex` | `~/.codex/auth.json` → `GET https://chatgpt.com/backend-api/wham/usage` (заголовки `Authorization: Bearer`, `ChatGPT-Account-Id`); запасной вариант — последнее событие `token_count.rate_limits` в `~/.codex/sessions/ГГГГ/ММ/ДД/*.jsonl` |
-| Claude Pro | `claude_code` | Keychain «Claude Code-credentials» (`claudeAiOauth.accessToken`), иначе `~/.claude/.credentials.json` → `GET https://api.anthropic.com/api/oauth/usage` (заголовок `anthropic-beta: oauth-2025-04-20`) |
-| Google AI Pro, Gemini 4 Argon | `none` | только `update_quota` |
+| ChatGPT Plus | `[codex, t3_snapshot]` | `~/.codex/auth.json` → `GET https://chatgpt.com/backend-api/wham/usage` (заголовки `Authorization: Bearer`, `ChatGPT-Account-Id`); запасной вариант — последнее событие `token_count.rate_limits` в `~/.codex/sessions/ГГГГ/ММ/ДД/*.jsonl` |
+| Claude Pro | `[claude_code, t3_snapshot]` | Keychain «Claude Code-credentials» (`claudeAiOauth.accessToken`), иначе `~/.claude/.credentials.json` → `GET https://api.anthropic.com/api/oauth/usage` (заголовок `anthropic-beta: oauth-2025-04-20`) |
+| Google AI Pro, Gemini 4 Argon, Claude & GPT через Antigravity | `t3_snapshot` | снимок `~/.t3/caches/antigravity.json`, бакеты по `usage_windows`: `gemini-*` без Argon и Carbon, `gemini-argon-*`, `3p-*` |
+
+`t3_snapshot` — окна `usageLimits` из снимка экземпляра T3 Code (`usedPercent`, `resetsAt`, `windowDurationMins`, время — `usageLimits.checkedAt`).
+T3 Code сам опрашивает провайдеров (`claudeUsageLimits.ts`, `codexUsageLimits.ts`, `antigravityUsageLimits.ts`), поэтому данные свежи настолько,
+насколько недавно T3 Code их перечитал. Для Claude и Codex главный источник — прямой запрос к API (он всегда «сейчас»),
+снимок — запасной. Из списка источников берётся первое показание не старше `quota_sync.max_age_minutes`, иначе самое свежее
+(например, снимок свежее журналов `~/.codex/sessions`). Окна, ограниченные отдельными моделями (`modelIds`, `providerIds`), по умолчанию
+не учитываются. Antigravity считает Gemini, Argon, Carbon и партнёрские модели (Claude, GPT) отдельными бакетами (id окна = id бакета),
+поэтому у его пулов окна выбираются шаблонами `usage_windows`, а Claude и GPT через Antigravity вынесены в отдельный пул `google-ai-pro-partner`.
+Выключенный в T3 Code экземпляр — статус `unavailable`, без предупреждения в рекомендации.
+
+Расхождение 2026-11-19 (недельное окно Claude 97 % по API днём и 3 % в снимке вечером) объяснилось сбросом недели по промо-акции,
+а не ошибкой источника: вечером API и снимок совпали.
 
 Используемые поля: у Claude `five_hour` и `seven_day` (`utilization` в %, `resets_at`). Лимиты на отдельные модели (`seven_day_opus` и т. п.) не учитываются, потому что относятся не ко всему пулу. У Codex — `rate_limit.primary_window` и `secondary_window` (`used_percent`, `limit_window_seconds`, `reset_at` в секундах Unix), а также `limit_reached`. Форматы сверены с ответами реальных эндпоинтов 2026-11-19. Эндпоинты внутренние и могут измениться.
 
