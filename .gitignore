@@ -1,0 +1,28 @@
+# dependencies
+node_modules/
+
+# local router state (quota + decision log) if DISPATCH_STATE_DIR points inside the repo
+.state/
+*.jsonl
+
+# personal config overrides
+config/*.local.yaml
+config/*.local.json
+
+# logs & OS/editor files
+npm-debug.log*
+*.log
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# env
+.env
+.env.*
+!.env.example
+
+# local working notes (not published)
+/autopilot.md
+/audit.md

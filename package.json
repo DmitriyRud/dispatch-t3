@@ -1,0 +1,30 @@
+{
+  "name": "dispatch-t3",
+  "version": "0.1.0",
+  "description": "Dispatch for T3 Code: MCP server that recommends the provider, model and minimal reasoning effort for each task in T3 Code — based on benchmarks, cost and remaining subscription limits, with user approval.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "main": "src/index.ts",
+  "scripts": {
+    "start": "node src/index.ts",
+    "demo": "node scripts/demo.ts",
+    "validate": "node scripts/validate-config.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run validate && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "yaml": "^2.8.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "typescript": "^5.9.0"
+  },
+  "keywords": ["dispatch", "mcp", "t3-code", "model-router", "codex", "claude-code", "antigravity", "llm"]
+}

@@ -1,0 +1,70 @@
+# Benchmark knowledge base (seed data). Scores are priors, not truth:
+#  - kind: independent — third-party leaderboard; vendor — self-reported; derived — computed by us (see note)
+#  - reference — best known score on that leaderboard at as_of (used for normalisation)
+#  - scores are keyed by model *family*, so the same model via different providers shares them
+# Sources and caveats: docs/DATA_SOURCES.md. Update `as_of` whenever you refresh numbers.
+
+as_of: 2026-11-19
+
+benchmarks:
+  swe_bench_pro:
+    label: SWE-bench Pro (vendor-reported aggregate)
+    scale: percent
+    reference: 89.9
+    url: https://llm-stats.com/benchmarks/swe-bench-pro
+    as_of: 2026-11-12
+    note: Vendor numbers; Scale's standardised public board scores far lower and ranks differently.
+  terminal_bench_4:
+    label: Terminal-Bench 4.0
+    scale: percent
+    reference: 65.7
+    url: https://www.tbench.ai
+    as_of: 2026-11-08
+    note: Harness and effort matter; vendor figures (e.g. Sonnet 5.5 at 70.6%) exceed leaderboard runs.
+  deepswe:
+    label: DeepSWE v1.1 (long-horizon SWE)
+    scale: percent
+    reference: 77.9
+    url: https://ai.google.dev/gemini-api/docs/latest-model
+    as_of: 2026-10-01
+    note: Mostly vendor-reported; scores are compressed at the top.
+  webdev_arena:
+    label: Code Arena — WebDev (Elo)
+    scale: elo
+    reference: 1824
+    url: https://arena.ai/leaderboard/code/webdev
+    as_of: 2026-11-18
+  terminal_bench_science:
+    label: Terminal-Bench-Science 0.1
+    scale: percent
+    reference: 77.1
+    url: https://openai.com/index/introducing-gpt-6-2-astra-sol/
+    as_of: 2026-11-17
+
+scores:
+  claude-opus-5-5:
+    swe_bench_pro:    { value: 89.9, kind: vendor, date: 2026-09-22 }
+    terminal_bench_4: { value: 64.8, kind: independent, date: 2026-11-07, note: "tbench.ai, Claude Code harness, max effort" }
+    deepswe:          { value: 74.2, kind: vendor, date: 2026-10-01, note: "from Google's Gemini 4 Argon comparison" }
+    webdev_arena:     { value: 1818, kind: independent, date: 2026-11-18, note: "Max effort" }
+  claude-sonnet-5-5:
+    swe_bench_pro:    { value: 81.3, kind: vendor, date: 2026-09-28 }
+    terminal_bench_4: { value: 61.8, kind: independent, date: 2026-11-08, note: "official board, Claude Code harness, max" }
+    webdev_arena:     { value: 1773, kind: independent, date: 2026-11-18, note: "xHigh effort" }
+  claude-haiku-5-5:
+    swe_bench_pro:    { value: 64.8, kind: vendor, date: 2026-10-07 }
+  gpt-6.2-astra:
+    webdev_arena:           { value: 1781, kind: independent, date: 2026-11-18, note: "Max effort" }
+    terminal_bench_science: { value: 77.1, kind: vendor, date: 2026-11-17 }
+  gpt-6.2-sol:
+    terminal_bench_science: { value: 68.0, kind: vendor, date: 2026-11-17 }
+  gpt-6-luna:
+    deepswe:          { value: 66.6, kind: vendor, date: 2026-09-23, note: "max effort" }
+  gemini-4-argon:
+    terminal_bench_4: { value: 57.4, kind: vendor, date: 2026-10-01 }
+    deepswe:          { value: 77.9, kind: vendor, date: 2026-10-01 }
+  gemini-4-hydrogen:
+    terminal_bench_4: { value: 55.1, kind: derived, date: 2026-11-12, note: "TB 4.1: Hydrogen 57.0 vs Sonnet 5.5 63.9 (Google), rescaled to Sonnet's TB 4.0 board score 61.8" }
+  gemini-3.8-flash:
+    swe_bench_pro:    { value: 61.6, kind: vendor, date: 2026-09-01 }
+    deepswe:          { value: 73.7, kind: vendor, date: 2026-09-01 }

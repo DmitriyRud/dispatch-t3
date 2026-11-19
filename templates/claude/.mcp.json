@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "dispatch": {
+      "command": "node",
+      "args": ["/ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts"]
+    }
+  }
+}

@@ -1,0 +1,58 @@
+# Источники данных (seed на 2026-11-19)
+
+Всё ниже — стартовые значения. Модели, цены, лимиты и бенчмарки меняются часто:
+перед использованием сверяйтесь с официальными страницами и обновляйте `config/*.yaml`
+(поле `as_of` в `benchmarks.yaml` → роутер предупреждает, если данные старше `data_stale_after_days`).
+
+## Предположения о подписках
+
+| Провайдер в T3 Code | Подписка | Что включено (по состоянию на 2026-11-19) |
+|---|---|---|
+| Codex | ChatGPT **Plus** | GPT-6.2 Astra, GPT-6.2 Sol (с 17.11.2026), GPT-6 Luna; лимит — 5-часовое окно + недельный |
+| Claude Code | Claude **Pro** | Opus 5.5, Sonnet 5.5, Haiku 5.5; Fable 5.2 — только через платные usage credits (выключен) |
+| Antigravity | Google AI **Pro** (платный, не trial) | Gemini 3.8 Flash, Gemini 4 Hydrogen, Gemini 4 Argon (отдельная недельная квота), Claude Sonnet/Opus 5.5; Gemini 4 Carbon — только Ultra (выключен) |
+
+Если у вас другие планы — поменяйте `enabled`, `pool` и `pools.*.window_budget_usd`.
+
+## Модели и параметры
+
+| Модель | ID | Effort / thinking | Цена API, $/1M (in/out) | Источник |
+|---|---|---|---|---|
+| GPT-6.2 Astra | `gpt-6.2-astra` | low…max (`none` отклоняется) | 8 / 40 | openai.com/index/introducing-gpt-6-2-astra-sol, developers.openai.com/api/docs/guides/reasoning |
+| GPT-6.2 Sol | `gpt-6.2-sol` | low, medium, high, xhigh, max | 2 / 10 | там же |
+| GPT-6 Luna | `gpt-6-luna` | low…max | 0.10 / 0.50 | learn.chatgpt.com/docs/models; прайс OpenAI API |
+| Claude Opus 5.5 | `claude-opus-5-5` | low, medium, high, xhigh, max | 4 / 20 | docs Anthropic (models overview), Claude Code model config |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | low…max | 2 / 10 | там же |
+| Claude Haiku 5.5 | `claude-haiku-5-5` | low…max | 0.10 / 0.50 (≤100K prompt) | там же |
+| Gemini 4 Argon | `gemini-4-argon` | low, medium, high | 4 / 20 (2 / 10 до 30.11.2026) | ai.google.dev/gemini-api/docs/latest-model |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` | low…xhigh («Extra» в UI) | 1.5 / 7.5 | antigravity.google/docs/models, Gemini API pricing |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | low, medium, high | 0.75 / 3.75 (1.5 / 7.5 с 2027) | Gemini API pricing |
+
+Цены API используются только как **прокси скорости расхода лимита подписки** (`est_api_usd`).
+
+## Ключи опций effort в T3 Code
+
+| Провайдер | `effort_option_id` | Основание |
+|---|---|---|
+| Codex | `reasoningEffort` | pingdotgg/t3code#32850, #31344 |
+| Claude | `effort` | pingdotgg/t3code#32850 |
+| Antigravity | `thinking_level` | pingdotgg/t3code#26876; заметки сторонних интеграций |
+
+Формат `options` в `delegate_task` — массив `[{id, value}]` (как в `modelSelection`). Если ваша
+версия T3 Code ожидает объект — `options_format: object`.
+
+## Бенчмарки (benchmarks.yaml)
+
+| Бенчмарк | Тип | Reference | Ссылка |
+|---|---|---|---|
+| SWE-bench Pro | агрегат vendor-отчётов | 89.9 (Opus 5.5) | llm-stats.com/benchmarks/swe-bench-pro |
+| Terminal-Bench 4.0 | независимый лидерборд | 65.7 | tbench.ai |
+| DeepSWE v1.1 | в основном vendor | 77.9 (Argon) | ai.google.dev (Gemini 4 Argon) |
+| Code Arena WebDev | независимый (Elo, голоса) | 1824 | arena.ai/leaderboard/code/webdev |
+| Terminal-Bench-Science 0.1 | vendor | 77.1 (GPT-6.2 Astra) | openai.com (анонс GPT-6.2) |
+
+### Известные оговорки
+- Vendor-цифры систематически выше независимых (пример: Sonnet 5.5 на Terminal-Bench 4.0 — 70.6% у вендора и 61.8% на официальном борде). Поэтому `policy.source_weight.vendor = 0.6`.
+- Для GPT-6.2 Astra/Sol на SWE-bench Pro и Terminal-Bench 4.0 числовых значений на дату сборки не найдено (только места в рейтинге) — используется `prior`.
+- Gemini 4 Hydrogen: значение Terminal-Bench 4.0 **выведено** из TB 4.1 (57.0 vs Sonnet 63.9) — помечено `kind: derived`.
+- Effort-кривые (`default_effort_curve`) — экспертная оценка, не измерение. Калибруйте через `log_outcome`.
