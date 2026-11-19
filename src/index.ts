@@ -3,10 +3,11 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { loadConfig, resolvePaths } from "./config.ts";
+import { approve, estimateAttemptUsd, planEscalation } from "./approval.ts";
 import { recommend } from "./router.ts";
 import { Store, buildStats, poolStatuses } from "./store.ts";
 import { syncPools, type SyncResult } from "./usage.ts";
-import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type Candidate, type RouterConfig } from "./types.ts";
+import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
 const VERSION = "0.1.0";
 const paths = resolvePaths();
@@ -45,7 +46,9 @@ server.registerTool(
       "Classify the task yourself (type, size, risk, needs) without exploring the repo. " +
       "Returns ranked executors with a ready-to-use delegate_task target and a `card_markdown`. " +
       "Show card_markdown to the user VERBATIM and WAIT for approval. Never start the task or escalate the model/effort without approval. " +
-      "If you can, first call T3 Code's orchestrator_capabilities and pass the runnable models as `available`.",
+      "First call T3 Code's orchestrator_capabilities and pass the runnable models as `available` " +
+      "(an empty list means nothing is runnable; omitting it leaves candidates unverified). " +
+      "After the user answers, call approve_executor.",
     inputSchema: {
       task_summary: z.string().describe("One-sentence summary of the user's task"),
       task_type: z.enum(TASK_TYPES),
@@ -56,12 +59,12 @@ server.registerTool(
       available: z
         .array(z.object({ providerInstanceId: z.string(), model: z.string(), driverKind: z.string().optional() }))
         .optional()
-        .describe("Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true)"),
+        .describe("Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true). [] = nothing runnable; omit only if orchestrator_capabilities is unavailable"),
       exclude_providers: z.array(z.string()).optional().describe("Provider keys to skip (codex, claude, antigravity)"),
       current: z
-        .object({ providerInstanceId: z.string().optional(), model: z.string().optional() })
+        .object({ providerInstanceId: z.string().optional(), model: z.string().optional(), effort: z.enum(EFFORTS).optional() })
         .optional()
-        .describe("Provider instance and model of the current thread"),
+        .describe("Provider instance, model and reasoning effort of the current thread. same_as_current is true only when all three are given and match"),
     },
   },
   async (input) => {
@@ -72,9 +75,10 @@ server.registerTool(
       const rec = recommend(c, input, {
         now,
         pools: poolStatuses(c, store.readState(), now),
-        stats: buildStats(store.readLog()),
+        stats: buildStats(store.outcomeRows()),
       });
-      store.append({ ts: now.toISOString(), kind: "decision", decision_id: rec.decision_id, task: input, candidates: rec.candidates, warnings: rec.warnings });
+      rec.warnings.push(...syncWarnings(synced));
+      store.recordDecision(rec, c, now);
       return text({
         decision_id: rec.decision_id,
         card_markdown: rec.card_markdown,
@@ -88,14 +92,50 @@ server.registerTool(
           est_api_usd: x.est_api_usd,
           below_threshold: x.below_threshold,
           same_as_current: x.same_as_current,
+          availability: x.availability,
         })),
-        warnings: [...rec.warnings, ...syncWarnings(synced)],
-        next_steps:
-          "1) Show card_markdown to the user verbatim and wait. " +
-          "2) On approval, call delegate_task with `target` of the chosen candidate exactly as given (always include options). " +
-          "If the chosen candidate has same_as_current=true you may do the work in this thread instead. " +
-          "3) After the task, call log_outcome with this decision_id and the chosen rank (or model_key if the user picked something else).",
+        warnings: rec.warnings,
+        next_steps: rec.candidates.length
+          ? "1) Show card_markdown to the user verbatim and wait. " +
+            "2) Call approve_executor with this decision_id and the user's answer: \"ok\" = rank 1, a number = that rank, " +
+            "own choice = model_key + effort, refusal = declined. " +
+            "3) Run the returned target: same_as_current=true → work in this thread; otherwise delegate_task with `target` exactly as returned. " +
+            "4) After the task, call log_outcome with this decision_id."
+          : "Show card_markdown verbatim. If the user names a model and effort, call approve_executor with model_key + effort; otherwise approve_executor with declined=true.",
       });
+    } catch (e) {
+      return fail((e as Error).message);
+    }
+  },
+);
+
+server.registerTool(
+  "approve_executor",
+  {
+    title: "Record the user's choice of executor",
+    description:
+      "Call right after the user answers the recommend_executor card. \"ok\" = rank 1; a number = that rank; " +
+      "the user's own model = model_key + effort; refusal = declined=true. Returns the `target` to run and `same_as_current`. " +
+      "Can be called again before log_outcome if the user changes their mind. " +
+      "To escalate after a failed attempt (only with the user's approval), call it again with the new rank or model_key + effort: " +
+      "it plans the next attempt and keeps the original choice for statistics.",
+    inputSchema: {
+      decision_id: z.string(),
+      rank: z.number().int().min(1).max(3).optional().describe("Number of the chosen option as shown in the card"),
+      model_key: z.string().optional().describe("Config model key (see router_status) when the user picked their own model"),
+      effort: z.enum(EFFORTS).optional().describe("Effort for model_key (defaults to the candidate's effort if the model is in the card)"),
+      declined: z.boolean().optional().describe("The user refused routing / the task"),
+    },
+  },
+  async (input) => {
+    try {
+      const c = await cfg();
+      const decision = store.getDecision(input.decision_id);
+      if (!decision) return fail(`decision_id ${input.decision_id} not found`);
+      const result = store.attempts(input.decision_id).some((a) => a.outcome)
+        ? planEscalation(c, store, decision, input, new Date())
+        : approve(c, store, decision, input, new Date());
+      return "error" in result ? fail(result.error) : text(result);
     } catch (e) {
       return fail((e as Error).message);
     }
@@ -107,15 +147,17 @@ server.registerTool(
   {
     title: "Log task outcome",
     description:
-      "Call after a routed task finishes (or is abandoned). Feeds the success statistics used to calibrate future recommendations " +
-      "and the local quota estimate. outcome: success = accepted as is; corrected = needed user corrections; escalated = had to switch to a stronger model/effort; failure = gave up.",
+      "Call once after an approved attempt finishes (or is abandoned). Charges the pool's local quota estimate and feeds success statistics. " +
+      "Idempotent: repeating the call for the same attempt returns the stored record and charges nothing. " +
+      "outcome: success = accepted as is; corrected = needed user corrections; escalated = had to switch to a stronger model/effort; failure = gave up. " +
+      "`attempt` defaults to the latest planned attempt of the decision.",
     inputSchema: {
       decision_id: z.string(),
-      rank: z.number().int().min(1).max(3).optional().describe("Rank of the approved candidate (default 1)"),
-      model_key: z.string().optional().describe("Config model key if the user chose a model outside the candidates"),
-      effort: z.enum(EFFORTS).optional(),
       outcome: z.enum(OUTCOMES),
-      user_override: z.boolean().optional(),
+      attempt: z.number().int().min(1).optional().describe("Attempt number (1 = first run, 2+ = escalations). Default: latest attempt"),
+      model_key: z.string().optional().describe("Only if approve_executor was not called: config model key that actually ran"),
+      effort: z.enum(EFFORTS).optional().describe("Only if approve_executor was not called: effort that actually ran"),
+      rank: z.number().int().min(1).max(3).optional().describe("Only if approve_executor was not called: rank of the candidate that ran"),
       actual_tokens: z.number().int().positive().optional().describe("Total tokens used, if known"),
       note: z.string().optional(),
     },
@@ -123,35 +165,46 @@ server.registerTool(
   async (input) => {
     try {
       const c = await cfg();
-      const decision = store.findDecision(input.decision_id);
+      const decision = store.getDecision(input.decision_id);
       if (!decision) return fail(`decision_id ${input.decision_id} not found`);
-      const candidates = (decision.candidates as Candidate[]) ?? [];
-      const task = decision.task as { task_type: string };
-      const cand = input.model_key ? candidates.find((x) => x.model_key === input.model_key) : candidates.find((x) => x.rank === (input.rank ?? 1));
-      const modelKey = input.model_key ?? cand?.model_key;
-      const model = c.models.find((m) => m.key === modelKey);
-      if (!model) return fail(`unknown model_key ${modelKey}; see router_status for valid keys`);
-      let usd = cand?.est_api_usd ?? 0;
-      if (input.actual_tokens) {
+      if (store.getApproval(input.decision_id)?.choice === "declined") return fail("this decision was declined by the user; there is no attempt to log");
+      const now = new Date();
+      const warnings: string[] = [];
+      let attempts = store.attempts(input.decision_id);
+      let n = input.attempt ?? attempts.at(-1)?.attempt_no ?? 1;
+      if (n > attempts.length + 1) return fail(`attempt ${n} does not exist; this decision has ${attempts.length} attempt(s)`);
+
+      if (!store.getAttempt(input.decision_id, n)) {
+        // No planned attempt: approve_executor was skipped (first attempt) or the escalation was not registered.
+        const choice = { decision_id: input.decision_id, rank: input.rank, model_key: input.model_key, effort: input.effort };
+        const planned = n === 1 ? approve(c, store, decision, choice.model_key || choice.rank ? choice : { ...choice, rank: 1 }, now) : planEscalation(c, store, decision, choice, now);
+        if ("error" in planned) return fail(planned.error);
+        warnings.push("approve_executor was not called for this attempt; the approval was recorded from log_outcome arguments.");
+        attempts = store.attempts(input.decision_id);
+        n = planned.attempt;
+      }
+
+      const planned = store.getAttempt(input.decision_id, n)!;
+      const model = c.models.find((m) => m.key === planned.model_key);
+      let usd = planned.outcome ? (planned.api_usd ?? 0) : estimateAttemptUsd(c, decision, planned);
+      if (input.actual_tokens && model) {
         const perM = c.input_share * model.price.input + (1 - c.input_share) * model.price.output;
         usd = (input.actual_tokens / 1e6) * perM;
       }
-      store.addSpend(model.pool, usd);
-      store.append({
-        ts: new Date().toISOString(),
-        kind: "outcome",
-        decision_id: input.decision_id,
-        model_key: model.key,
-        family: model.family,
-        task_type: task.task_type,
-        effort: input.effort ?? cand?.effort,
-        outcome: input.outcome,
-        user_override: input.user_override ?? !cand,
-        actual_tokens: input.actual_tokens,
-        est_api_usd: Math.round(usd * 100) / 100,
-        note: input.note,
+      const { attempt, duplicate } = store.finishAttempt(input.decision_id, n, { outcome: input.outcome, api_usd: usd, actual_tokens: input.actual_tokens, note: input.note }, now);
+      if (duplicate) warnings.push(`attempt ${n} was already logged as ${attempt.outcome}; nothing was changed or charged.`);
+      return text({
+        ok: true,
+        duplicate,
+        attempt_id: attempt.attempt_id,
+        attempt: attempt.attempt_no,
+        model_key: attempt.model_key,
+        effort: attempt.effort,
+        outcome: attempt.outcome,
+        pool: attempt.pool,
+        spent_usd_added: duplicate ? 0 : Math.round((attempt.api_usd ?? 0) * 100) / 100,
+        warnings,
       });
-      return text({ ok: true, model_key: model.key, pool: model.pool, spent_usd_added: Math.round(usd * 100) / 100 });
     } catch (e) {
       return fail((e as Error).message);
     }
@@ -268,18 +321,19 @@ server.registerTool(
   "get_stats",
   {
     title: "Routing statistics",
-    description: "Success statistics per model family and task type, plus override and decision counts.",
+    description:
+      "Decision, approval and attempt counts, user overrides (approvals whose choice is not the first candidate), " +
+      "outcomes, total API-equivalent spend and success statistics per model family and task type.",
     inputSchema: {},
   },
   async () => {
     try {
-      const log = store.readLog();
-      const outcomes = log.filter((e) => e.kind === "outcome");
+      const summary = store.summary();
+      const a = summary.approvals;
       return text({
-        decisions: log.filter((e) => e.kind === "decision").length,
-        outcomes: outcomes.length,
-        user_overrides: outcomes.filter((e) => e.user_override).length,
-        by_family_and_task: buildStats(log),
+        ...summary,
+        user_overrides: a.alternative + a.custom + a.declined,
+        by_family_and_task: buildStats(store.outcomeRows()),
       });
     } catch (e) {
       return fail((e as Error).message);
@@ -288,4 +342,4 @@ server.registerTool(
 );
 
 await server.connect(new StdioServerTransport());
-console.error(`dispatch-t3 ${VERSION} ready (state: ${paths.stateDir})`);
+console.error(`dispatch-t3 ${VERSION} ready (state: ${store.dbPath})`);

@@ -148,6 +148,40 @@ describe("scoring", () => {
     assert.ok(rec.warnings.length > 0);
   });
 
+  it("П1: empty `available` gives no candidates and no «ок» in the card", () => {
+    const rec = route({ ...bugfix, available: [] });
+    assert.equal(rec.candidates.length, 0);
+    assert.ok(rec.excluded.every((e) => e.reason === "not offered by orchestrator_capabilities"));
+    assert.match(rec.card_markdown, /orchestrator_capabilities/);
+    assert.doesNotMatch(rec.card_markdown, /«ок»/);
+  });
+
+  it("П1: missing `available` marks candidates unverified and warns", () => {
+    const rec = route(bugfix);
+    assert.ok(rec.candidates.length > 0);
+    assert.ok(rec.candidates.every((c) => c.availability === "unverified"));
+    assert.ok(rec.warnings.some((w) => w.includes("available")));
+    const verified = route({ ...bugfix, available: [{ providerInstanceId: "codex", model: "gpt-6.2-sol" }] });
+    assert.equal(verified.candidates[0].availability, "verified");
+  });
+
+  it("П2: the card numbers options by their real rank", () => {
+    const rec = route({ ...bugfix, task_type: "feature", size: "medium" });
+    assert.ok(rec.candidates.length >= 2);
+    for (const c of rec.candidates) assert.match(rec.card_markdown, new RegExp(`^(\\*\\*[^*]+:\\*\\* )?${c.rank}\\. ${c.provider} · \\*\\*${c.label}\\*\\*`, "m"));
+  });
+
+  it("П4: same_as_current requires matching instance, model and effort", () => {
+    const top = route(bugfix).candidates[0];
+    const cur = { providerInstanceId: top.target.providerInstanceId, model: top.target.model };
+    const other = top.effort === "low" ? "max" : "low";
+    const find = (r: ReturnType<typeof route>) => r.candidates.find((c) => c.model_key === top.model_key)!;
+    assert.equal(find(route({ ...bugfix, current: { ...cur, effort: top.effort } })).same_as_current, true);
+    assert.equal(find(route({ ...bugfix, current: { ...cur, effort: other } })).same_as_current, false, "thread on another effort");
+    assert.equal(find(route({ ...bugfix, current: cur })).same_as_current, false, "effort unknown");
+    assert.equal(find(route({ ...bugfix, current: { model: cur.model, effort: top.effort } })).same_as_current, false, "instance unknown");
+  });
+
   it("learns from logged outcomes", () => {
     const log = Array.from({ length: 20 }, () => ({ ts: "", kind: "outcome" as const, decision_id: "d", family: "claude-sonnet-5-5", task_type: "bugfix", outcome: "failure" }));
     const stats = buildStats(log);
