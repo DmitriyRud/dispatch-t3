@@ -3,6 +3,7 @@
 #  - reference — best known score on that leaderboard at as_of (used for normalisation)
 #  - scores are keyed by model *family*, so the same model via different providers shares them
 # Sources and caveats: docs/DATA_SOURCES.md. Update `as_of` whenever you refresh numbers.
+# Benchmarks with `sync` are proposed for update weekly by `npm run update-data` (a PR; see docs/DATA_SOURCES.md).
 
 as_of: 2026-11-19
 
@@ -14,6 +15,7 @@ benchmarks:
     url: https://llm-stats.com/benchmarks/swe-bench-pro
     as_of: 2026-11-12
     note: Vendor numbers; Scale's standardised public board scores far lower and ranks differently.
+    sync: { source: llm-stats, page: swe-bench-pro }
   terminal_bench_4:
     label: Terminal-Bench 4.0
     scale: percent
@@ -21,6 +23,7 @@ benchmarks:
     url: https://www.tbench.ai
     as_of: 2026-11-08
     note: Harness and effort matter; vendor figures (e.g. Sonnet 5.5 at 70.6%) exceed leaderboard runs.
+    sync: { source: tbench, board: Terminal-Bench 4.0 }   # a new board version is reported, never mixed in
   deepswe:
     label: DeepSWE v1.1 (long-horizon SWE)
     scale: percent
@@ -34,6 +37,7 @@ benchmarks:
     reference: 1824
     url: https://arena.ai/leaderboard/code/webdev
     as_of: 2026-11-18
+    sync: { source: arena, category: webdev }   # via the lmarena-ai/leaderboard-dataset on Hugging Face
   terminal_bench_science:
     label: Terminal-Bench-Science 0.1
     scale: percent

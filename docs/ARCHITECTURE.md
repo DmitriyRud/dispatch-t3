@@ -155,6 +155,13 @@ pressure  = min(1, (cost / window_budget_usd) / remaining)
 - `router_status.catalog.refresh` показывает состояние и `next` (`fresh` / `due` / `running` / `backoff` / `disabled` и время следующего запуска).
 - Выключить: `catalog_refresh.enabled: false`; тогда каталог обновляется только вручную.
 
+### Еженедельный PR с данными (Д6)
+`npm run update-data` (`src/updatedata.ts`, парсеры лидербордов в `src/benchdata.ts`) — единственное место, где проект меняет
+`config/*.yaml`, и только как предложение: GitHub Action открывает PR, сливает его человек. Правки вносятся по позициям узлов
+из парсера `yaml` (замена значения или вставка строки), поэтому diff содержит только изменённые числа, а комментарии и выравнивание
+остаются. Перед записью итоговый конфиг проходит `validateConfig`; если нет — скрипт падает и PR не открывается.
+Подробности источников — в [DATA_SOURCES.md](DATA_SOURCES.md#автоматическое-обновление-npm-run-update-data-д6).
+
 ### Новые и пропавшие модели (Д4)
 Код в `src/changes.ts`, расчёт при каждой загрузке конфига, результат в `router_status.catalog.model_changes`.
 

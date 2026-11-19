@@ -1,0 +1,338 @@
+// Д6: `npm run update-data` — proposes changes to config/router.yaml (API price seeds) and config/benchmarks.yaml
+// (leaderboard scores, references) for a reviewed PR. Unlike the catalog (Д1–Д5), this edits the YAML, but only as
+// a proposal: the weekly GitHub Action opens a PR and a person merges it.
+// Edits are made in place by node position, so the diff shows only the changed numbers and comments survive.
+// A failing source is reported in the PR body and never stops the others.
+import { parseDocument, isMap, isPair, type Document } from "yaml";
+import { arenaUrl, familyKey, llmStatsUrl, parseArena, parseLlmStats, parseTbench, rowKey, TBENCH_URL, type Board, type BoardRow } from "./benchdata.ts";
+import { buildConfig, validateConfig } from "./config.ts";
+import { readCatalog } from "./catalog.ts";
+import { LITELLM_URL, OPENROUTER_URL, parseLiteLLM, parseOpenRouter, sourceIds, type Price } from "./refresh.ts";
+import { PRICE_SOURCES, type PriceSource, type ScoreKind } from "./types.ts";
+
+export interface UpdateDeps {
+  fetch: typeof fetch;
+  now(): Date;
+  timeoutMs: number;
+}
+
+export interface SyncSpec {
+  source: "tbench" | "llm-stats" | "arena";
+  /** tbench: leaderboard title the config tracks, e.g. "Terminal-Bench 4.0" (a version change is not applied). */
+  board?: string;
+  /** llm-stats: page slug. */
+  page?: string;
+  /** arena: dataset config (webdev, text, …). */
+  category?: string;
+}
+
+export interface ScoreChange {
+  benchmark: string;
+  family: string;
+  from?: { value: number; kind: string; date: string };
+  to: { value: number; kind: ScoreKind; date: string; note: string };
+}
+
+export interface PriceChange {
+  model: string;
+  keys: string[];
+  from: Price;
+  to: Price;
+  source: PriceSource;
+  note?: string;
+}
+
+export interface UpdateResult {
+  router: string;
+  benchmarks: string;
+  prices: PriceChange[];
+  scores: ScoreChange[];
+  references: Array<{ benchmark: string; from: number; to: number; leader: string }>;
+  /** Things a person should look at that the script deliberately did not change (version switch, kept scores). */
+  notices: string[];
+  errors: string[];
+  sources: Array<{ source: string; status: "ok" | "error"; rows?: number }>;
+}
+
+// ---------- in-place YAML edits ----------
+
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
+  /** Among insertions at the same position, lower goes first (a line of the last family before new family blocks). */
+  order?: number;
+}
+
+/** Applies edits from the end; insertions at the same position go by `order`, then by the order they were made. */
+function applyEdits(text: string, edits: Edit[]): string {
+  let out = text;
+  const order = edits.map((e, i) => ({ e, i })).sort((a, b) => b.e.start - a.e.start || (b.e.order ?? 0) - (a.e.order ?? 0) || b.i - a.i);
+  for (const { e } of order) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out;
+}
+
+const num = (n: number) => String(Math.round(n * 1000) / 1000);
+const quote = (s: string) => JSON.stringify(s);
+/** Prices as the YAML writes them: `2.0`, `0.75`. */
+const priceNum = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : num(n));
+const flowScore = (s: ScoreChange["to"]) => `{ value: ${num(s.value)}, kind: ${s.kind}, date: ${s.date}, note: ${quote(s.note)} }`;
+
+/** Value node range [start, end) at `path`, or undefined. */
+function rangeAt(doc: Document, path: string[]): [number, number] | undefined {
+  const node = doc.getIn(path, true) as any;
+  return node?.range ? [node.range[0], node.range[1]] : undefined;
+}
+
+/** End of the last line of the map at `path` and the indentation of its keys (for inserting a sibling line). */
+function lastPairEnd(doc: Document, path: string[], text: string): { end: number; indent: string; keyWidth?: number } | undefined {
+  const map = doc.getIn(path, true);
+  if (!isMap(map) || !map.items.length) return undefined;
+  const first = map.items[0];
+  const last = map.items[map.items.length - 1];
+  if (!isPair(first) || !isPair(last)) return undefined;
+  const keyStart = (first.key as any)?.range?.[0];
+  const valueEnd = (last.value as any)?.range?.[1];
+  if (typeof keyStart !== "number" || typeof valueEnd !== "number") return undefined;
+  const lineStart = text.lastIndexOf("\n", keyStart) + 1;
+  // Insert after the last line with content (keeping its trailing comment), not after trailing blank lines.
+  let p = valueEnd;
+  while (p > 0 && /\s/.test(text[p - 1])) p--;
+  const lineEnd = text.indexOf("\n", p);
+  // Siblings aligned like `swe_bench_pro:    { … }`: width from the first key to its value.
+  const valueStart = (first.value as any)?.range?.[0];
+  const sameLine = typeof valueStart === "number" && !text.slice(keyStart, valueStart).includes("\n");
+  return { end: lineEnd === -1 ? text.length : lineEnd, indent: text.slice(lineStart, keyStart), keyWidth: sameLine ? valueStart - keyStart : undefined };
+}
+
+// ---------- sources ----------
+
+/** GET with one retry on a 5xx answer or a network error (Hugging Face datasets-server returns 502 at times). */
+async function get(deps: UpdateDeps, url: string, retries = 1): Promise<Response> {
+  try {
+    const res = await deps.fetch(url, { headers: { "User-Agent": "dispatch-t3 update-data" }, signal: AbortSignal.timeout(deps.timeoutMs) });
+    if (res.status >= 500 && retries > 0) return get(deps, url, retries - 1);
+    if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
+    return res;
+  } catch (e) {
+    if (retries > 0 && !(e as Error).message.startsWith("HTTP ")) return get(deps, url, retries - 1);
+    throw e;
+  }
+}
+
+async function readBoard(spec: SyncSpec, deps: UpdateDeps): Promise<Board> {
+  if (spec.source === "tbench") return parseTbench(await (await get(deps, TBENCH_URL)).text());
+  if (spec.source === "llm-stats") {
+    if (!spec.page) throw new Error("sync.page is required for llm-stats");
+    return parseLlmStats(await (await get(deps, llmStatsUrl(spec.page))).text(), spec.page);
+  }
+  if (spec.source === "arena") {
+    const category = spec.category ?? "webdev";
+    const pages: any[] = [];
+    // The leaderboard is sorted by rating; the first pages hold every model worth tracking.
+    for (let offset = 0; offset < 300; offset += 100) {
+      const body: any = await (await get(deps, arenaUrl(category, offset))).json();
+      pages.push(body);
+      if (!Array.isArray(body?.rows) || body.rows.length < 100) break;
+    }
+    return parseArena(pages, category);
+  }
+  throw new Error(`unknown sync.source '${(spec as any).source}'`);
+}
+
+const noteOf = (r: BoardRow) => [r.via, r.harness ? `${r.harness} harness` : "", r.effort ? `${r.effort} effort` : ""].filter(Boolean).join(", ");
+
+/** Best row per family among the configured families. */
+function bestRows(board: Board, families: string[]): Map<string, BoardRow> {
+  const out = new Map<string, BoardRow>();
+  const byKey = new Map(families.map((f) => [familyKey(f), f]));
+  for (const r of board.rows) {
+    const family = byKey.get(rowKey(r));
+    if (!family) continue;
+    const prev = out.get(family);
+    if (!prev || r.score > prev.score) out.set(family, r);
+  }
+  return out;
+}
+
+// ---------- main ----------
+
+export async function updateData(routerText: string, benchText: string, deps: UpdateDeps, opts: { priceSources?: PriceSource[] } = {}): Promise<UpdateResult> {
+  const today = deps.now().toISOString().slice(0, 10);
+  const routerDoc = parseDocument(routerText);
+  const benchDoc = parseDocument(benchText);
+  const raw = routerDoc.toJS();
+  const bench = benchDoc.toJS();
+  const result: UpdateResult = { router: routerText, benchmarks: benchText, prices: [], scores: [], references: [], notices: [], errors: [], sources: [] };
+  const routerEdits: Edit[] = [];
+  const benchEdits: Edit[] = [];
+
+  // ---- prices (router.yaml seeds) ----
+  const priority: PriceSource[] = opts.priceSources ?? raw.catalog_sync?.price_sources ?? [...PRICE_SOURCES];
+  const fetched: Partial<Record<PriceSource, Map<string, Price>>> = {};
+  await Promise.all(
+    priority.map(async (src) => {
+      try {
+        const url = src === "litellm" ? LITELLM_URL : OPENROUTER_URL;
+        const body = await (await get(deps, url)).json();
+        const map = src === "litellm" ? parseLiteLLM(body) : parseOpenRouter(body);
+        if (!map.size) throw new Error("no prices in the response");
+        fetched[src] = map;
+        result.sources.push({ source: src, status: "ok", rows: map.size });
+      } catch (e) {
+        result.sources.push({ source: src, status: "error" });
+        result.errors.push(`${src}: ${(e as Error).message}`);
+      }
+    }),
+  );
+  const byModel = new Map<string, Array<[string, any]>>();
+  for (const [key, m] of Object.entries<any>(raw.models ?? {})) byModel.set(m.model, [...(byModel.get(m.model) ?? []), [key, m]]);
+  for (const [model, entries] of byModel) {
+    const [, first] = entries[0];
+    const ids = sourceIds({ model, source_ids: first.source_ids });
+    const winner = priority.find((s) => fetched[s] && ids[s] && fetched[s]!.has(ids[s]!));
+    if (!winner) continue;
+    const price = fetched[winner]!.get(ids[winner]!)!;
+    for (const [key, m] of entries) {
+      const pinned = Array.isArray(m.pinned) ? m.pinned : m.pinned ? [m.pinned] : [];
+      const current = m.price;
+      if (!current || typeof current.input !== "number" || typeof current.output !== "number") continue;
+      const same = Math.abs(current.input - price.input) < 1e-9 && Math.abs(current.output - price.output) < 1e-9;
+      if (same) continue;
+      if (pinned.includes("price")) {
+        result.notices.push(`${key}: ${winner} lists ${price.input} / ${price.output}, config has ${current.input} / ${current.output} (pinned, not changed)`);
+        continue;
+      }
+      const promo = m.promo;
+      if (promo && String(promo.until) >= today && Math.abs(promo.price?.input - price.input) < 1e-9 && Math.abs(promo.price?.output - price.output) < 1e-9) continue;
+      const range = rangeAt(routerDoc, ["models", key, "price"]);
+      if (!range) continue;
+      routerEdits.push({ start: range[0], end: range[1], text: `{ input: ${priceNum(price.input)}, output: ${priceNum(price.output)} }` });
+      const existing = result.prices.find((p) => p.model === model);
+      if (existing) existing.keys.push(key);
+      else result.prices.push({ model, keys: [key], from: { input: current.input, output: current.output }, to: price, source: winner });
+    }
+  }
+
+  // ---- benchmarks ----
+  const families = [...new Set(Object.values<any>(raw.models ?? {}).map((m) => String(m.family ?? m.model)))];
+  let benchChanged = false;
+  // Families without a block in benchmarks.yaml get one; later benchmarks of the same run append to it.
+  const pendingFamilies = new Map<string, Edit & { indent: string }>();
+  for (const [bkey, b] of Object.entries<any>(bench.benchmarks ?? {})) {
+    const spec: SyncSpec | undefined = b?.sync;
+    if (!spec) continue;
+    const label = `${bkey} (${spec.source})`;
+    let board: Board;
+    try {
+      board = await readBoard(spec, deps);
+      result.sources.push({ source: label, status: "ok", rows: board.rows.length });
+    } catch (e) {
+      result.sources.push({ source: label, status: "error" });
+      result.errors.push(`${label}: ${(e as Error).message}`);
+      continue;
+    }
+    const best = bestRows(board, families);
+    if (spec.board && board.title !== spec.board) {
+      const values = [...best].map(([f, r]) => `${f} ${num(r.score)}${r.effort ? ` (${r.effort})` : ""}`).join(", ");
+      result.notices.push(
+        `${bkey}: tbench.ai now shows "${board.title}", the config tracks "${spec.board}"; scores of different versions are not comparable, so nothing was changed. ` +
+          `To switch, add a benchmark for the new version in config/benchmarks.yaml (sync.board: "${board.title}") and reweigh task_benchmarks. ` +
+          `Current values for your models: ${values || "none"}.`,
+      );
+      continue;
+    }
+    let changed = false;
+    for (const [family, row] of best) {
+      const cur = bench.scores?.[family]?.[bkey];
+      const to = { value: row.score, kind: row.kind, date: row.date, note: noteOf(row) };
+      if (cur) {
+        const sameValue = Math.abs(Number(cur.value) - row.score) < (b.scale === "elo" ? 0.5 : 0.05);
+        if (sameValue && cur.kind === row.kind) continue;
+        if (cur.kind === "independent" && row.kind !== "independent") {
+          result.notices.push(`${family}.${bkey}: ${row.via} has ${num(row.score)} (${row.kind}), the config keeps its independent ${cur.value}`);
+          continue;
+        }
+        const range = rangeAt(benchDoc, ["scores", family, bkey]);
+        if (!range) continue;
+        benchEdits.push({ start: range[0], end: range[1], text: flowScore(to) });
+        result.scores.push({ benchmark: bkey, family, from: { value: Number(cur.value), kind: String(cur.kind), date: String(cur.date) }, to });
+      } else if (pendingFamilies.has(family)) {
+        const e = pendingFamilies.get(family)!;
+        e.text += `\n${e.indent}  ${bkey}: ${flowScore(to)}`;
+        result.scores.push({ benchmark: bkey, family, to });
+      } else if (bench.scores?.[family]) {
+        const at = lastPairEnd(benchDoc, ["scores", family], benchText);
+        if (!at) continue;
+        const key = at.keyWidth ? `${bkey}:`.padEnd(at.keyWidth - 1) + " " : `${bkey}: `;
+        benchEdits.push({ start: at.end, end: at.end, text: `\n${at.indent}${key}${flowScore(to)}` });
+        result.scores.push({ benchmark: bkey, family, to });
+      } else {
+        const at = lastPairEnd(benchDoc, ["scores"], benchText);
+        if (!at) continue;
+        const e = { start: at.end, end: at.end, text: `\n${at.indent}${family}:\n${at.indent}  ${bkey}: ${flowScore(to)}`, indent: at.indent, order: 1 };
+        benchEdits.push(e);
+        pendingFamilies.set(family, e);
+        result.scores.push({ benchmark: bkey, family, to });
+      }
+      changed = true;
+    }
+    const leader = board.rows.reduce((a, r) => (r.score > a.score ? r : a));
+    if (Math.abs(Number(b.reference) - leader.score) >= (b.scale === "elo" ? 0.5 : 0.05)) {
+      const range = rangeAt(benchDoc, ["benchmarks", bkey, "reference"]);
+      if (range) {
+        benchEdits.push({ start: range[0], end: range[1], text: num(leader.score) });
+        result.references.push({ benchmark: bkey, from: Number(b.reference), to: leader.score, leader: `${leader.name}${leader.effort ? ` (${leader.effort})` : ""}` });
+        changed = true;
+      }
+    }
+    if (changed) {
+      const range = rangeAt(benchDoc, ["benchmarks", bkey, "as_of"]);
+      if (range) benchEdits.push({ start: range[0], end: range[1], text: today });
+      benchChanged = true;
+    }
+  }
+  if (benchChanged) {
+    const range = rangeAt(benchDoc, ["as_of"]);
+    if (range) benchEdits.push({ start: range[0], end: range[1], text: today });
+  }
+
+  result.router = applyEdits(routerText, routerEdits);
+  result.benchmarks = applyEdits(benchText, benchEdits);
+  // Never propose a config the router would reject.
+  const check = validateConfig(buildConfig(parseDocument(result.router).toJS(), parseDocument(result.benchmarks).toJS(), readCatalog(null), deps.now()));
+  if (check.length) throw new Error(`the updated config does not validate:\n- ${check.join("\n- ")}`);
+  return result;
+}
+
+/** PR body: every changed number with its source and kind, then notices and source errors. */
+export function reportMarkdown(r: UpdateResult): string {
+  const lines: string[] = ["## Weekly data update", "", "Generated by `npm run update-data`. Review every number before merging; `prior`, effort curves and `task_benchmarks` weights stay manual.", ""];
+  if (r.prices.length) {
+    lines.push("### API prices (config/router.yaml, $/1M tokens)", "", "| Model | Keys | Was | Now | Source |", "|---|---|---|---|---|");
+    for (const p of r.prices) lines.push(`| \`${p.model}\` | ${p.keys.join(", ")} | ${p.from.input} / ${p.from.output} | ${p.to.input} / ${p.to.output} | ${p.source} |`);
+    lines.push("");
+  }
+  if (r.scores.length || r.references.length) {
+    lines.push("### Benchmarks (config/benchmarks.yaml)", "");
+    if (r.references.length) {
+      lines.push("| Benchmark | Reference was | Now | Leader |", "|---|---|---|---|");
+      for (const x of r.references) lines.push(`| ${x.benchmark} | ${x.from} | ${num(x.to)} | ${x.leader} |`);
+      lines.push("");
+    }
+    if (r.scores.length) {
+      lines.push("| Benchmark | Family | Was | Now | Kind | Date | Source |", "|---|---|---|---|---|---|---|");
+      for (const s of r.scores)
+        lines.push(`| ${s.benchmark} | \`${s.family}\` | ${s.from ? `${s.from.value} (${s.from.kind})` : "—"} | ${num(s.to.value)} | ${s.to.kind} | ${s.to.date} | ${s.to.note} |`);
+      lines.push("");
+    }
+  }
+  if (!r.prices.length && !r.scores.length && !r.references.length) lines.push("No changes.", "");
+  if (r.notices.length) lines.push("### Needs a decision", "", ...r.notices.map((n) => `- ${n}`), "");
+  if (r.errors.length) lines.push("### Sources that failed (their data was left as is)", "", ...r.errors.map((e) => `- ${e}`), "");
+  lines.push("### Sources", "", ...r.sources.map((s) => `- ${s.source}: ${s.status}${s.rows !== undefined ? ` (${s.rows} rows)` : ""}`), "");
+  return lines.join("\n");
+}
+
+export const hasChanges = (r: UpdateResult) => r.prices.length + r.scores.length + r.references.length > 0;
+
