@@ -166,8 +166,8 @@ export interface TaskInput {
   /** Models the orchestrator can actually run (from orchestrator_capabilities). Optional. */
   available?: AvailableModel[];
   exclude_providers?: string[];
-  /** Provider instance + model of the current thread, if known. */
-  current?: { providerInstanceId?: string; model?: string };
+  /** Provider instance, model and effort of the current thread, if known. */
+  current?: { providerInstanceId?: string; model?: string; effort?: Effort };
 }
 
 export interface PoolStatus {
@@ -207,7 +207,10 @@ export interface Candidate {
   pool: { key: string; label: string; remaining: number; known: boolean; remaining_after: number };
   evidence: { measured: string[]; imputed: string[]; learned?: { n: number; score: number } };
   reasons: string[];
+  /** True only when instance, model and effort of the current thread are all known and match. */
   same_as_current: boolean;
+  /** verified: confirmed by `available` from orchestrator_capabilities; unverified: `available` was not passed. */
+  availability: "verified" | "unverified";
 }
 
 export interface Recommendation {

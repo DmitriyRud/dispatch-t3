@@ -18,16 +18,22 @@ description: Use at the START of every new coding task, before reading code or e
    - `needs`: vision (screenshots/images) | long_context (huge files/logs) | terminal
 2. If T3 Code tools are available, call `orchestrator_capabilities` and collect runnable
    models (`canRunChildTask: true`) as `available: [{providerInstanceId, model, driverKind}]`.
+   Pass `available: []` if it returned nothing runnable; omit `available` only if the tool does not exist.
 3. Call `recommend_executor` with the classification, `available` and `current`
-   (provider instance + model of this thread).
+   (provider instance, model **and effort** of this thread).
 4. Show `card_markdown` **verbatim**. **Stop and wait** for the user's answer.
-5. After approval:
-   - chosen candidate has `same_as_current: true` → do the work in this thread;
-   - otherwise → `delegate_task` with that candidate's `target` **exactly as returned**
+5. Call `approve_executor` with the `decision_id` and the answer: "ok" → `rank: 1`;
+   a number → that `rank` (the card shows real ranks); own choice → `model_key` + `effort`;
+   refusal → `declined: true`.
+6. Run what `approve_executor` returned:
+   - `same_as_current: true` → do the work in this thread;
+   - otherwise → `delegate_task` with the returned `target` **exactly as returned**
      (always with `options`; never rely on inherited effort);
    - delegation unavailable → ask the user to switch the thread model/effort manually.
-6. When the task ends, call `log_outcome` (decision_id, rank or model_key, outcome).
-7. On a usage/rate-limit error call `mark_rate_limited`; if the user tells you
+7. When the attempt ends, call `log_outcome` (decision_id, outcome) once. Repeating it is safe.
+   To escalate: propose it, wait for approval, log the failed attempt as `escalated`,
+   call `approve_executor` again with the new choice, run it, then `log_outcome` again.
+8. On a usage/rate-limit error call `mark_rate_limited`; if the user tells you
    remaining quota, call `update_quota`. Claude Pro and ChatGPT Plus quotas are read
    automatically from the local CLI logins; `sync_quota` forces a refresh.
 

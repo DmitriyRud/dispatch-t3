@@ -75,14 +75,31 @@ export function buildTarget(cfg: RouterConfig, provider: ProviderConfig, instanc
   return { providerInstanceId: instanceId, model, options };
 }
 
-/** Resolves the provider instance id, honouring `available` from orchestrator_capabilities. */
-function resolveInstance(m: ModelConfig, p: ProviderConfig, task: TaskInput): string | null {
-  if (!task.available?.length) return p.providerInstanceId;
+/**
+ * Resolves the provider instance id, honouring `available` from orchestrator_capabilities.
+ * `available: undefined` means "not checked" (configured instance, unverified); `available: []` means
+ * "checked, nothing is runnable" and yields null for every model.
+ */
+export function resolveInstance(m: ModelConfig, p: ProviderConfig, task: Pick<TaskInput, "available">): string | null {
+  if (task.available === undefined) return p.providerInstanceId;
   const sameModel = task.available.filter((a) => a.model === m.model);
   const exact = sameModel.find((a) => a.providerInstanceId === p.providerInstanceId);
   if (exact) return exact.providerInstanceId;
   const byDriver = sameModel.find((a) => a.driverKind && a.driverKind === p.driver_kind);
   return byDriver ? byDriver.providerInstanceId : null;
+}
+
+/** Estimated tokens and API-equivalent USD of one attempt of model `m` at `effort`. */
+export function estimateCost(cfg: RouterConfig, m: ModelConfig, size: TaskInput["size"], effort: Effort) {
+  const tokens = Math.round(cfg.est_tokens[size] * cfg.effort_token_multiplier[effort]);
+  const perM = cfg.input_share * m.price.input + (1 - cfg.input_share) * m.price.output;
+  return { tokens, usd: (tokens / 1e6) * perM };
+}
+
+/** The current thread can do the work itself only if instance, model and effort are all known and equal. */
+export function sameAsCurrent(current: TaskInput["current"], instanceId: string, model: string, effort: Effort): boolean {
+  return !!current?.providerInstanceId && !!current.model && !!current.effort &&
+    current.providerInstanceId === instanceId && current.model === model && current.effort === effort;
 }
 
 export function thresholdFor(cfg: RouterConfig, task: TaskInput): number {
@@ -154,9 +171,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
     }
 
     const make = (effort: Effort, fit: number, below: boolean): Draft => {
-      const tokens = Math.round(cfg.est_tokens[task.size] * cfg.effort_token_multiplier[effort]);
-      const perM = cfg.input_share * m.price.input + (1 - cfg.input_share) * m.price.output;
-      const usd = (tokens / 1e6) * perM;
+      const { tokens, usd } = estimateCost(cfg, m, task.size, effort);
       const share = usd / Math.max(cfg.pools[m.pool].window_budget_usd, 0.01);
       const pressure = Math.min(1, share / Math.max(pool.remaining, 0.05));
       return {
@@ -173,9 +188,8 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
         est_api_usd: round(usd),
         pool: { key: m.pool, label: pool.label, remaining: round(pool.remaining), known: pool.known, remaining_after: round(Math.max(0, pool.remaining - share)) },
         evidence: { measured: base.measured, imputed: base.imputed, learned: blended.learned },
-        same_as_current:
-          !!task.current?.model && task.current.model === m.model &&
-          (!task.current.providerInstanceId || task.current.providerInstanceId === instanceId),
+        same_as_current: sameAsCurrent(task.current, instanceId, m.model, effort),
+        availability: task.available === undefined ? "unverified" : "verified",
         pressure,
         imputedShare: base.imputedShare,
       };
@@ -256,6 +270,16 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   });
 
   // Global warnings.
+  const ru = cfg.language === "ru";
+  if (task.available === undefined) {
+    warnings.push(ru
+      ? "Список доступных моделей (available из orchestrator_capabilities) не передан: кандидаты не проверены, T3 Code может не запустить их."
+      : "No `available` list from orchestrator_capabilities: candidates are unverified and T3 Code may be unable to run them.");
+  } else if (!task.available.length) {
+    warnings.push(ru
+      ? "orchestrator_capabilities не вернул ни одной модели, способной выполнить дочернюю задачу: делегировать некому."
+      : "orchestrator_capabilities returned no model that can run a child task: there is nothing to delegate to.");
+  }
   const ageDays = cfg.benchmarks_as_of ? (ctx.now.getTime() - new Date(cfg.benchmarks_as_of).getTime()) / 86_400_000 : Infinity;
   if (ageDays > cfg.data_stale_after_days) {
     warnings.push(cfg.language === "ru"

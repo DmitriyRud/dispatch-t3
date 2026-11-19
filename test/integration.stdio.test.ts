@@ -1,0 +1,126 @@
+// End-to-end: starts the real server over stdio and drives it with the MCP SDK client.
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { parse, stringify } from "yaml";
+import { ROOT } from "../src/config.ts";
+
+let client: Client;
+
+/** Calls a tool and returns its parsed JSON payload; fails the test on transport errors. */
+async function call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+  const res = (await client.callTool({ name, arguments: args })) as { content: Array<{ type: string; text: string }>; isError?: boolean };
+  const body = JSON.parse(res.content[0].text);
+  return res.isError ? { isError: true, ...body } : body;
+}
+
+const bugfix = { task_summary: "Fix pagination off-by-one", task_type: "bugfix", size: "small", risk: "normal" };
+const feature = { task_summary: "Add CSV export", task_type: "feature", size: "medium", risk: "normal" };
+
+before(async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dispatch-it-"));
+  // Same config as shipped, but without reading real Claude Code / Codex logins.
+  const raw = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
+  raw.quota_sync = { ...(raw.quota_sync ?? {}), enabled: false };
+  writeFileSync(join(dir, "router.yaml"), stringify(raw));
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("DISPATCH_") && !k.startsWith("ROUTER_")) env[k] = v;
+  client = new Client({ name: "dispatch-integration-test", version: "0.0.0" });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [join(ROOT, "src", "index.ts")],
+      env: { ...env, DISPATCH_STATE_DIR: join(dir, "state"), DISPATCH_CONFIG: join(dir, "router.yaml") },
+      stderr: "ignore",
+    }),
+  );
+});
+
+after(async () => {
+  await client?.close();
+});
+
+describe("stdio integration", () => {
+  it("lists the tools including approve_executor", async () => {
+    const { tools } = await client.listTools();
+    const names = tools.map((t) => t.name);
+    for (const n of ["recommend_executor", "approve_executor", "log_outcome", "router_status", "get_stats"]) assert.ok(names.includes(n), n);
+  });
+
+  it("П1: empty available list → no candidates, no «ок»", async () => {
+    const rec = await call("recommend_executor", { ...bugfix, available: [] });
+    assert.equal(rec.candidates.length, 0);
+    assert.doesNotMatch(rec.card_markdown, /«ок»|“ok”/);
+    assert.match(rec.card_markdown, /orchestrator_capabilities/);
+    const approve = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
+    assert.equal(approve.isError, true);
+
+    const unverified = await call("recommend_executor", bugfix);
+    assert.ok(unverified.candidates.length > 0);
+    assert.ok(unverified.candidates.every((c: any) => c.availability === "unverified"));
+    assert.ok(unverified.warnings.some((w: string) => w.includes("available")));
+  });
+
+  it("П2: choosing an alternative by its number counts as an override", async () => {
+    const rec = await call("recommend_executor", feature);
+    const second = rec.candidates.find((c: any) => c.rank === 2);
+    assert.ok(second, "card has a second option");
+    assert.match(rec.card_markdown, new RegExp(`^2\\. .*${second.label}`, "m"));
+
+    const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 2 });
+    assert.equal(approved.choice, "alternative");
+    assert.deepEqual(approved.target, second.target);
+
+    const logged = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success" });
+    assert.equal(logged.model_key, second.model_key);
+    assert.equal(logged.effort, second.effort);
+
+    const stats = await call("get_stats");
+    assert.equal(stats.approvals.alternative, 1);
+    assert.ok(stats.user_overrides >= 1);
+  });
+
+  it("П3: a repeated log_outcome is stored and charged once; escalation adds an attempt", async () => {
+    const before = await call("get_stats");
+    const rec = await call("recommend_executor", bugfix);
+    await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
+    const a = await call("log_outcome", { decision_id: rec.decision_id, outcome: "escalated" });
+    const b = await call("log_outcome", { decision_id: rec.decision_id, outcome: "escalated" });
+    assert.equal(a.duplicate, false);
+    assert.equal(b.duplicate, true);
+    assert.equal(b.spent_usd_added, 0);
+    assert.equal(a.attempt_id, b.attempt_id);
+    const mid = await call("get_stats");
+    assert.equal(mid.attempts - before.attempts, 1);
+    assert.ok(Math.abs(mid.api_usd_total - before.api_usd_total - a.spent_usd_added) < 0.011);
+
+    const esc = await call("approve_executor", { decision_id: rec.decision_id, rank: 2 });
+    assert.equal(esc.attempt, 2);
+    const c = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success" });
+    assert.equal(c.attempt, 2);
+    const end = await call("get_stats");
+    assert.equal(end.attempts - before.attempts, 2);
+    assert.equal(end.escalated_decisions - before.escalated_decisions, 1);
+    assert.equal(end.approvals.first - before.approvals.first, 1, "escalation keeps the original choice");
+  });
+
+  it("П4: a thread on another effort is not the same as the approved executor", async () => {
+    const probe = await call("recommend_executor", bugfix);
+    const top = probe.candidates[0];
+    const other = top.effort === "low" ? "max" : "low";
+    const current = { providerInstanceId: top.target.providerInstanceId, model: top.target.model };
+
+    const mismatch = await call("recommend_executor", { ...bugfix, current: { ...current, effort: other } });
+    assert.equal(mismatch.candidates.find((c: any) => c.model_key === top.model_key).same_as_current, false);
+    const approved = await call("approve_executor", { decision_id: mismatch.decision_id, model_key: top.model_key });
+    assert.equal(approved.same_as_current, false);
+    assert.match(approved.next_steps, /delegate_task/);
+
+    const match = await call("recommend_executor", { ...bugfix, current: { ...current, effort: top.effort } });
+    assert.equal(match.candidates.find((c: any) => c.model_key === top.model_key).same_as_current, true);
+  });
+});
