@@ -14,6 +14,7 @@
     "demo": "node scripts/demo.ts",
     "validate": "node scripts/validate-config.ts",
     "refresh-catalog": "node scripts/refresh-catalog.ts",
+    "update-data": "node scripts/update-data.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run validate && npm test"

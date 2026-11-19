@@ -1,0 +1,67 @@
+# Weekly data update (Д6): runs `npm run update-data` and opens (or refreshes) a PR with the proposed changes of
+# config/router.yaml (API price seeds) and config/benchmarks.yaml (leaderboard scores). Nothing is merged
+# automatically. The report (every changed number with its source and kind, decisions needed, failed sources)
+# is the PR body and the job summary.
+#
+# One-time repository setting: Settings → Actions → General → Workflow permissions →
+# "Allow GitHub Actions to create and approve pull requests".
+# PRs opened with GITHUB_TOKEN do not start other workflows: run CI on the PR with "Update branch" or a push.
+name: Update data
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: data/weekly-update
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --no-audit --no-fund
+
+      - name: Propose data changes
+        run: npm run -s update-data -- --report "$RUNNER_TEMP/report.md"
+
+      - name: Job summary
+        if: always()
+        run: test -f "$RUNNER_TEMP/report.md" && cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      # Only validation here: a data change may legitimately move rankings that tests pin down;
+      # CI on the PR shows that, and the reviewer decides.
+      - name: Check the proposed config
+        run: npm run validate
+
+      - name: Open or update the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- config; then
+            echo "No data changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add config/router.yaml config/benchmarks.yaml
+          git commit -m "data: weekly update $(date -u +%F)"
+          git push --force origin "$BRANCH"
+          title="Data update $(date -u +%F): prices and benchmarks"
+          if gh pr view "$BRANCH" --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/report.md"
+          fi

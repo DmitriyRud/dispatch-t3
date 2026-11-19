@@ -85,6 +85,21 @@ T3 Code сам опрашивает провайдеров (`claudeUsageLimits.t
 | Code Arena WebDev | независимый (Elo, голоса) | 1824 | arena.ai/leaderboard/code/webdev |
 | Terminal-Bench-Science 0.1 | vendor | 77.1 (GPT-6.2 Astra) | openai.com (анонс GPT-6.2) |
 
+### Автоматическое обновление (`npm run update-data`, Д6)
+
+Бенчмарк с блоком `sync` в `config/benchmarks.yaml` обновляется еженедельным PR:
+
+| Бенчмарк | `sync` | Откуда | `kind` |
+|---|---|---|---|
+| SWE-bench Pro | `{ source: llm-stats, page: swe-bench-pro }` | JSON в странице llm-stats.com (`model_id` = семейство) | `vendor` для self-reported, `independent` для verified |
+| Terminal-Bench | `{ source: tbench, board: Terminal-Bench 4.0 }` | JSON в странице tbench.ai (текущая версия лидерборда) | `independent` |
+| Code Arena WebDev | `{ source: arena, category: webdev }` | датасет `lmarena-ai/leaderboard-dataset` через datasets-server Hugging Face (сайт arena.ai закрыт Cloudflare), строки `category: overall` | `independent` |
+
+- Для каждого семейства из `config/router.yaml` берётся лучший результат среди его вариантов effort и обвязок; effort и обвязка пишутся в `note`, дата — дата результата. Имя на лидерборде сопоставляется с семейством по нормализованному имени (`Opus 5.5` от Anthropic → `claude-opus-5-5`).
+- `reference` — лидер лидерборда, в том числе модели, которых нет в конфиге. `as_of` бенчмарка и файла меняется, только если что-то изменилось.
+- tbench.ai показывает только текущую версию Terminal-Bench. На 2026-11-19 это уже 4.1, а конфиг считает 4.0, поэтому цифры не обновляются, а в PR попадает предложение завести бенчмарк 4.1 со значениями нового лидерборда.
+- DeepSWE и Terminal-Bench-Science синхронизации не имеют (цифры из анонсов вендоров).
+
 ### Известные оговорки
 - Vendor-цифры систематически выше независимых (пример: Sonnet 5.5 на Terminal-Bench 4.0 — 70.6% у вендора и 61.8% на официальном борде). Поэтому `policy.source_weight.vendor = 0.6`.
 - Для GPT-6.2 Astra/Sol на SWE-bench Pro и Terminal-Bench 4.0 числовых значений на дату сборки не найдено (только места в рейтинге) — используется `prior`.

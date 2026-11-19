@@ -1,0 +1,349 @@
+# Dispatch for T3 Code — main configuration
+# Subscriptions assumed: ChatGPT Plus (Codex) · Claude Pro (Claude Code) · Google AI Pro, paid (Antigravity)
+# Model line-up checked against official vendor pages on 2026-11-19 — see docs/DATA_SOURCES.md.
+# Edits are picked up on the next tool call; no restart needed.
+
+language: ru            # ru | en — language of the approval card
+profile: balanced       # economy | balanced | quality
+options_format: array   # array -> [{id, value}] (T3 Code modelSelection format); object -> {id: value}
+data_stale_after_days: 45
+
+# Remaining quota is read automatically for pools with `usage_source` (see docs/DATA_SOURCES.md):
+#   claude_code — the local Claude Code login (macOS Keychain or ~/.claude/.credentials.json) → Anthropic usage API
+#   codex       — ~/.codex/auth.json → ChatGPT usage API; if that fails, the latest limits in ~/.codex/sessions
+#   t3_snapshot — usage windows T3 Code keeps in ~/.t3/caches/<instanceId>.json (as fresh as T3 Code's last check);
+#                 usage_instance picks the instance (default: the pool's only instance), usage_windows the window ids
+#                 that measure the whole pool (globs, `!` excludes; default: windows not limited to some models)
+#   none        — only what you report via update_quota
+# A list is tried in order: a reading not older than max_age_minutes wins at once, otherwise the freshest one.
+# Values are refreshed before recommend_executor / router_status when older than max_age_minutes.
+quota_sync:
+  enabled: true
+  max_age_minutes: 5
+  timeout_ms: 4000
+
+# Catalog overlay (~/.dispatch-t3/catalog.json): prices from LiteLLM / OpenRouter, models and effort levels from
+# T3 Code provider snapshots and ~/.codex/models_cache.json, refreshed by the refresh_catalog tool or `npm run refresh-catalog`.
+# Model values below are seeds: the catalog replaces them, except
+#   - fields listed in a model's `pinned: [price, efforts, label]` (manual, always win);
+#   - a price that differs from the seed by more than max_price_change (shown as a warning instead);
+#   - a temporary price declared in `promo` (stored with an end date, never replaces the seed).
+catalog_sync:
+  timeout_ms: 15000
+  price_sources: [litellm, openrouter]   # priority order; LiteLLM mirrors vendor price lists
+  max_price_change: 0.10
+  # codex_models_cache: ~/.codex/models_cache.json   # default: $CODEX_HOME/models_cache.json; fallback after T3 Code snapshots
+  # T3 Code provider snapshots (<t3 home>/caches/<instanceId>.json): models, labels and effort levels of every instance.
+  # Disabled snapshots and those checked more than t3_snapshot_max_age_days ago are not applied, only warned about.
+  # Effort option ids and values are checked against `providers` below; differences show up in warnings.
+  t3_snapshots: true
+  # t3_home: ~/.t3                       # default: $T3CODE_HOME or ~/.t3
+  t3_snapshot_max_age_days: 7
+  # Instances in the snapshots but not in `providers` (a second account) are added as copies of the provider
+  # with the same driver_kind, with the models of that provider they list. Same account home → same pool,
+  # otherwise a pool `<pool>@<instanceId>` without automatic usage reading.
+  auto_instances: true
+  # Models in the sources (snapshots, Codex cache, OpenRouter) but not below are listed in router_status with a YAML
+  # draft; those first seen within new_model_days also show up in recommendation warnings. Models already listed the
+  # first time a source was read are the baseline, not news. Configured models a model list no longer has are warned about.
+  new_model_days: 14
+  ignore_models: ["*image*", "*audio*", "*banana*"]   # globs: never reported as new
+
+# Background catalog refresh: recommend_executor and router_status start refresh_catalog in the background
+# (never waiting for it) when the last refresh is older than interval_hours; the result applies from the next call.
+# A run where every source failed is retried after retry_after_error_hours. A warning appears when nothing has been
+# refreshed for stale_after_days. State: catalog.refresh.json next to the catalog.
+catalog_refresh:
+  enabled: true
+  interval_hours: 24
+  retry_after_error_hours: 6
+  stale_after_days: 7
+
+# Among candidates that clear the threshold:
+# utility = quality*headroom − cost*log_cost − quota*quota_pressure − uncertainty_penalty*share_of_missing_benchmarks
+# headroom = (fit − threshold) / headroom_scale, capped at 1
+# log_cost = ln(cost / cheapest) / ln(cost_log_span), capped at 1 (span 100 → 10× pricier = 0.5)
+profiles:
+  economy:  { quality: 0.1, cost: 1.0, quota: 0.6 }
+  balanced: { quality: 0.3, cost: 0.7, quota: 0.4 }
+  quality:  { quality: 0.8, cost: 0.2, quota: 0.2 }
+
+# Minimal "fit" (0..1, where 1 ≈ best known model at high effort) a candidate must reach.
+thresholds: { low: 0.70, normal: 0.80, high: 0.90 }
+size_threshold_shift: { small: -0.05, medium: 0.0, large: 0.05 }
+task_threshold_shift: { docs: -0.08, research: -0.05, tests: -0.03, architecture: 0.03 }
+
+# Rough total tokens per task at medium effort (input + output, incl. tool results).
+est_tokens: { small: 40000, medium: 150000, large: 500000 }
+effort_token_multiplier: { low: 0.6, medium: 1.0, high: 1.6, xhigh: 2.4, max: 3.5, ultra: 5.0 }
+input_share: 0.85       # agentic sessions are input-heavy; used to blend input/output prices
+
+# Share of the model's best quality reached at each effort (relative to high = 1.0).
+# ultra (Codex: max reasoning + automatic task delegation) is above policy.max_effort=max, so it is never recommended by default.
+default_effort_curve: { low: 0.86, medium: 0.94, high: 1.0, xhigh: 1.02, max: 1.03, ultra: 1.035 }
+
+policy:
+  max_effort: max                 # hard cap for every recommendation
+  high_risk_min_prior: 0.88       # risk=high tasks only go to models with prior >= this
+  imputed_penalty: 0.95           # missing benchmark -> prior × this
+  headroom_scale: 0.15            # fit this far above the threshold counts as "fully adequate"
+  uncertainty_penalty: 0.15       # utility penalty for relying on priors instead of data
+  cost_log_span: 100
+  weak_prior_below: 0.80          # models with a lower prior ...
+  weak_max_effort: high           # ... are never pushed above this effort: escalate the model instead
+  unknown_quota_assumption: 0.6   # remaining share assumed for pools you haven't reported via update_quota
+  source_weight:                  # how much a benchmark score is trusted vs. the model prior
+    independent: 1.0
+    vendor: 0.6
+    derived: 0.4
+  learning_prior_weight: 10       # pseudo-count when blending benchmarks with your own outcomes
+  min_outcomes_for_learning: 5    # per cell: instance × model × effort × task type × risk
+  # A pool keeps its reserve for high-risk tasks if, after this task, it would drop below it:
+  #   remaining − task_share − margin < reserve
+  # margin = (auto | manual) + per_hour × hours since the value was reported, capped at max.
+  quota_margin: { auto: 0.01, manual: 0.03, per_hour: 0.005, max: 0.10 }
+
+# shadow: computed in parallel and written to the decision journal, but does not change the card.
+learning:
+  mode: shadow            # shadow | active — own outcome history (min_outcomes_for_learning per cell) adjusts fit
+  expected_cost: shadow   # off | shadow | active — rank by est + (1 − p_success) × escalation cost
+
+# Which benchmarks matter for which task type (weights are normalised per row).
+task_benchmarks:
+  bugfix:       { swe_bench_pro: 0.6, terminal_bench_4: 0.2, deepswe: 0.2 }
+  feature:      { swe_bench_pro: 0.5, deepswe: 0.5 }
+  refactor:     { swe_bench_pro: 0.4, deepswe: 0.6 }
+  tests:        { swe_bench_pro: 0.6, terminal_bench_4: 0.4 }
+  ui:           { webdev_arena: 0.8, swe_bench_pro: 0.2 }
+  devops:       { terminal_bench_4: 1.0 }
+  review:       { swe_bench_pro: 0.7, deepswe: 0.3 }
+  research:     { deepswe: 0.5, swe_bench_pro: 0.5 }
+  docs:         { swe_bench_pro: 1.0 }
+  architecture: { deepswe: 0.6, swe_bench_pro: 0.4 }
+  data_science: { terminal_bench_science: 0.7, terminal_bench_4: 0.3 }
+
+# Provider instances as T3 Code reports them in orchestrator_capabilities.
+# Verify providerInstanceId and option ids once: ask the agent to call orchestrator_capabilities.
+providers:
+  codex:
+    label: Codex
+    providerInstanceId: codex
+    driver_kind: codex
+    effort_option_id: reasoningEffort          # Codex models expose `reasoningEffort` (t3code #32850)
+    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh, max: max, ultra: ultra }
+  claude:
+    label: Claude Code
+    providerInstanceId: claudeAgent
+    driver_kind: claudeAgent
+    effort_option_id: effort                   # Claude models expose `effort`
+    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh, max: max }
+  antigravity:
+    label: Antigravity
+    providerInstanceId: antigravity
+    driver_kind: antigravity
+    effort_option_id: thinking_level           # Antigravity exposes `thinking_level`; UI: Low/Medium/High/Extra
+    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh }   # verify value of "Extra"
+    can_orchestrate: false                     # t3code #37911: delegate_task may be dropped in Antigravity threads
+
+# Subscription usage pools. window_budget_usd = rough API-equivalent $ a window absorbs.
+# These are starting guesses — calibrate with update_quota + log_outcome over a week.
+pools:
+  chatgpt-plus:
+    label: ChatGPT Plus
+    windows: 5h + weekly
+    reserve: 0.15
+    window_budget_usd: 6
+    usage_source: [codex, t3_snapshot]
+  claude-pro:
+    label: Claude Pro
+    windows: 5h + weekly
+    reserve: 0.15
+    window_budget_usd: 5
+    usage_source: [claude_code, t3_snapshot]
+  # Antigravity meters Gemini, Gemini Argon, Gemini Carbon and partner models (Claude, GPT) in separate buckets;
+  # T3 Code reports each bucket as a window with the bucket id (gemini-argon-…, 3p-…).
+  google-ai-pro:
+    label: Google AI Pro (Antigravity)
+    windows: 5h refresh + weekly
+    reserve: 0.10
+    window_budget_usd: 5
+    usage_source: t3_snapshot
+    usage_windows: ["gemini-*", "!gemini-argon-*", "!gemini-carbon-*"]
+  google-ai-pro-argon:
+    label: Google AI Pro — Gemini 4 Argon
+    windows: weekly only (separate bucket)
+    reserve: 0.20
+    window_budget_usd: 15
+    usage_source: t3_snapshot
+    usage_windows: ["gemini-argon-*"]
+  google-ai-pro-partner:
+    label: Google AI Pro — Claude & GPT (Antigravity)
+    windows: shared partner-model bucket
+    reserve: 0.10
+    window_budget_usd: 5
+    usage_source: t3_snapshot
+    usage_windows: ["3p-*", "claude-*", "gpt-*"]   # claude-*/gpt-*: older accounts report per-model-family quotas
+
+# prior: subjective tier (0..1) used where a benchmark is missing; shrinks vendor-reported scores.
+# price: API $/1M tokens, used as a proxy for how fast a model drains subscription quota.
+models:
+  # ---------------- Codex (ChatGPT Plus) ----------------
+  gpt-6.2-astra:
+    provider: codex
+    model: gpt-6.2-astra
+    label: GPT-6.2 Astra
+    family: gpt-6.2-astra
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
+    pool: chatgpt-plus
+    prior: 0.97
+    efforts: [low, medium, high, xhigh, max]   # 'none' is rejected by the API
+    price: { input: 8.0, output: 40.0 }
+    capabilities: [vision, long_context, terminal]
+  gpt-6.2-sol:
+    provider: codex
+    model: gpt-6.2-sol
+    label: GPT-6.2 Sol
+    family: gpt-6.2-sol
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
+    pool: chatgpt-plus
+    prior: 0.90
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 2.0, output: 10.0 }
+    capabilities: [vision, long_context, terminal]
+  gpt-6-luna:
+    provider: codex
+    model: gpt-6-luna
+    label: GPT-6 Luna
+    family: gpt-6-luna
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
+    pool: chatgpt-plus
+    prior: 0.72
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 0.10, output: 0.50 }
+    capabilities: [vision, terminal]
+    effort_curve: { low: 0.80, medium: 0.92, high: 1.0, xhigh: 1.03, max: 1.05 }
+    notes: OpenAI warns against defaulting Luna to low on difficult work.
+  gpt-6.1-sol:
+    provider: codex
+    model: gpt-6.1-sol
+    label: GPT-6.1 Sol
+    family: gpt-6.1-sol
+    pinned: [label]                              # T3 Code names it like "GPT-6.2-Sol"; keep the card label
+    pool: chatgpt-plus
+    enabled: false                               # superseded by GPT-6.2 Sol at the same price
+    prior: 0.87
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 2.0, output: 10.0 }
+    capabilities: [vision, long_context, terminal]
+
+  # ---------------- Claude Code (Claude Pro) ----------------
+  claude-opus-5-5:
+    provider: claude
+    model: claude-opus-5-5
+    label: Claude Opus 5.5
+    family: claude-opus-5-5
+    pool: claude-pro
+    prior: 0.97
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 4.0, output: 20.0 }
+    capabilities: [vision, long_context, terminal]
+  claude-sonnet-5-5:
+    provider: claude
+    model: claude-sonnet-5-5
+    label: Claude Sonnet 5.5
+    family: claude-sonnet-5-5
+    pool: claude-pro
+    prior: 0.92
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 2.0, output: 10.0 }
+    capabilities: [vision, long_context, terminal]
+  claude-haiku-5-5:
+    provider: claude
+    model: claude-haiku-5-5
+    label: Claude Haiku 5.5
+    family: claude-haiku-5-5
+    pool: claude-pro
+    prior: 0.74
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 0.10, output: 0.50 }        # ≤100K-token prompts; $0.50/$2.50 above
+    capabilities: [vision, long_context, terminal]
+    effort_curve: { low: 0.82, medium: 0.93, high: 1.0, xhigh: 1.02, max: 1.04 }
+  claude-fable-5-2:
+    provider: claude
+    model: claude-fable-5-2
+    label: Claude Fable 5.2
+    family: claude-fable-5-2
+    pool: claude-pro
+    enabled: false                               # on Pro requires paid usage credits
+    prior: 0.99
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 8.0, output: 40.0 }
+    capabilities: [vision, long_context, terminal]
+
+  # ---------------- Antigravity (Google AI Pro, paid — not trial) ----------------
+  gemini-4-argon:
+    provider: antigravity
+    model: gemini-4-argon
+    label: Gemini 4 Argon
+    family: gemini-4-argon
+    pool: google-ai-pro-argon
+    prior: 0.92
+    efforts: [low, medium, high]
+    price: { input: 4.0, output: 20.0 }
+    promo: { price: { input: 2.0, output: 10.0 }, until: "2026-11-30" }   # intro price, must not become permanent
+    capabilities: [vision, long_context, terminal]
+  gemini-4-hydrogen:
+    provider: antigravity
+    model: gemini-4-hydrogen
+    label: Gemini 4 Hydrogen
+    family: gemini-4-hydrogen
+    pool: google-ai-pro
+    prior: 0.84
+    efforts: [low, medium, high, xhigh]
+    price: { input: 1.5, output: 7.5 }
+    capabilities: [vision, terminal]
+  gemini-3.8-flash:
+    provider: antigravity
+    model: gemini-3.8-flash
+    label: Gemini 3.8 Flash
+    family: gemini-3.8-flash
+    pool: google-ai-pro
+    prior: 0.76
+    efforts: [low, medium, high]
+    price: { input: 0.75, output: 3.75 }         # $1.50/$7.50 from 2027-01-01
+    capabilities: [vision, terminal]
+  # Claude via Antigravity draws on the Google partner-model bucket — a fallback when Claude Pro is exhausted.
+  # Requires a T3 Code build that lists Antigravity's partner models (t3code #26876 / #15378).
+  ag-claude-sonnet-5-5:
+    provider: antigravity
+    model: claude-sonnet-5-5                     # verify the exact id in orchestrator_capabilities
+    label: Claude Sonnet 5.5 (via Antigravity)
+    family: claude-sonnet-5-5
+    pool: google-ai-pro-partner
+    fallback_only: true
+    prior: 0.92
+    efforts: [low, medium, high]
+    price: { input: 2.0, output: 10.0 }
+    capabilities: [vision, long_context, terminal]
+  ag-claude-opus-5-5:
+    provider: antigravity
+    model: claude-opus-5-5
+    label: Claude Opus 5.5 (via Antigravity)
+    family: claude-opus-5-5
+    pool: google-ai-pro-partner
+    fallback_only: true
+    prior: 0.97
+    efforts: [low, medium, high]
+    price: { input: 4.0, output: 20.0 }
+    capabilities: [vision, long_context, terminal]
+  gemini-4-carbon:
+    provider: antigravity
+    model: gemini-4-carbon
+    label: Gemini 4 Carbon
+    family: gemini-4-carbon
+    pool: google-ai-pro
+    enabled: false                               # requires Google AI Ultra
+    prior: 0.96
+    efforts: [low, medium, high]
+    price: { input: 4.0, output: 20.0 }
+    capabilities: [vision, long_context, terminal]
