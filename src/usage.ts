@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { poolInstances } from "./config.ts";
 import { t3HomePath } from "./refresh.ts";
+import { matchesWindowPatterns } from "./t3snapshot.ts";
 import type { PoolConfig, RouterConfig, UsageSource } from "./types.ts";
 import type { PoolState, Store, UsageWindow } from "./store.ts";
 
@@ -204,16 +205,10 @@ export async function fetchCodexUsage(deps: UsageDeps): Promise<UsageSnapshot> {
 
 // ---------- T3 Code snapshot ----------
 
+export { matchesWindowPatterns };
+
 /** The source is switched off on purpose (instance disabled in T3 Code): not worth a warning on every call. */
 export class SourceUnavailable extends Error {}
-
-/** Glob (`*` only) with `!` for exclusion; a window passes if it matches an include (or there are none) and no exclude. */
-export function matchesWindowPatterns(id: string, patterns: string[]): boolean {
-  const re = (p: string) => new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$");
-  const include = patterns.filter((p) => !p.startsWith("!"));
-  const exclude = patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1));
-  return (!include.length || include.some((p) => re(p).test(id))) && !exclude.some((p) => re(p).test(id));
-}
 
 const durationName = (mins: number | undefined) =>
   mins === undefined ? undefined : mins >= 6 * 1440 && mins <= 8 * 1440 ? "weekly" : mins < 1440 ? `${Math.round(mins / 60)}h` : `${Math.round(mins / 1440)}d`;

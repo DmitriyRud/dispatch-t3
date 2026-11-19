@@ -8,6 +8,8 @@ import { round, routeTask } from "./router.ts";
 import { Store, aggregateTaskCosts, buildStats, poolStatuses } from "./store.ts";
 import { syncPools, type SyncResult } from "./usage.ts";
 import { refreshCatalog } from "./refresh.ts";
+import { readCatalog } from "./catalog.ts";
+import { unknownAvailable } from "./changes.ts";
 import type { DecisionRecord } from "./store.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
@@ -80,6 +82,10 @@ server.registerTool(
         stats: buildStats(store.outcomeRows()),
       });
       rec.warnings.push(...syncWarnings(synced), ...c.catalog.warnings);
+      // Д4: a model T3 Code can run that neither the config nor the last refresh_catalog knows.
+      const unknown = unknownAvailable(input.available, c.providers, c.models, readCatalog(paths.catalog).catalog, c.catalog_sync.ignore_models);
+      if (unknown.length)
+        rec.warnings.push(`orchestrator_capabilities offers models unknown to the config and the catalog: ${unknown.join(", ")}. Run refresh_catalog to get YAML drafts.`);
       store.recordDecision(rec, c, now);
       return text({
         decision_id: rec.decision_id,
@@ -348,7 +354,9 @@ server.registerTool(
     description:
       "Shows quota pools, enabled models, data freshness, file locations and the catalog overlay. " +
       "Each model lists where its price, efforts and label come from: yaml (seed, or pinned = manual), catalog:<source> (automatic, with date) or default; " +
-      "`shadowed` is a catalog value that was not applied and why.",
+      "`shadowed` is a catalog value that was not applied and why. " +
+      "`catalog.model_changes` lists models the sources have but the config does not (each with a YAML draft to paste into config/router.yaml) " +
+      "and configured models the sources no longer list.",
     inputSchema: {},
   },
   async () => {

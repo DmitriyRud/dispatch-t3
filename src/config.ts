@@ -23,6 +23,7 @@ import {
   type ScoreEntry,
 } from "./types.ts";
 import { applyCatalog, applyInstances, readCatalog, type CatalogField, type LoadedCatalog } from "./catalog.ts";
+import { modelChanges } from "./changes.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -144,6 +145,10 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
     ...(useSnapshots ? applyInstances(providers, pools, models, yamlHas, catalog.catalog, raw.catalog_sync?.auto_instances !== false) : []),
     ...applyCatalog(models, yamlHas, providers, catalog.catalog, now, maxChange),
   ];
+  const ignoreModels: string[] = raw.catalog_sync?.ignore_models ?? [];
+  const newModelDays: number = raw.catalog_sync?.new_model_days ?? 14;
+  const changes = modelChanges(providers, models, catalog.catalog, now, { ignore: ignoreModels, newModelDays });
+  catalogWarnings.push(...changes.warnings);
   return {
     language: raw.language ?? "ru",
     profile: raw.profile ?? "balanced",
@@ -163,6 +168,8 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       t3_home: raw.catalog_sync?.t3_home,
       t3_snapshot_max_age_days: raw.catalog_sync?.t3_snapshot_max_age_days ?? 7,
       auto_instances: raw.catalog_sync?.auto_instances !== false,
+      ignore_models: ignoreModels,
+      new_model_days: newModelDays,
     },
     profiles: raw.profiles,
     thresholds: raw.thresholds,
@@ -211,6 +218,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
         const p = Object.values(providers).find((x) => x.providerInstanceId === id);
         return { id, driver: i.driver, status: i.status, checked_at: i.date, provider: p?.key ?? null, auto: !!p?.auto_instance };
       }),
+      model_changes: changes.changes,
       warnings: catalogWarnings,
     },
   };
@@ -244,6 +252,9 @@ export function validateConfig(cfg: RouterConfig): string[] {
   if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.timeout_ms > 0)) errors.push(`catalog_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.max_price_change >= 0)) errors.push(`catalog_sync.max_price_change must be >= 0`);
+  if (!(cfg.catalog_sync.new_model_days >= 0)) errors.push(`catalog_sync.new_model_days must be >= 0`);
+  if (!Array.isArray(cfg.catalog_sync.ignore_models) || cfg.catalog_sync.ignore_models.some((p) => typeof p !== "string"))
+    errors.push(`catalog_sync.ignore_models must be a list of glob patterns`);
   if (!(cfg.catalog_sync.t3_snapshot_max_age_days > 0)) errors.push(`catalog_sync.t3_snapshot_max_age_days must be > 0`);
   if (!Array.isArray(cfg.catalog_sync.price_sources) || cfg.catalog_sync.price_sources.some((s) => !(PRICE_SOURCES as readonly string[]).includes(s)))
     errors.push(`catalog_sync.price_sources must be a list of ${PRICE_SOURCES.join(" | ")}`);

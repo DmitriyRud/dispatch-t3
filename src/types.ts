@@ -189,6 +189,10 @@ export interface RouterConfig {
     t3_snapshot_max_age_days: number;
     /** Add instances found in snapshots but missing in YAML (second accounts) as copies of the YAML provider. */
     auto_instances: boolean;
+    /** Д4: model ids (globs) never reported as new, e.g. image or audio models. */
+    ignore_models: string[];
+    /** Д4: a model first seen within this many days is shown in recommendation warnings. */
+    new_model_days: number;
   };
   profiles: Record<Profile, ProfileWeights>;
   thresholds: Record<Risk, number>;
@@ -234,6 +238,8 @@ export interface RouterConfig {
     models: number;
     /** T3 Code instances known from snapshots; `auto` = added from the snapshot, not in YAML. */
     instances: Array<{ id: string; driver: string; status: string; checked_at: string; provider: string | null; auto: boolean }>;
+    /** Д4: models in the sources but not in the config (with a YAML draft), and configured models the sources no longer list. */
+    model_changes: import("./changes.ts").ModelChanges;
     warnings: string[];
   };
 }

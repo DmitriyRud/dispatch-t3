@@ -43,6 +43,11 @@ catalog_sync:
   # with the same driver_kind, with the models of that provider they list. Same account home → same pool,
   # otherwise a pool `<pool>@<instanceId>` without automatic usage reading.
   auto_instances: true
+  # Models in the sources (snapshots, Codex cache, OpenRouter) but not below are listed in router_status with a YAML
+  # draft; those first seen within new_model_days also show up in recommendation warnings. Models already listed the
+  # first time a source was read are the baseline, not news. Configured models a model list no longer has are warned about.
+  new_model_days: 14
+  ignore_models: ["*image*", "*audio*", "*banana*"]   # globs: never reported as new
 
 # Among candidates that clear the threshold:
 # utility = quality*headroom − cost*log_cost − quota*quota_pressure − uncertainty_penalty*share_of_missing_benchmarks
