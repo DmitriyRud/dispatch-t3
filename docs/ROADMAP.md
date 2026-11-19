@@ -7,7 +7,7 @@
 ## v0.1 — рекомендатель (этот релиз)
 - [x] MCP-сервер: `recommend_executor`, `log_outcome`, `update_quota`, `mark_rate_limited`, `router_status`, `get_stats`
 - [x] Минимальный достаточный effort, профили стоимости, резерв лимита под критичные задачи
-- [x] Опции effort под каждый провайдер (`reasoningEffort` / `effort` / `thinking_level`)
+- [x] Опции effort под каждый провайдер (`reasoningEffort` / `effort` / `thought_level`)
 - [x] Скилл, шаблоны `AGENTS.md`, `.mcp.json`, Codex `config.toml`, Antigravity `mcp_config.json`
 - [x] Опциональный хук `UserPromptSubmit` для Claude Code
 

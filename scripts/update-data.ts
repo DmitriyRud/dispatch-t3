@@ -7,6 +7,17 @@ import { resolvePaths } from "../src/config.ts";
 import { hasChanges, reportMarkdown, updateData } from "../src/updatedata.ts";
 
 const args = process.argv.slice(2);
+const USAGE = "Usage: npm run update-data [-- --report report.md] [-- --dry-run]";
+if (args.includes("--help") || args.includes("-h")) {
+  console.log(USAGE);
+  process.exit(0);
+}
+// Unknown flags must not fall through to a real run that rewrites the config files.
+const unknown = args.filter((a, i) => a.startsWith("-") && a !== "--dry-run" && a !== "--report" && args[i - 1] !== "--report");
+if (unknown.length) {
+  console.error(`Unknown option: ${unknown.join(" ")}\n${USAGE}`);
+  process.exit(2);
+}
 const reportPath = args.includes("--report") ? args[args.indexOf("--report") + 1] : undefined;
 const dryRun = args.includes("--dry-run");
 

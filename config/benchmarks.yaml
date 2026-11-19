@@ -72,6 +72,10 @@ scores:
   gemini-4-argon:
     deepswe:          { value: 77.9, kind: vendor, date: 2026-10-01 }
     terminal_bench_4_1: { value: 55.45, kind: independent, date: 2026-09-30, note: "tbench.ai, Antigravity CLI harness, high effort" }
+  gemini-4-neon:
+    terminal_bench_4_1:     { value: 65.2, kind: vendor, date: 2026-11-18, note: "Google model card (high thinking); methodology says official board, but not on tbench.ai as of 2026-11-19. Opus 65.8 / Sol 61.5 in the same table match tbench.ai" }
+    terminal_bench_science: { value: 70.5, kind: vendor, date: 2026-11-18, note: "Google model card" }
+    webdev_arena:           { value: 1764, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gemini-4-hydrogen:
     terminal_bench_4_1: { value: 56.36, kind: independent, date: 2026-11-12, note: "tbench.ai, Antigravity CLI harness, high effort" }
   gemini-3.8-flash:

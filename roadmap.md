@@ -2,7 +2,7 @@
 
 Живой план работ с текущим статусом, нужен, чтобы продолжать работу в новых сессиях. Продуктовая дорожная карта по версиям лежит в [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Обновлено:** 2026-11-19 · **Текущая фаза:** 4 (проверка в реальном T3 Code); фаза 3 закрыта, кроме решений пользователя по Д6
+**Обновлено:** 2026-11-19 · **Текущая фаза:** 4 закрыта, кроме лимитов Antigravity (несовместимость T3 Code и agy 1.5.12, ждёт исправления; пока `update_quota`); следующая — 5 (пилот)
 
 ## Контекст
 
@@ -22,7 +22,7 @@
 | 1. Блокеры пилота | Журнал решений, П1–П4, интеграционный stdio-тест | Сценарии интеграционного теста проходят в CI через настоящий MCP-клиент | выполнена |
 | 2. Улучшения выбора | У1–У5 | Каждое покрыто тестами, в журнале есть все поля для метрик пилота | выполнена |
 | 3. Актуальность данных | Каталог-оверлей, автоматические цены и модели, снимки провайдеров T3 Code, предупреждения о новых моделях, PR с обновлением бенчмарков | Цены, модели и effort всех провайдеров T3 Code обновляются без правки YAML; новые модели и расхождения видны в `router_status`; Action открывает PR; решения в журнале ссылаются на версию каталога | выполнена |
-| 4. Проверка в реальном T3 Code | Antigravity в живом T3 Code, `delegate_task`, Claude-хук; остальная сверка автоматическая после Д8 | Чек-лист пройден, расхождения внесены в `config/router.yaml` | не начата |
+| 4. Проверка в реальном T3 Code | Antigravity в живом T3 Code, `delegate_task`, Claude-хук; остальная сверка автоматическая после Д8 | Чек-лист пройден, расхождения внесены в `config/router.yaml` | выполнена; лимиты Antigravity ждут исправления T3 Code / agy (обход — `update_quota`) |
 | 5. Пилот | 2–3 недели вместе с контрольной группой задач, выбранных вручную; обучение в теневом режиме | Выполнен критерий готовности (в конце файла) | не начата |
 | 6. Лимиты и стоимость | Учёт расхода по журналу, прогноз исчерпания окна, резерв под критичные задачи | — | после пилота |
 | 7. Принудительное исполнение | Виртуальный провайдер «Auto», хук на `delegate_task`, карточка одобрения в UI | — | после решения по пилоту |
@@ -152,7 +152,8 @@
 
 ## Фаза 4. Проверка в реальном T3 Code
 
-- [ ] Сверка `providerInstanceId`, id моделей и опций effort для Codex и Claude после Д8 и Д4 идёт автоматически. Вручную остаётся проверить, что `router_status` не показывает расхождений.
+- [x] Сверка `providerInstanceId`, id моделей и опций effort для Codex и Claude после Д8 и Д4 идёт автоматически. Вручную остаётся проверить, что `router_status` не показывает расхождений.
+  Итог (2026-11-19): `router_status` на реальных данных: `catalog.warnings` пуст, экземпляры `claudeAgent` и `codex` в статусе `ready`, `model_changes.missing` пуст, все записи `model_changes.new` — точка отсчёта (старые модели Claude и Codex). `orchestrator_capabilities` совпадает с конфигом: `effort` у Claude, `reasoningEffort` у Codex, уровни `ultrathink` (Claude) и `ultra` (Codex) есть в снимке и обработаны в Д3 / Д8. Пулы Antigravity — `sync_error: instance disabled`, это ожидаемо.
 - [ ] **Antigravity.** Включить его в T3 Code, дождаться снимка `~/.t3/caches/antigravity.json` и проверить:
   - есть ли там `gemini-4-hydrogen` и модели Claude: в манифесте их нет;
   - как задаётся effort: опция `thinking_level` или отдельные slug, как у Gemini 3.8 Flash (`-high`, `-medium`, `-low`);
@@ -160,10 +161,26 @@
   - приходят ли `usageLimits` и совпадают ли id бакетов с шаблонами `usage_windows` пулов `google-ai-pro`, `google-ai-pro-argon`, `google-ai-pro-partner`.
 
   По итогам исправить `providers.antigravity` и модели Antigravity в `config/router.yaml`.
-- [ ] Проверить формат `options` в `delegate_task`: массив `[{id, value}]` или объект. `orchestrator_capabilities` описывает опции как `{id, values, default}`, а это не формат вызова.
-- [ ] Проверить, что `delegate_task` реально запускает дочернюю задачу с одобренным `target`.
-- [ ] Проверить, срабатывает ли Claude-хук `hooks/user-prompt-submit.mjs` в текущей версии T3 Code.
-- [ ] Подключить сервер в Claude, Codex и Antigravity по шаблонам из `templates/`.
+
+  Итог (2026-11-19, agy 1.5.12, снимок `checkedAt` 21:20Z):
+  - [x] `gemini-4-hydrogen`, `claude-opus-5-5` и `claude-sonnet-5-5` есть (slug без префиксов, как в конфиге). Новые модели: `gemini-4-neon` (модель по умолчанию, low…xhigh, цена LiteLLM 3/15), `gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator-g1-pro`, `gpt-oss-120b-medium`; в конфиг не добавлялись, черновики в `router_status.catalog.model_changes` (точка отсчёта, поэтому без предупреждений). `gemini-4-carbon` (выключена) из списка пропала.
+  - [x] Effort — опция у всех моделей, включая Gemini 3.8 Flash: id **`thought_level`** (а не `thinking_level`), `role: reasoning`. Slug вида `-high` T3 Code больше не показывает (их отдаёт только `agy models`); поддержка `effort_slugs` оставлена на случай старых версий.
+  - [x] «Extra» = `xhigh` (у Neon, Hydrogen и оркестраторов; у Argon, Flash и Claude только low/medium/high).
+  - [ ] `usageLimits` не приходят: «Sign in with Google to see Antigravity limits.». Причина по коду T3 Code: у Antigravity свой `GEMINI_HOME` (`~/.t3/userdata/providers/antigravity/<sha256(instanceId)>`), лимиты читаются по `antigravity-acp/acp_token.json`, T3 Code запускает agy с `AGY_ACP_FORCE_FILE_STORAGE=1`. Пользователь вошёл через Google именно в T3 Code (журнал ACP 22:34: `authenticated successfully`), но **agy 1.5.12 всё равно хранит токен в Keychain** (`keyringAuth: loaded token`, `authenticated via keyring`), и файл не появляется. Это несовместимость T3 Code и agy 1.5.12, с нашей стороны не исправить. **Обойти:** лимиты Antigravity вручную через `update_quota`; дождаться исправления в T3 Code или agy (стоит завести issue в t3code). Сверку id бакетов с `usage_windows` сделать, когда окна появятся. Вариант на будущее — свой источник `antigravity-api` (токен из Keychain → `retrieveUserQuotaSummary`), как уже сделано для Claude; не начат.
+  - Gemini 4 Neon добавлена в конфиг (решение пользователя 2026-11-19): пул `google-ai-pro` (предположение: общий бакет `gemini-*`, проверить по окнам лимитов), `prior` 0.95, effort low…xhigh, цена 3/15. Оценки: Terminal-Bench 4.1 65.2 и Terminal-Bench-Science 70.5 — `vendor` (карточка модели Google; методика говорит «official leaderboard», но на tbench.ai Neon на 2026-11-19 нет), Arena WebDev 1764 — `independent`. SWE-bench Pro и DeepSWE для Neon не опубликованы, поэтому в bugfix / feature / refactor / review / docs fit держится на `prior`.
+  - Проверка таблицы бенчмарков Neon (картинка из Telegram): совпадает с официальной карточкой модели DeepMind от 18.11.2026. По методике цифры конкурентов — из их собственных отчётов (vendor), AA Index, Vals, HLE, MKA — сторонние лидерборды, SWE-sweep, Agents' Last Exam, Chartography, кибербез — посчитаны самим Google. Опус 65.8 и Sol 61.5 по Terminal-Bench 4.1 совпадают с tbench.ai.
+  - Исправлено: `providers.antigravity.effort_option_id: thought_level`. **Ошибка Д8:** разбор снимка искал опцию effort по имени (`effort|reasoning|thinking`), `thought_level` не подходил — уровни effort Antigravity не попадали в каталог и расхождение не показывалось. Теперь сначала `role: reasoning`; тесты на реальном снимке (`test/fixtures/t3-caches/antigravity-ready.json`) и на переименованную опцию.
+  - Проверено делегирование: рекомендация с `available` Antigravity → `approve_executor` (Gemini 3.8 Flash low) → `delegate_task` с `options: [{thought_level: low}]` — дочерний тред выполнил команду. `executedModel` Antigravity не возвращает (`null`).
+  - MCP: `agy mcp add dispatch …` пишет `~/.gemini/config/mcp_config.json` (не `~/.gemini/antigravity/…`, как было в README); `agy -p` вне T3 Code видит `dispatch` и вызывает `router_status`. В Antigravity-тредах T3 Code сервер **не виден**: приватный `GEMINI_HOME` с пустым `config/mcp_config.json`. Туда не добавлял: файл принадлежит T3 Code, непустой `mcp_config.json` отключает у T3 Code генерацию текста через Antigravity, а оркестрировать из Antigravity всё равно не рекомендуется (`can_orchestrate: false`).
+
+- [x] Проверить формат `options` в `delegate_task`: массив `[{id, value}]` или объект. `orchestrator_capabilities` описывает опции как `{id, values, default}`, а это не формат вызова.
+  Итог: схема `delegate_task` принимает оба формата, объект `{reasoningEffort: "low"}` T3 Code приводит к массиву `[{id, value}]` (видно в ответе). Неуказанные опции наследуются от родителя (`[]` или `{}` их сбрасывают). `options_format: array` оставлен.
+- [x] Проверить, что `delegate_task` реально запускает дочернюю задачу с одобренным `target`.
+  Итог: полный цикл на копии состояния: `recommend_executor` с `available` из `orchestrator_capabilities` → карточка (Haiku 5.5 low; Codex исключён резервом при 5 % недельного лимита) → `approve_executor(rank 1)` → `delegate_task` с `target` как есть. Дочерний тред выполнил команду, `executedModel: claude-haiku-5-5`, `options: [{effort: low}]`. Отдельно проверен запуск на другом провайдере: `codex` / `gpt-6-luna` / `reasoningEffort: low`, `executedModel` совпал.
+- [x] Проверить, срабатывает ли Claude-хук `hooks/user-prompt-submit.mjs` в текущей версии T3 Code.
+  Итог: срабатывает. Временный `.claude/settings.local.json` с хуком через обёртку-логгер: хук получил `prompt`, `session_id`, `cwd` дочернего Claude-треда, а агент процитировал текст `[dispatch] …` из контекста. Временные файлы удалены; README и комментарий хука обновлены.
+- [x] Подключить сервер в Claude и Codex по шаблонам из `templates/` (Antigravity — вместе с пунктом про Antigravity выше).
+  Итог: **найдена проблема:** T3 Code запускает агентов с `node` v20.2.0 из `PATH` (nvm по умолчанию, видно в `~/.t3/userdata/shell-environment-cache.json`), а на Node 20 `src/index.ts` не запускается. Поэтому в `command` указан абсолютный путь `~/.nvm/versions/node/v22.18.0/bin/node`; в README добавлено предупреждение. Claude: `claude mcp add -s user dispatch …` (`~/.claude.json`). Codex: блок `[mcp_servers.dispatch]` в `~/.codex/config.toml`. Проверено дочерними тредами T3 Code (Claude Haiku и Codex Luna): оба вызвали `router_status` (версия 0.1.0, 0 предупреждений). Инструкция агенту (`templates/AGENTS.md` / скилл) и хук глобально пока не ставились: это включает роутинг во всех проектах, решается при старте пилота.
 
 ## Фаза 5. Пилот
 
@@ -197,6 +214,9 @@
 
 ## Журнал сессий
 
+- **2026-11-19 (фаза 4, итог).** Лимиты Antigravity: вход через T3 Code был, но agy 1.5.12 хранит токен в Keychain вопреки `AGY_ACP_FORCE_FILE_STORAGE`, поэтому T3 Code окна не видит — внешняя несовместимость, обход `update_quota`. Добавлена Gemini 4 Neon (vendor-оценки TB 4.1 и TB-Science, независимая Arena WebDev). Таблица бенчмарков Neon сверена с карточкой модели DeepMind. `update-data` больше не выполняет полный прогон при неизвестном флаге (`--help` переписал YAML). `npm run check` — 162 теста.
+- **2026-11-19 (фаза 4, Antigravity).** Пользователь включил Antigravity в T3 Code. Снимок: `thought_level` вместо `thinking_level` (исправлено в конфиге), «Extra» = `xhigh`, Hydrogen и Claude через Antigravity есть, новая Gemini 4 Neon. Найдена и исправлена ошибка Д8 (опция effort искалась только по имени). Делегирование в Antigravity работает. Лимиты не приходят: нет `acp_token.json` в приватном профиле T3 Code, нужен вход через Google в T3 Code. `npm run check` — 162 теста.
+- **2026-11-19 (фаза 4).** На реальном T3 Code проверены `router_status` (расхождений нет), формат `options` в `delegate_task` (принимаются оба), запуск дочерней задачи с одобренным `target` (Claude и Codex), Claude-хук (срабатывает). Сервер подключён в Claude (user scope) и Codex с абсолютным путём к Node 22: `node` в окружении T3 Code — v20.2.0. Antigravity не установлен в T3 Code, его проверка ждёт пользователя.
 - **2026-11-19.** Составлен план по итогам аудита. Проект переименован в Dispatch. Создан приватный репозиторий, первый коммит `de11439`. На Node 22.18 `npm run check` проходит, 22 теста зелёные. `npm audit` подтвердил уязвимость zod уровня high.
 - **2026-11-19 (фаза 0).** Первый CI на GitHub зелёный. zod 3.25 → 4.6.7, MCP SDK `^1.32.0`; `npm audit` чистый, `npm ci && npm run check` проходит (22 теста), stdio-смоук с настоящим MCP-клиентом прошёл. В CI добавлен `npm audit --audit-level=high`. Закоммичено в `482e919`.
 - **2026-11-19 (лимиты).** Добавлено автоматическое чтение лимитов: Claude Code (Keychain → `api.anthropic.com/api/oauth/usage`) и Codex (`~/.codex/auth.json` → `chatgpt.com/backend-api/wham/usage`, запасной вариант `~/.codex/sessions`). Форматы сверены с реальными ответами. Окна 5 часов и неделя хранятся раздельно. 35 тестов зелёные. Проверка через stdio показала: Claude Pro 3 %, ChatGPT Plus 5 % (недельные окна), оба ниже резерва, поэтому выбор ушёл в Antigravity. Закоммичено в `482e919`.

@@ -141,8 +141,8 @@ providers:
     label: Antigravity
     providerInstanceId: antigravity
     driver_kind: antigravity
-    effort_option_id: thinking_level           # Antigravity exposes `thinking_level`; UI: Low/Medium/High/Extra
-    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh }   # verify value of "Extra"
+    effort_option_id: thought_level            # T3 Code snapshot (agy 1.5.12): `thought_level`, role reasoning; UI: Low/Medium/High/Extra
+    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh }   # "Extra" = xhigh (verified 2026-11-19)
     can_orchestrate: false                     # t3code #37911: delegate_task may be dropped in Antigravity threads
 
 # Subscription usage pools. window_budget_usd = rough API-equivalent $ a window absorbs.
@@ -292,6 +292,16 @@ models:
     price: { input: 4.0, output: 20.0 }
     promo: { price: { input: 2.0, output: 10.0 }, until: "2026-11-30" }   # intro price, must not become permanent
     capabilities: [vision, long_context, terminal]
+  gemini-4-neon:
+    provider: antigravity
+    model: gemini-4-neon
+    label: Gemini 4 Neon
+    family: gemini-4-neon
+    pool: google-ai-pro                          # assumed: general gemini-* bucket; verify bucket ids once T3 Code reports Antigravity limits
+    prior: 0.95                                  # released 2026-11-18; vendor table puts it level with Opus 5.5, few independent scores yet
+    efforts: [low, medium, high, xhigh]          # T3 Code snapshot: thought_level low..Extra(xhigh); default high
+    price: { input: 3.0, output: 15.0 }          # Google launch post; LiteLLM agrees
+    capabilities: [vision, long_context, terminal]
   gemini-4-hydrogen:
     provider: antigravity
     model: gemini-4-hydrogen
@@ -313,10 +323,9 @@ models:
     price: { input: 0.75, output: 3.75 }         # $1.50/$7.50 from 2027-01-01
     capabilities: [vision, terminal]
   # Claude via Antigravity draws on the Google partner-model bucket — a fallback when Claude Pro is exhausted.
-  # Requires a T3 Code build that lists Antigravity's partner models (t3code #26876 / #15378).
   ag-claude-sonnet-5-5:
     provider: antigravity
-    model: claude-sonnet-5-5                     # verify the exact id in orchestrator_capabilities
+    model: claude-sonnet-5-5                     # listed in the Antigravity snapshot (2026-11-19)
     label: Claude Sonnet 5.5 (via Antigravity)
     family: claude-sonnet-5-5
     pool: google-ai-pro-partner
