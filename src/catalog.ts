@@ -337,7 +337,15 @@ export function applyInstances(
       let pool = m.pool;
       if (!shared && pools[m.pool]) {
         pool = `${m.pool}@${id}`;
-        pools[pool] ??= { ...pools[m.pool], key: pool, label: `${pools[m.pool].label} (${provider.label})`, usage_source: "none" };
+        // The local Claude Code / Codex login belongs to the default account: read this one from its own snapshot.
+        pools[pool] ??= {
+          ...pools[m.pool],
+          key: pool,
+          label: `${pools[m.pool].label} (${provider.label})`,
+          usage_source: "t3_snapshot",
+          usage_sources: ["t3_snapshot"],
+          usage_instance: id,
+        };
       }
       const mkey = `${m.key}@${id}`;
       models.push({ ...m, key: mkey, provider: key, pool, efforts: [...m.efforts], price: { ...m.price }, auto_instance: id });

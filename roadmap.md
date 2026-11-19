@@ -2,7 +2,7 @@
 
 Живой план работ с текущим статусом, нужен, чтобы продолжать работу в новых сессиях. Продуктовая дорожная карта по версиям лежит в [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Обновлено:** 2026-11-19 · **Текущая фаза:** 3 (актуальность данных), следующий шаг: Д9 (лимиты из снимков), затем Д4, Д5
+**Обновлено:** 2026-11-19 · **Текущая фаза:** 3 (актуальность данных), следующий шаг: Д4 (новые и пропавшие модели), затем Д5
 
 ## Контекст
 
@@ -12,7 +12,7 @@
 - **Репозиторий:** https://github.com/DmitriyRud/dispatch-t3, приватный, ветка `main`.
 - **Локальные документы вне git:** `autopilot.md` (постановка задачи, риски, критерии успеха MVP) и `audit.md` (аудит перед пилотом от 2026-11-19). Оба есть только в локальной папке и исключены в `.gitignore`. Все находки аудита перенесены ниже.
 - **Язык:** общение и документация пока на русском. После пилота весь проект переводится на английский (фаза 9).
-- **Окружение:** Node ≥ 22.18. Версия задана в `.nvmrc`, переключаться так: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Полная проверка: `npm run check` (typecheck, validate, тесты; сейчас 116 тестов проходят).
+- **Окружение:** Node ≥ 22.18. Версия задана в `.nvmrc`, переключаться так: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Полная проверка: `npm run check` (typecheck, validate, тесты; сейчас 127 тестов проходят).
 
 ## Фазы
 
@@ -133,10 +133,11 @@
   - Снимки с `status: disabled` или старым `checkedAt` не применяются, а только отмечаются в предупреждении.
   - Тесты на фикстурах, снятых с реальных снимков.
   Итог: `src/t3snapshot.ts` (`parseT3Snapshot` с проверкой формы, `analyseSnapshot`, `mapEffortValues`, `effortMismatches`), блок в `refreshCatalog`. Читаются только снимки драйверов, для которых есть провайдер в YAML (cursor, grok и другие пропускаются); битый снимок своего экземпляра — ошибка источника. Записи `<instanceId>/<slug>`: `label`, `efforts`, источник `t3-snapshot`, дата `checkedAt`. `ultrathink` из `promptInjectedValues` явно отклоняется с `note`, новый уровень не вводится. Antigravity: модели без опции effort со slug `<base>-low|medium|high` сворачиваются в `<base>` с новым полем каталога `effort_slugs`; для них `target.model` = slug уровня, `options` пустые, `resolveInstance` принимает эти slug. В каталоге новая секция `instances` (драйвер, название, статус, `group_key`, slug, id опций effort и значения); сверка `effort_option_id` / `effort_values` идёт при загрузке конфига, расхождения в `warnings`. Автоэкземпляры (`catalog_sync.auto_instances`): копия провайдера того же драйвера, модели `<ключ>@<экземпляр>`, пул общий при совпадении `continuation.groupKey`, иначе `<пул>@<экземпляр>` с `usage_source: none`; отбор по драйверу в `resolveInstance` больше не берёт экземпляры других провайдеров конфига. Выключенные снимки и снимки старше `t3_snapshot_max_age_days` (7) не применяются, предупреждение в отчёте `refresh_catalog`. Кэш Codex заполняет только модели, которых нет в свежем снимке. У моделей Codex `pinned: [label]` (снимок даёт `GPT-6.2-Sol`). `router_status.catalog.instances`. Новые ключи `catalog_sync`: `t3_snapshots`, `t3_home`, `t3_snapshot_max_age_days`, `auto_instances`. Прогон на реальных снимках 2026-11-19: efforts Claude и Codex взяты из снимков, расхождений с конфигом нет, Antigravity выключен и только отмечен в предупреждении. Фикстуры `test/fixtures/t3-caches` — реальные снимки без данных аккаунта; включённый Antigravity в тестах собран по манифесту T3 Code.
-- [ ] **Д9. Лимиты из снимков T3 Code.**
+- [x] **Д9. Лимиты из снимков T3 Code.**
   - Добавить `usage_source: t3_snapshot` для всех пулов, включая Antigravity: для него сейчас нет автоматического источника.
   - Сначала выяснить расхождение 97 % и 3 % по недельному окну Claude и решить, какой источник главный: прямой запрос к API свежее, а снимок зависит от того, когда T3 Code в последний раз опрашивал провайдера.
   - Из снимков брать только окна, относящиеся ко всему пулу.
+  Итог: расхождение 97 % / 3 % объяснилось сбросом недели по промо-акции (сообщил пользователь); вечером API и снимок совпали (5-часовое окно 44 % и 40 % с разницей в 4 минуты, недельное Codex 95 % и 95 %). Главный источник для Claude и Codex — прямой API, снимок запасной. `usage_source` может быть списком: первое показание не старше `quota_sync.max_age_minutes`, иначе самое свежее (снимок выигрывает у старых журналов `~/.codex/sessions`). `t3_snapshot`: `usage_instance` (по умолчанию единственный экземпляр моделей пула, иначе ошибка валидации) и `usage_windows` — шаблоны id окон с `!`; по умолчанию берутся окна без `modelIds` / `providerIds`. По исходникам t3code (`antigravityUsageLimits.ts`) Antigravity отдаёт окно на каждый бакет: `gemini-*`, `gemini-argon-*`, `gemini-carbon-*`, `3p-*` (Claude и GPT), у старых аккаунтов `gemini-quota`, `claude-weekly` и т. п. Поэтому Claude через Antigravity перенесён в новый пул `google-ai-pro-partner`. Пулы автоэкземпляров читают свои снимки. Выключенный экземпляр — статус `unavailable` без предупреждения в рекомендации. Исправлено попутно: повторное чтение того же снимка (или журнала Codex) больше не обнуляет `spent_usd`. Тесты `test/usage-t3.test.ts`.
 - [ ] **Д4. Новые и пропавшие модели.** Модели из снимков T3 Code (Д8), `models_cache.json`, OpenRouter и `available` (`orchestrator_capabilities`), которых нет в конфиге, показываются в `warnings` и `router_status` вместе с черновиком записи для `config/router.yaml`. Модели из конфига, которые пропали из источников, тоже. Сами модели в выбор не включаются.
 - [ ] **Д5. Фоновое обновление** каталога примерно раз в сутки, по образцу `quota_sync`: проверка возраста данных, ограничение частоты после ошибок, отдельный блок настроек и возможность выключить.
 - [ ] **Д6. `npm run update-data` и еженедельный GitHub Action.** Скрипт собирает цены и бенчмарки (tbench.ai, arena, SWE-bench Pro) и открывает PR с изменениями `config/*.yaml`, указывая источник и `kind` (independent, vendor, derived) каждой цифры. Парсинг лидербордов хрупкий, поэтому ошибка источника не должна ломать весь PR. Опирается на У5 (возраст каждой оценки).
@@ -149,7 +150,7 @@
   - есть ли там `gemini-4-hydrogen` и модели Claude: в манифесте их нет;
   - как задаётся effort: опция `thinking_level` или отдельные slug, как у Gemini 3.8 Flash (`-high`, `-medium`, `-low`);
   - какое значение у уровня «Extra»;
-  - приходят ли `usageLimits`.
+  - приходят ли `usageLimits` и совпадают ли id бакетов с шаблонами `usage_windows` пулов `google-ai-pro`, `google-ai-pro-argon`, `google-ai-pro-partner`.
 
   По итогам исправить `providers.antigravity` и модели Antigravity в `config/router.yaml`.
 - [ ] Проверить формат `options` в `delegate_task`: массив `[{id, value}]` или объект. `orchestrator_capabilities` описывает опции как `{id, values, default}`, а это не формат вызова.
@@ -199,5 +200,6 @@
 - **2026-11-19 (Д2, Д3).** Обновление каталога из LiteLLM, OpenRouter и `~/.codex/models_cache.json` (`refresh_catalog`, `npm run refresh-catalog`), YAML-значения стали семенами с `pinned`, правило 10 %, `promo` для Argon, уровень `ultra`. Обновлены README, `docs/ARCHITECTURE.md`, `docs/DATA_SOURCES.md`, CHANGELOG, скилл. `npm run check` проходит на Node 22.18 (99 тестов). Закоммичено в `515057e`, CI зелёный на Node 22 и 24 (run 44561592475).
 - **2026-11-19 (Д1).** Каталог-оверлей `~/.dispatch-t3/catalog.json` с источником и датой каждого поля, приоритет YAML, `origin` моделей в `router_status`. Обновлены README, `docs/ARCHITECTURE.md` (раздел 8), `docs/DATA_SOURCES.md`, CHANGELOG, `.env.example`. `npm run check` проходит на Node 22.18 (84 теста). Закоммичено в `0eb731d`, CI зелёный на Node 22 и 24 (run 44558960238).
 - **2026-11-19 (фаза 1).** Журнал решений, одобрений и попыток на SQLite с миграцией, новый инструмент `approve_executor`, исправлены П1–П4, добавлен интеграционный stdio-тест. Обновлены скилл, `templates/AGENTS.md`, README, `docs/ARCHITECTURE.md`, CHANGELOG. `npm run check` проходит на Node 22.18 и 26 (52 теста), `npm audit` чистый. Закоммичено в `40005aa`, CI зелёный (run 44551990474). Фаза 1 закрыта.
+- **2026-11-19 (Д9).** Лимиты из снимков T3 Code: `usage_source: t3_snapshot`, цепочки источников, шаблоны окон, пул `google-ai-pro-partner`, пулы автоэкземпляров со своими снимками, статус `unavailable`. Обновлены README, `docs/ARCHITECTURE.md`, `docs/DATA_SOURCES.md`, CHANGELOG, `config/router.yaml`. `npm run check` проходит на Node 22.18 (127 тестов).
 - **2026-11-19 (Д8).** Снимки T3 Code как основной источник моделей и effort, автоэкземпляры для дополнительных аккаунтов, effort через slug у Antigravity Flash, сверка опций effort с конфигом. Обновлены README, `docs/ARCHITECTURE.md`, `docs/DATA_SOURCES.md`, CHANGELOG, скилл, `config/router.yaml`. `npm run check` проходит на Node 22.18 (116 тестов). Закоммичено в `478f64c`, CI зелёный на Node 22 и 24 (run 44602967669).
 - **2026-11-19 (снимки T3 Code).** Разобран код t3code (`42d23872`): где хранятся экземпляры провайдеров (`~/.t3/userdata/settings.json`), откуда берутся модели (манифест, опрос CLI, `customModels`) и где лежит итоговый снимок (`~/.t3/caches/<instanceId>.json`, с моделями, опциями effort и лимитами). В фазу 3 добавлены Д8 (снимки T3 Code как источник моделей и effort) и Д9 (лимиты из снимков, в том числе Antigravity); фаза 4 сокращена до того, что нельзя проверить по снимкам.

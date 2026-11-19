@@ -11,7 +11,11 @@ data_stale_after_days: 45
 # Remaining quota is read automatically for pools with `usage_source` (see docs/DATA_SOURCES.md):
 #   claude_code — the local Claude Code login (macOS Keychain or ~/.claude/.credentials.json) → Anthropic usage API
 #   codex       — ~/.codex/auth.json → ChatGPT usage API; if that fails, the latest limits in ~/.codex/sessions
+#   t3_snapshot — usage windows T3 Code keeps in ~/.t3/caches/<instanceId>.json (as fresh as T3 Code's last check);
+#                 usage_instance picks the instance (default: the pool's only instance), usage_windows the window ids
+#                 that measure the whole pool (globs, `!` excludes; default: windows not limited to some models)
 #   none        — only what you report via update_quota
+# A list is tried in order: a reading not older than max_age_minutes wins at once, otherwise the freshest one.
 # Values are refreshed before recommend_executor / router_status when older than max_age_minutes.
 quota_sync:
   enabled: true
@@ -134,23 +138,36 @@ pools:
     windows: 5h + weekly
     reserve: 0.15
     window_budget_usd: 6
-    usage_source: codex
+    usage_source: [codex, t3_snapshot]
   claude-pro:
     label: Claude Pro
     windows: 5h + weekly
     reserve: 0.15
     window_budget_usd: 5
-    usage_source: claude_code
+    usage_source: [claude_code, t3_snapshot]
+  # Antigravity meters Gemini, Gemini Argon, Gemini Carbon and partner models (Claude, GPT) in separate buckets;
+  # T3 Code reports each bucket as a window with the bucket id (gemini-argon-…, 3p-…).
   google-ai-pro:
     label: Google AI Pro (Antigravity)
     windows: 5h refresh + weekly
     reserve: 0.10
     window_budget_usd: 5
+    usage_source: t3_snapshot
+    usage_windows: ["gemini-*", "!gemini-argon-*", "!gemini-carbon-*"]
   google-ai-pro-argon:
     label: Google AI Pro — Gemini 4 Argon
     windows: weekly only (separate bucket)
     reserve: 0.20
     window_budget_usd: 15
+    usage_source: t3_snapshot
+    usage_windows: ["gemini-argon-*"]
+  google-ai-pro-partner:
+    label: Google AI Pro — Claude & GPT (Antigravity)
+    windows: shared partner-model bucket
+    reserve: 0.10
+    window_budget_usd: 5
+    usage_source: t3_snapshot
+    usage_windows: ["3p-*", "claude-*", "gpt-*"]   # claude-*/gpt-*: older accounts report per-model-family quotas
 
 # prior: subjective tier (0..1) used where a benchmark is missing; shrinks vendor-reported scores.
 # price: API $/1M tokens, used as a proxy for how fast a model drains subscription quota.
@@ -280,14 +297,14 @@ models:
     efforts: [low, medium, high]
     price: { input: 0.75, output: 3.75 }         # $1.50/$7.50 from 2027-01-01
     capabilities: [vision, terminal]
-  # Claude via Antigravity draws on the Google quota — a fallback when Claude Pro is exhausted.
+  # Claude via Antigravity draws on the Google partner-model bucket — a fallback when Claude Pro is exhausted.
   # Requires a T3 Code build that lists Antigravity's partner models (t3code #26876 / #15378).
   ag-claude-sonnet-5-5:
     provider: antigravity
     model: claude-sonnet-5-5                     # verify the exact id in orchestrator_capabilities
     label: Claude Sonnet 5.5 (via Antigravity)
     family: claude-sonnet-5-5
-    pool: google-ai-pro
+    pool: google-ai-pro-partner
     fallback_only: true
     prior: 0.92
     efforts: [low, medium, high]
@@ -298,7 +315,7 @@ models:
     model: claude-opus-5-5
     label: Claude Opus 5.5 (via Antigravity)
     family: claude-opus-5-5
-    pool: google-ai-pro
+    pool: google-ai-pro-partner
     fallback_only: true
     prior: 0.97
     efforts: [low, medium, high]

@@ -43,8 +43,11 @@ export type LearningMode = (typeof LEARNING_MODES)[number];
 export const EXPECTED_COST_MODES = ["off", "shadow", "active"] as const;
 export type ExpectedCostMode = (typeof EXPECTED_COST_MODES)[number];
 
-/** Where a pool's remaining quota is read from automatically. */
-export const USAGE_SOURCES = ["claude_code", "codex", "none"] as const;
+/**
+ * Where a pool's remaining quota is read from automatically.
+ * t3_snapshot = usage windows in T3 Code's provider snapshot (~/.t3/caches/<instanceId>.json), Д9.
+ */
+export const USAGE_SOURCES = ["claude_code", "codex", "t3_snapshot", "none"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export interface ProviderConfig {
@@ -72,8 +75,17 @@ export interface PoolConfig {
   reserve: number;
   /** Rough API-equivalent USD that one usage window can absorb. Calibrate from your own usage. */
   window_budget_usd: number;
-  /** Automatic usage source (local Claude Code / Codex CLI login); "none" = manual update_quota only. */
+  /** First automatic usage source (local Claude Code / Codex CLI login, T3 Code snapshot); "none" = manual update_quota only. */
   usage_source: UsageSource;
+  /** All usage sources in order (`usage_source` may be a list in YAML); the first fresh reading wins. */
+  usage_sources: UsageSource[];
+  /** t3_snapshot: instance whose snapshot to read; default = the only instance among the pool's models. */
+  usage_instance?: string;
+  /**
+   * t3_snapshot: window ids that measure the whole pool, as glob patterns (`gemini-argon-*`); `!pattern` excludes.
+   * Default: every window that is not limited to some models (`modelIds` / `providerIds`).
+   */
+  usage_windows?: string[];
 }
 
 /** Where a model field's effective value came from (see src/catalog.ts). */

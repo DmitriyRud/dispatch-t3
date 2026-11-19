@@ -172,7 +172,14 @@ describe("pool sync", () => {
     const d = ok();
     writeCodexAuth(d.home);
     const res = await syncPools(cfg, store, { deps: d });
-    assert.deepEqual(res.map((r) => [r.pool, r.status]).sort(), [["chatgpt-plus", "updated"], ["claude-pro", "updated"]]);
+    // Antigravity pools read T3 Code snapshots, which this home does not have.
+    assert.deepEqual(res.map((r) => [r.pool, r.status]).sort(), [
+      ["chatgpt-plus", "updated"],
+      ["claude-pro", "updated"],
+      ["google-ai-pro", "error"],
+      ["google-ai-pro-argon", "error"],
+      ["google-ai-pro-partner", "error"],
+    ]);
 
     const st = poolStatuses(cfg, store.readState(), NOW)["claude-pro"];
     assert.equal(st.known, true);

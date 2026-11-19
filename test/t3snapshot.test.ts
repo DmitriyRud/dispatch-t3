@@ -258,7 +258,8 @@ describe("Д8: instances from snapshots", () => {
     assert.equal(opus.pool, "claude-pro@claude-work");
     assert.equal(opus.auto_instance, "claude-work");
     assert.equal(opus.origin?.efforts.source, "catalog:t3-snapshot");
-    assert.equal(c.pools["claude-pro@claude-work"].usage_source, "none");
+    assert.equal(c.pools["claude-pro@claude-work"].usage_source, "t3_snapshot");
+    assert.equal(c.pools["claude-pro@claude-work"].usage_instance, "claude-work");
     assert.equal(c.pools["claude-pro@claude-work"].label, "Claude Pro (Claude (work))");
     // Only YAML models of that provider that the instance lists; disabled ones stay disabled.
     assert.equal(c.models.filter((m) => m.auto_instance).length, 4);
