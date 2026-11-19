@@ -36,7 +36,8 @@ description: Use at the START of every new coding task, before reading code or e
    call `approve_executor` again with the new choice, run it, then `log_outcome` again.
 8. On a usage/rate-limit error call `mark_rate_limited`; if the user tells you
    remaining quota, call `update_quota`. Claude Pro and ChatGPT Plus quotas are read
-   automatically from the local CLI logins; `sync_quota` forces a refresh.
+   automatically from the local CLI logins, Antigravity quotas from the local Antigravity hub
+   while Antigravity or `agy` is running; `sync_quota` forces a refresh.
 9. The catalog refreshes itself in the background about once a day. If the user asks to update
    model prices, model lists or effort levels now, call `refresh_catalog`
    and report its `changed` and `warnings`. It never edits the YAML config.

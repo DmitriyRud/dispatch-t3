@@ -46,8 +46,9 @@ export type ExpectedCostMode = (typeof EXPECTED_COST_MODES)[number];
 /**
  * Where a pool's remaining quota is read from automatically.
  * t3_snapshot = usage windows in T3 Code's provider snapshot (~/.t3/caches/<instanceId>.json), Д9.
+ * antigravity_hub = per-model quotas from the local Antigravity 2.0 hub (`agy --hub`, ~/.gemini/antigravity/daemon/hub_*.json).
  */
-export const USAGE_SOURCES = ["claude_code", "codex", "t3_snapshot", "none"] as const;
+export const USAGE_SOURCES = ["claude_code", "codex", "t3_snapshot", "antigravity_hub", "none"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export interface ProviderConfig {
@@ -86,6 +87,11 @@ export interface PoolConfig {
    * Default: every window that is not limited to some models (`modelIds` / `providerIds`).
    */
   usage_windows?: string[];
+  /**
+   * antigravity_hub: model labels that draw on this pool, as glob patterns (`Gemini 4 Argon*`); `!pattern` excludes.
+   * Antigravity reports a quota per model; models of one bucket share the same remaining fraction and reset time.
+   */
+  usage_models?: string[];
 }
 
 /** Where a model field's effective value came from (see src/catalog.ts). */
@@ -172,7 +178,7 @@ export interface RouterConfig {
   options_format: "array" | "object";
   data_stale_after_days: number;
   /** Automatic quota reading for pools with a usage_source. */
-  quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number };
+  quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number; antigravity_daemon_dir?: string };
   /** Д5: background catalog refresh from recommend_executor / router_status (see src/autorefresh.ts). */
   catalog_refresh: {
     enabled: boolean;

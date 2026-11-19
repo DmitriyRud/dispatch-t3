@@ -21,6 +21,7 @@ quota_sync:
   enabled: true
   max_age_minutes: 5
   timeout_ms: 4000
+  # antigravity_daemon_dir: ~/.gemini/antigravity/daemon   # where `agy --hub` writes hub_<port>.json (usage_source antigravity_hub)
 
 # Catalog overlay (~/.dispatch-t3/catalog.json): prices from LiteLLM / OpenRouter, models and effort levels from
 # T3 Code provider snapshots and ~/.codex/models_cache.json, refreshed by the refresh_catalog tool or `npm run refresh-catalog`.
@@ -167,21 +168,24 @@ pools:
     windows: 5h refresh + weekly
     reserve: 0.10
     window_budget_usd: 5
-    usage_source: t3_snapshot
+    usage_source: [antigravity_hub, t3_snapshot]   # local agy hub first; T3 Code snapshot if the hub is not running
+    usage_models: ["Gemini*", "Orchestrator (Neon)", "!Gemini 4 Argon*", "!Gemini 4 Carbon*"]   # 5h bucket: Neon, Hydrogen, Flash
     usage_windows: ["gemini-*", "!gemini-argon-*", "!gemini-carbon-*"]
   google-ai-pro-argon:
     label: Google AI Pro — Gemini 4 Argon
     windows: weekly only (separate bucket)
     reserve: 0.20
     window_budget_usd: 15
-    usage_source: t3_snapshot
+    usage_source: [antigravity_hub, t3_snapshot]
+    usage_models: ["Gemini 4 Argon*", "Orchestrator (Argon)"]
     usage_windows: ["gemini-argon-*"]
   google-ai-pro-partner:
     label: Google AI Pro — Claude & GPT (Antigravity)
     windows: shared partner-model bucket
     reserve: 0.10
     window_budget_usd: 5
-    usage_source: t3_snapshot
+    usage_source: [antigravity_hub, t3_snapshot]
+    usage_models: ["Claude*", "GPT*"]              # 5h bucket shared by Claude Opus/Sonnet and GPT-OSS
     usage_windows: ["3p-*", "claude-*", "gpt-*"]   # claude-*/gpt-*: older accounts report per-model-family quotas
 
 # prior: subjective tier (0..1) used where a benchmark is missing; shrinks vendor-reported scores.
@@ -297,7 +301,7 @@ models:
     model: gemini-4-neon
     label: Gemini 4 Neon
     family: gemini-4-neon
-    pool: google-ai-pro                          # assumed: general gemini-* bucket; verify bucket ids once T3 Code reports Antigravity limits
+    pool: google-ai-pro                          # same 5h bucket as Hydrogen and Flash (Antigravity hub, 2026-11-19)
     prior: 0.95                                  # released 2026-11-18; vendor table puts it level with Opus 5.5, few independent scores yet
     efforts: [low, medium, high, xhigh]          # T3 Code snapshot: thought_level low..Extra(xhigh); default high
     price: { input: 3.0, output: 15.0 }          # Google launch post; LiteLLM agrees

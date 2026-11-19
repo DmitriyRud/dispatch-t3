@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Лимиты Antigravity из локального хаба Antigravity 2.0: новый `usage_source: antigravity_hub` читает `~/.gemini/antigravity/daemon/hub_*.json` и запрашивает `GetUserStatus` на `127.0.0.1` по HTTP с CSRF-токеном хаба. Квоты по моделям собираются в пулы по меткам (`pools.*.usage_models`): Gemini (5 ч), Argon (неделя), Claude и GPT-OSS (5 ч). Пулы Antigravity: `[antigravity_hub, t3_snapshot]`. Без запущенного Antigravity источник «недоступен» без предупреждений. Данные аккаунта из ответа не читаются и не сохраняются.
 - Gemini 4 Neon (Antigravity, пул `google-ai-pro`, effort low…xhigh, $3/$15): оценки Terminal-Bench 4.1 и Terminal-Bench-Science из карточки модели Google (`vendor`), Arena WebDev (`independent`).
 - `npm run update-data` понимает `--help` и отклоняет неизвестные флаги, а не запускает полное обновление с записью YAML.
 - README: лимиты Antigravity в T3 Code не приходят при agy 1.5.12 (токен в Keychain, а T3 Code ждёт файл); до исправления — `update_quota`.
