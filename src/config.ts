@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import {
   EFFORTS,
+  EXPECTED_COST_MODES,
+  LEARNING_MODES,
   NEEDS,
   PROFILES,
   RISKS,
@@ -138,6 +140,16 @@ export function buildConfig(raw: any, bench: any): RouterConfig {
       source_weight: raw.policy?.source_weight ?? { independent: 1, vendor: 0.6, derived: 0.4 },
       learning_prior_weight: raw.policy?.learning_prior_weight ?? 10,
       min_outcomes_for_learning: raw.policy?.min_outcomes_for_learning ?? 5,
+      quota_margin: {
+        auto: raw.policy?.quota_margin?.auto ?? 0.01,
+        manual: raw.policy?.quota_margin?.manual ?? 0.03,
+        per_hour: raw.policy?.quota_margin?.per_hour ?? 0.005,
+        max: raw.policy?.quota_margin?.max ?? 0.1,
+      },
+    },
+    learning: {
+      mode: raw.learning?.mode ?? "shadow",
+      expected_cost: raw.learning?.expected_cost ?? "shadow",
     },
     task_benchmarks: raw.task_benchmarks,
     providers,
@@ -168,6 +180,11 @@ export function validateConfig(cfg: RouterConfig): string[] {
     if (!w || !Object.keys(w).length) { errors.push(`task_benchmarks.${t} is missing`); continue; }
     for (const b of Object.keys(w)) if (!cfg.benchmarks[b]) errors.push(`task_benchmarks.${t} references unknown benchmark '${b}'`);
   }
+  for (const [k, v] of Object.entries(cfg.policy.quota_margin))
+    if (!(typeof v === "number" && v >= 0 && v <= 1)) errors.push(`policy.quota_margin.${k} must be within 0..1`);
+  if (!(LEARNING_MODES as readonly string[]).includes(cfg.learning.mode)) errors.push(`learning.mode must be ${LEARNING_MODES.join(" | ")}`);
+  if (!(EXPECTED_COST_MODES as readonly string[]).includes(cfg.learning.expected_cost))
+    errors.push(`learning.expected_cost must be ${EXPECTED_COST_MODES.join(" | ")}`);
   if (!(cfg.quota_sync.max_age_minutes >= 0)) errors.push(`quota_sync.max_age_minutes must be >= 0`);
   if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
   for (const p of Object.values(cfg.pools))

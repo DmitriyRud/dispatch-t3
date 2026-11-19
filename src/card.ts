@@ -2,7 +2,9 @@ import type { Candidate, Recommendation, RouterConfig } from "./types.ts";
 
 const fmtTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const usd = (x: number) => (x < 0.01 ? "<$0.01" : `~$${x}`);
+// Values arrive at full precision; they are rounded only here, for display.
+const usd = (x: number) => (x < 0.01 ? "<$0.01" : `~$${Math.round(x * 100) / 100}`);
+const fit = (x: number) => String(Math.round(x * 100) / 100);
 
 const T = {
   ru: {
@@ -56,7 +58,7 @@ function line(c: Candidate, t: (typeof T)["ru"]): string {
     c.same_as_current ? `(${t.current})` : "",
   ].filter(Boolean).join(" ");
   // The number shown is the candidate's real `rank`, the same one approve_executor takes.
-  return `${c.rank}. ${c.provider} · **${c.label}** · effort **${c.effort}** — fit ${c.fit} · ~${fmtTokens(c.est_tokens)} ${t.tokens} (${usd(c.est_api_usd)} ${t.api}) · ${t.quota} ${c.pool.label}: ${quota}${flags ? " " + flags : ""}`;
+  return `${c.rank}. ${c.provider} · **${c.label}** · effort **${c.effort}** — fit ${fit(c.fit)} · ~${fmtTokens(c.est_tokens)} ${t.tokens} (${usd(c.est_api_usd)} ${t.api}) · ${t.quota} ${c.pool.label}: ${quota}${flags ? " " + flags : ""}`;
 }
 
 export function renderCard(cfg: RouterConfig, rec: Recommendation): string {

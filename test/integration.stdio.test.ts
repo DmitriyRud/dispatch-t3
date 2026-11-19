@@ -108,6 +108,43 @@ describe("stdio integration", () => {
     assert.equal(end.approvals.first - before.approvals.first, 1, "escalation keeps the original choice");
   });
 
+  it("У2: the tool response rounds, the journal keeps full precision", async () => {
+    const rec = await call("recommend_executor", feature);
+    for (const c of rec.candidates) {
+      assert.equal(c.fit, Math.round(c.fit * 100) / 100);
+      assert.equal(c.est_api_usd, Math.round(c.est_api_usd * 100) / 100);
+    }
+  });
+
+  it("У3/У4: task cost with orchestrator usage, shadow rankings in get_stats", async () => {
+    const current = { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", effort: "high" };
+    const rec = await call("recommend_executor", { ...feature, current });
+    const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
+    assert.equal(approved.same_as_current, false);
+    const a = await call("log_outcome", { decision_id: rec.decision_id, outcome: "escalated" });
+    await call("approve_executor", { decision_id: rec.decision_id, rank: 2 });
+    const b = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success", orchestrator_tokens: 20_000 });
+    assert.equal(b.orchestrator.model_key, "claude-opus-5-5");
+    assert.equal(b.orchestrator.duplicate, false);
+    const again = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success", orchestrator_tokens: 20_000 });
+    assert.equal(again.duplicate, true);
+    assert.equal(again.orchestrator.duplicate, true);
+
+    const one = await call("get_stats", { decision_id: rec.decision_id });
+    assert.equal(one.attempts.length, 2);
+    assert.equal(one.escalations, 1);
+    assert.equal(one.accepted, true);
+    assert.equal(one.orchestrator.role, "orchestrator");
+    assert.ok(Math.abs(one.total_usd - one.executor_usd - one.orchestrator_usd) < 1e-9);
+    assert.ok(Math.abs(one.executor_usd - a.spent_usd_added - b.spent_usd_added) < 0.011);
+    assert.ok(one.shadow.variants.learning);
+
+    const stats = await call("get_stats");
+    assert.ok(stats.task_cost_by_risk_and_size["normal|medium"].tasks >= 1);
+    assert.ok(stats.shadow.learning.compared >= 1);
+    assert.ok(stats.by_executor_and_task);
+  });
+
   it("П4: a thread on another effort is not the same as the approved executor", async () => {
     const probe = await call("recommend_executor", bugfix);
     const top = probe.candidates[0];

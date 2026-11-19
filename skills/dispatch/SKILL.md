@@ -31,6 +31,7 @@ description: Use at the START of every new coding task, before reading code or e
      (always with `options`; never rely on inherited effort);
    - delegation unavailable → ask the user to switch the thread model/effort manually.
 7. When the attempt ends, call `log_outcome` (decision_id, outcome) once. Repeating it is safe.
+   If you delegated and know how many tokens this orchestrating thread used, add `orchestrator_tokens`.
    To escalate: propose it, wait for approval, log the failed attempt as `escalated`,
    call `approve_executor` again with the new choice, run it, then `log_outcome` again.
 8. On a usage/rate-limit error call `mark_rate_limited`; if the user tells you

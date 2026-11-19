@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { before, describe, it } from "node:test";
 import { approve, planEscalation } from "../src/approval.ts";
 import { loadConfig } from "../src/config.ts";
-import { recommend } from "../src/router.ts";
-import { Store, buildStats, poolStatuses } from "../src/store.ts";
+import { DatabaseSync } from "node:sqlite";
+import { recommend, routeTask, statsKey } from "../src/router.ts";
+import { Store, aggregateTaskCosts, buildStats, poolStatuses, quotaDelta } from "../src/store.ts";
 import type { RouterConfig, TaskInput } from "../src/types.ts";
 
 let cfg: RouterConfig;
@@ -19,7 +20,7 @@ const now = new Date("2026-11-19T12:00:00Z");
 const bugfix: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };
 
 function decide(store: Store, task: TaskInput = bugfix, id = "d1") {
-  const rec = recommend(cfg, task, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: id });
+  const rec = routeTask(cfg, task, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: id });
   store.recordDecision(rec, cfg, now);
   return store.getDecision(id)!;
 }
@@ -130,7 +131,112 @@ describe("store: journal", () => {
     approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now);
     assert.deepEqual(buildStats(store.outcomeRows()), {});
     store.finishAttempt("d1", 1, { outcome: "corrected", api_usd: 0 }, now);
-    assert.deepEqual(buildStats(store.outcomeRows())[`${d.candidates[0].family}|bugfix`], { n: 1, score: 0.6 });
+    const top = d.candidates[0];
+    const key = statsKey(top.target.providerInstanceId, top.target.model, top.effort, "bugfix", "normal");
+    assert.deepEqual(buildStats(store.outcomeRows()), { [key]: { n: 1, score: 0.6 } });
+  });
+
+  it("stores the shadow rankings with the decision", () => {
+    const store = new Store(tmp());
+    const d = decide(store);
+    assert.equal(d.shadow?.learning_mode, cfg.learning.mode);
+    assert.ok(d.shadow?.variants.learning);
+    assert.equal(d.shadow?.variants.learning?.changed, false, "no history yet, nothing to change");
+    assert.deepEqual(store.shadowSummary().learning, { compared: 1, changed: 0, with_learned_cells: 0, examples: [] });
+  });
+});
+
+describe("store: cost of the whole task (У4)", () => {
+  const sonnet = () => cfg.models.find((m) => m.key === "claude-sonnet-5-5")!;
+  const orch = () => {
+    const m = sonnet();
+    return { model_key: m.key, family: m.family, pool: m.pool, providerInstanceId: "claudeAgent", model: m.model, effort: "medium" as const, task_type: "bugfix", risk: "normal", target: null };
+  };
+
+  it("sums executor attempts, escalations and orchestrator usage per decision", () => {
+    const store = new Store(tmp());
+    const d = decide(store);
+    approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now);
+    store.finishAttempt("d1", 1, { outcome: "escalated", api_usd: 0.1 }, now);
+    planEscalation(cfg, store, d, { decision_id: "d1", rank: 2 }, now);
+    store.finishAttempt("d1", 2, { outcome: "success", api_usd: 0.25 }, now);
+    const o1 = store.recordOrchestrator("d1", orch(), { api_usd: 0.05, actual_tokens: 10_000 }, now);
+    const o2 = store.recordOrchestrator("d1", orch(), { api_usd: 0.05, actual_tokens: 10_000 }, now);
+    assert.equal(o1.duplicate, false);
+    assert.equal(o2.duplicate, true);
+    assert.equal(o1.attempt.role, "orchestrator");
+
+    // The orchestrator row is not an executor attempt.
+    assert.deepEqual(store.attempts("d1").map((a) => a.attempt_no), [1, 2]);
+    assert.equal(store.summary().attempts, 2);
+
+    const [c] = store.taskCosts("d1");
+    assert.equal(c.attempts, 2);
+    assert.equal(c.escalations, 1);
+    assert.equal(c.final_outcome, "success");
+    assert.equal(c.accepted, true);
+    assert.equal(c.first_attempt_success, false);
+    assert.ok(Math.abs(c.executor_usd - 0.35) < 1e-9);
+    assert.ok(Math.abs(c.orchestrator_usd - 0.05) < 1e-9);
+    assert.ok(Math.abs(c.total_usd - 0.4) < 1e-9);
+    assert.equal(store.summary().api_usd_total, 0.4);
+
+    const g = aggregateTaskCosts(store.taskCosts())["normal|small"];
+    assert.deepEqual({ tasks: g.tasks, accepted: g.accepted, escalations: g.escalations, total: g.total_usd, per: g.usd_per_accepted }, { tasks: 1, accepted: 1, escalations: 1, total: 0.4, per: 0.4 });
+  });
+
+  it("declining keeps the orchestrator row", () => {
+    const store = new Store(tmp());
+    decide(store);
+    store.recordOrchestrator("d1", orch(), { api_usd: 0.01, actual_tokens: 1000 }, now);
+    approve(cfg, store, store.getDecision("d1")!, { decision_id: "d1", declined: true }, now);
+    assert.ok(store.getAttempt("d1", 0));
+  });
+
+  it("measures the observed quota change only when the quota was re-read in between", () => {
+    const store = new Store(tmp());
+    const d = decide(store);
+    const pool = d.candidates[0].pool.key;
+    store.updatePool(pool, { remaining: 0.8, reported_at: now.toISOString(), source: "manual" });
+    approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now);
+    assert.equal(store.attempts("d1")[0].quota_before, 0.8);
+    const later = new Date(now.getTime() + 600_000);
+    store.updatePool(pool, { remaining: 0.72, reported_at: later.toISOString(), source: "manual" });
+    const { attempt } = store.finishAttempt("d1", 1, { outcome: "success", api_usd: 0.1 }, later);
+    assert.equal(attempt.quota_after, 0.72);
+    assert.equal(attempt.quota_delta, 0.08);
+    assert.deepEqual(store.taskCosts("d1")[0].quota_observed, { [pool]: 0.08 });
+
+    // No new reading → no measurement; a reset in between → no measurement.
+    const before = { quota_before: 0.8, quota_before_at: now.toISOString() };
+    assert.equal(quotaDelta(before, { remaining: 0.7, at: now.toISOString() }), null);
+    assert.equal(quotaDelta(before, { remaining: 0.95, at: later.toISOString() }), null);
+    assert.equal(quotaDelta({ quota_before: null, quota_before_at: null }, { remaining: 0.7, at: later.toISOString() }), null);
+  });
+});
+
+describe("store: schema upgrade", () => {
+  it("adds the new attempt columns to a v1 database", () => {
+    const dir = tmp();
+    const db = new DatabaseSync(join(dir, "dispatch.db"));
+    db.exec(`
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO meta VALUES ('schema_version', '1');
+      CREATE TABLE attempts (
+        attempt_id TEXT PRIMARY KEY, decision_id TEXT NOT NULL, attempt_no INTEGER NOT NULL,
+        role TEXT NOT NULL DEFAULT 'executor', created_at TEXT NOT NULL,
+        model_key TEXT NOT NULL, family TEXT NOT NULL, pool TEXT NOT NULL,
+        providerInstanceId TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
+        task_type TEXT NOT NULL, risk TEXT NOT NULL, target TEXT, outcome TEXT, finished_at TEXT,
+        api_usd REAL, actual_tokens INTEGER, quota_delta REAL, note TEXT, UNIQUE (decision_id, attempt_no)
+      );`);
+    db.close();
+    const store = new Store(dir);
+    const cols = (store.db.prepare("PRAGMA table_info(attempts)").all() as Array<{ name: string }>).map((c) => c.name);
+    for (const c of ["quota_before", "quota_before_at", "quota_after", "quota_after_at"]) assert.ok(cols.includes(c), c);
+    assert.equal((store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "2");
+    const d = decide(store);
+    assert.ok(!("error" in approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now)));
   });
 });
 

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import { loadConfig, validateConfig } from "../src/config.ts";
-import { normaliseScore, recommend, thresholdFor } from "../src/router.ts";
-import { buildStats, poolStatuses, type StateFile } from "../src/store.ts";
+import { normaliseScore, quotaMargin, recommend, routeTask, staleScores, statsKey, thresholdFor } from "../src/router.ts";
+import { poolStatuses, type StateFile } from "../src/store.ts";
 import type { RouterConfig, TaskInput } from "../src/types.ts";
 
 let cfg: RouterConfig;
@@ -182,12 +182,180 @@ describe("scoring", () => {
     assert.equal(find(route({ ...bugfix, current: { model: cur.model, effort: top.effort } })).same_as_current, false, "instance unknown");
   });
 
-  it("learns from logged outcomes", () => {
-    const log = Array.from({ length: 20 }, () => ({ ts: "", kind: "outcome" as const, decision_id: "d", family: "claude-sonnet-5-5", task_type: "bugfix", outcome: "failure" }));
-    const stats = buildStats(log);
-    const before = route(bugfix).candidates.find((c) => c.family === "claude-sonnet-5-5");
-    const after = route(bugfix, { pools: {} }, stats).candidates.find((c) => c.family === "claude-sonnet-5-5");
-    assert.ok(before);
-    assert.ok(!after || after.fit < before.fit || after.effort !== before.effort);
+  it("learns from logged outcomes of exactly this cell (active mode)", () => {
+    const top = route(bugfix).candidates[0];
+    const key = statsKey(top.target.providerInstanceId, top.target.model, top.effort, "bugfix", "normal");
+    const after = route(bugfix, { pools: {} }, { [key]: { n: 20, score: 0 } }).candidates.find((c) => c.model_key === top.model_key);
+    assert.ok(!after || after.fit < top.fit || after.effort !== top.effort);
+  });
+});
+
+describe("У1: reserve after the projected spend", () => {
+  // Pool budget tuned so that the Claude Pro candidate takes exactly 5% of a window.
+  function setup(margin = { auto: 0, manual: 0, per_hour: 0, max: 0 }) {
+    const probe = route({ ...bugfix, exclude_providers: ["codex", "antigravity"] }).candidates[0];
+    assert.equal(probe.pool.key, "claude-pro");
+    const c: RouterConfig = structuredClone(cfg);
+    c.pools["claude-pro"].window_budget_usd = probe.est_api_usd / 0.05;
+    c.pools["claude-pro"].reserve = 0.15;
+    c.policy.quota_margin = margin;
+    const task = { ...bugfix, exclude_providers: ["codex", "antigravity"] };
+    const at = (remaining: number, extra: Record<string, unknown> = {}) =>
+      recommend(c, task, { now, pools: poolStatuses(c, { pools: { "claude-pro": { remaining, reported_at: now.toISOString(), ...extra } } }, now), stats: {} });
+    return { probe, at, c };
+  }
+
+  it("16% left, 15% reserve, task takes 5% → excluded (11% would remain)", () => {
+    const { probe, at } = setup();
+    const has = (r: ReturnType<typeof at>) => r.candidates.some((x) => x.model_key === probe.model_key);
+    const rec = at(0.16);
+    assert.ok(!has(rec));
+    const reason = rec.excluded.find((e) => e.model_key === probe.model_key)?.reason ?? "";
+    assert.match(reason, /would drop below reserve: 0\.16 − task 0\.05 − margin 0 = 0\.11 < 0\.15/);
+    assert.ok(has(at(0.25)), "25% − 5% = 20% stays above the reserve");
+  });
+
+  it("high-risk tasks may still use the reserve", () => {
+    const { c, probe } = setup();
+    const rec = recommend(c, { ...bugfix, risk: "high", exclude_providers: ["codex", "antigravity"] }, {
+      now,
+      pools: poolStatuses(c, { pools: { "claude-pro": { remaining: 0.16, reported_at: now.toISOString() } } }, now),
+      stats: {},
+    });
+    assert.ok(rec.candidates.some((x) => x.model_key === probe.model_key));
+  });
+
+  it("the margin is wider for manual and old values", () => {
+    const { at, probe } = setup({ auto: 0.01, manual: 0.03, per_hour: 0.005, max: 0.1 });
+    const find = (r: ReturnType<typeof at>) => r.candidates.find((x) => x.model_key === probe.model_key);
+    // 0.22 − 0.05 − 0.03 (manual, fresh) = 0.14 < 0.15
+    assert.ok(!find(at(0.22)));
+    // 0.22 − 0.05 − 0.01 (automatic, fresh) = 0.16 ≥ 0.15
+    const auto = find(at(0.22, { source: "claude-api" }));
+    assert.ok(auto);
+    assert.equal(auto.pool.margin, 0.01);
+    // A day-old manual value hits the cap: 0.30 − 0.05 − 0.10 = 0.15 is fine, 0.29 is not.
+    const old = new Date(now.getTime() - 24 * 3_600_000).toISOString();
+    assert.ok(find(at(0.31, { reported_at: old })));
+    assert.ok(!find(at(0.29, { reported_at: old })));
+  });
+
+  it("quotaMargin: 0 for unknown pools, grows with age, capped", () => {
+    const base = { key: "p", label: "p", remaining: 0.5, rate_limited: false };
+    assert.equal(quotaMargin(cfg, { ...base, known: false }, now), 0);
+    const fresh = quotaMargin(cfg, { ...base, known: true, source: "codex-api", reported_at: now.toISOString() }, now);
+    const hourOld = quotaMargin(cfg, { ...base, known: true, source: "codex-api", reported_at: new Date(now.getTime() - 3_600_000).toISOString() }, now);
+    assert.equal(fresh, cfg.policy.quota_margin.auto);
+    assert.ok(Math.abs(hourOld - fresh - cfg.policy.quota_margin.per_hour) < 1e-12);
+    assert.equal(quotaMargin(cfg, { ...base, known: true, source: "manual" }, now), cfg.policy.quota_margin.max, "no report time = maximum");
+  });
+});
+
+describe("У2: full precision while ranking", () => {
+  it("keeps unrounded fit, cost and utility; the card rounds", () => {
+    const rec = route({ ...bugfix, task_type: "feature", size: "medium" });
+    const unrounded = (x: number) => Math.abs(x * 100 - Math.round(x * 100)) > 1e-9;
+    assert.ok(rec.candidates.some((c) => unrounded(c.fit)), "some fit has more than 2 decimals");
+    assert.ok(rec.candidates.some((c) => unrounded(c.est_api_usd)));
+    for (let i = 1; i < rec.candidates.length; i++) assert.ok(rec.candidates[i - 1].utility >= rec.candidates[i].utility);
+    for (const c of rec.candidates) assert.match(rec.card_markdown, new RegExp(`fit ${Math.round(c.fit * 100) / 100} `));
+    assert.doesNotMatch(rec.card_markdown, /fit \d\.\d{3,}/);
+  });
+});
+
+describe("У5: age of each score that fed the choice", () => {
+  // Independent of the dates shipped in config/benchmarks.yaml: every score is fresh unless a test ages it.
+  const freshCfg = () => {
+    const c: RouterConfig = structuredClone(cfg);
+    for (const fam of Object.values(c.scores)) for (const e of Object.values(fam)) e.date = "2026-11-15";
+    return c;
+  };
+
+  it("staleScores flags old and undated scores", () => {
+    const dated = [{ benchmark: "a", date: "2026-11-01" }, { benchmark: "b", date: "2026-06-01" }, { benchmark: "c", date: "" }];
+    assert.deepEqual(staleScores(dated, now, 45), ["b (2026-06-01)", "c (?)"]);
+  });
+
+  it("names the stale benchmark of a card candidate, even when as_of is fresh", () => {
+    const top = route(bugfix).candidates[0];
+    const c = freshCfg();
+    const bkey = Object.keys(c.scores[top.family])[0];
+    c.scores[top.family][bkey].date = "2026-01-15";
+    c.benchmarks_as_of = "2026-11-19";
+    const rec = recommend(c, bugfix, { now, pools: poolStatuses(c, { pools: {} }, now), stats: {} });
+    const cand = rec.candidates.find((x) => x.family === top.family)!;
+    assert.deepEqual(cand.evidence.stale, [`${bkey} (2026-01-15)`]);
+    const w = rec.warnings.find((x) => x.includes(bkey));
+    assert.ok(w && w.includes(cand.label) && w.includes("2026-01-15"));
+    for (const other of rec.candidates.filter((x) => x.family !== top.family)) assert.deepEqual(other.evidence.stale, []);
+  });
+
+  it("an old file-wide as_of alone does not warn when every used score is fresh", () => {
+    const c: RouterConfig = { ...freshCfg(), benchmarks_as_of: "2025-01-01" };
+    const rec = recommend(c, bugfix, { now, pools: poolStatuses(c, { pools: {} }, now), stats: {} });
+    assert.ok(rec.candidates.every((x) => x.evidence.stale.length === 0));
+    assert.ok(!rec.warnings.some((w) => w.includes("benchmarks.yaml")));
+  });
+});
+
+describe("У3: shadow learning", () => {
+  const failing = (c: { target: { providerInstanceId: string; model: string }; effort: string }, n = 20) => ({
+    [statsKey(c.target.providerInstanceId, c.target.model, c.effort, "bugfix", "normal")]: { n, score: 0 },
+  });
+
+  it("shadow mode keeps the card and records that history would change the choice", () => {
+    const top = route(bugfix).candidates[0];
+    const ctx = { now, pools: poolStatuses(cfg, { pools: {} }, now), stats: failing(top) };
+    const rec = routeTask({ ...cfg, learning: { mode: "shadow", expected_cost: "off" } }, bugfix, ctx);
+    assert.equal(rec.candidates[0].model_key, top.model_key);
+    assert.equal(rec.candidates[0].effort, top.effort);
+    assert.ok(!rec.candidates[0].evidence.learned);
+    const v = rec.shadow?.variants.learning;
+    assert.ok(v && v.changed);
+    assert.notDeepEqual(v.top, { model_key: top.model_key, effort: top.effort });
+    assert.equal(rec.shadow?.variants.expected_cost, undefined);
+  });
+
+  it("active mode changes the card", () => {
+    const top = route(bugfix).candidates[0];
+    const ctx = { now, pools: poolStatuses(cfg, { pools: {} }, now), stats: failing(top) };
+    const rec = routeTask({ ...cfg, learning: { mode: "active", expected_cost: "off" } }, bugfix, ctx);
+    assert.ok(rec.candidates[0].model_key !== top.model_key || rec.candidates[0].effort !== top.effort);
+    assert.equal(rec.shadow?.variants.learning, undefined);
+  });
+
+  it("outcomes at another effort, provider or risk do not move this cell", () => {
+    const top = route(bugfix).candidates[0];
+    const other = top.effort === "max" ? "low" : "max";
+    const stats = {
+      ...failing({ ...top, effort: other }),
+      ...failing({ ...top, target: { ...top.target, providerInstanceId: "elsewhere" } }),
+      [statsKey(top.target.providerInstanceId, top.target.model, top.effort, "bugfix", "high")]: { n: 20, score: 0 },
+    };
+    const rec = route(bugfix, { pools: {} }, stats);
+    assert.equal(rec.candidates[0].model_key, top.model_key);
+    assert.equal(rec.candidates[0].fit, top.fit);
+  });
+
+  it("cells with fewer than min_outcomes_for_learning outcomes are ignored", () => {
+    const top = route(bugfix).candidates[0];
+    const rec = route(bugfix, { pools: {} }, failing(top, cfg.policy.min_outcomes_for_learning - 1));
+    assert.equal(rec.candidates[0].fit, top.fit);
+  });
+});
+
+describe("У4: expected cost", () => {
+  it("every candidate carries p_success and exp_api_usd ≥ est_api_usd", () => {
+    for (const c of route({ ...bugfix, task_type: "feature", size: "medium" }).candidates) {
+      assert.ok(c.p_success >= 0 && c.p_success <= 1);
+      assert.ok(c.exp_api_usd >= c.est_api_usd);
+    }
+  });
+
+  it("expected-cost ranking is computed in shadow mode by default", () => {
+    const rec = routeTask(cfg, { ...bugfix, task_type: "feature", size: "medium" }, { now, pools: poolStatuses(cfg, { pools: {} }, now), stats: {} });
+    assert.equal(cfg.learning.expected_cost, "shadow");
+    const v = rec.shadow?.variants.expected_cost;
+    assert.ok(v && v.candidates.length === rec.candidates.length);
   });
 });
