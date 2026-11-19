@@ -37,7 +37,8 @@ description: Use at the START of every new coding task, before reading code or e
 8. On a usage/rate-limit error call `mark_rate_limited`; if the user tells you
    remaining quota, call `update_quota`. Claude Pro and ChatGPT Plus quotas are read
    automatically from the local CLI logins; `sync_quota` forces a refresh.
-9. If the user asks to update model prices, model lists or effort levels, call `refresh_catalog`
+9. The catalog refreshes itself in the background about once a day. If the user asks to update
+   model prices, model lists or effort levels now, call `refresh_catalog`
    and report its `changed` and `warnings`. It never edits the YAML config.
 10. If `warnings` mention new models, tell the user once. If they want one, take its `draft` from
     `router_status.catalog.model_changes.new`, fill in the TODO values with them and add it to

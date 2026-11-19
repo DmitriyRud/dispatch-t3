@@ -7,7 +7,7 @@ import { approve, estimateAttemptUsd, planEscalation } from "./approval.ts";
 import { round, routeTask } from "./router.ts";
 import { Store, aggregateTaskCosts, buildStats, poolStatuses } from "./store.ts";
 import { syncPools, type SyncResult } from "./usage.ts";
-import { refreshCatalog } from "./refresh.ts";
+import { maybeRefreshCatalog, refreshStatus, runRefresh } from "./autorefresh.ts";
 import { readCatalog } from "./catalog.ts";
 import { unknownAvailable } from "./changes.ts";
 import type { DecisionRecord } from "./store.ts";
@@ -75,13 +75,14 @@ server.registerTool(
     try {
       const c = await cfg();
       const synced = await autoSync(c);
+      maybeRefreshCatalog(c, paths.catalog); // Д5: background, applies from the next call
       const now = new Date();
       const rec = routeTask(c, input, {
         now,
         pools: poolStatuses(c, store.readState(), now),
         stats: buildStats(store.outcomeRows()),
       });
-      rec.warnings.push(...syncWarnings(synced), ...c.catalog.warnings);
+      rec.warnings.push(...syncWarnings(synced), ...c.catalog.warnings, ...refreshStatus(c, paths.catalog, now).warnings);
       // Д4: a model T3 Code can run that neither the config nor the last refresh_catalog knows.
       const unknown = unknownAvailable(input.available, c.providers, c.models, readCatalog(paths.catalog).catalog, c.catalog_sync.ignore_models);
       if (unknown.length)
@@ -363,14 +364,16 @@ server.registerTool(
     try {
       const c = await cfg();
       await autoSync(c);
+      const auto = maybeRefreshCatalog(c, paths.catalog);
       const now = new Date();
+      const { warnings: refreshWarnings, ...refresh } = refreshStatus(c, paths.catalog, now);
       return text({
         version: VERSION,
         profile: c.profile,
         benchmarks_as_of: c.benchmarks_as_of,
         learning: c.learning,
         paths,
-        catalog: c.catalog,
+        catalog: { ...c.catalog, warnings: [...c.catalog.warnings, ...refreshWarnings], refresh: { ...refresh, ...(auto.status === "started" ? { started_now: true } : {}) } },
         pools: poolStatuses(c, store.readState(), now),
         models: c.models.map((m) => ({
           key: m.key,
@@ -398,13 +401,14 @@ server.registerTool(
       "Re-reads API prices (LiteLLM, OpenRouter), models, labels and effort levels of every T3 Code provider instance " +
       "(snapshots in ~/.t3/caches, extra accounts included) and Codex models (~/.codex/models_cache.json, fallback) " +
       "into the catalog overlay. Never edits config/*.yaml. Returns what changed, source errors and price disagreements; " +
-      "router_status then shows which values are applied. Call when the user asks to update prices or models.",
+      "router_status then shows which values are applied. The catalog also refreshes itself in the background about once a day " +
+      "(catalog_refresh); call this when the user asks to update prices or models now.",
     inputSchema: {},
   },
   async () => {
     try {
       const c = await cfg();
-      const report = await refreshCatalog(c, paths.catalog);
+      const report = await runRefresh(c, paths.catalog, "manual");
       // Re-load to report the warnings the new catalog produces (e.g. a price change above max_price_change).
       const after = await cfg();
       return text({ ...report, warnings: [...report.warnings, ...after.catalog.warnings] });

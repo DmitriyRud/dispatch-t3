@@ -1,10 +1,10 @@
 // Refreshes the catalog overlay (API prices, Codex models and effort levels) and prints what changed.
 // Usage: npm run refresh-catalog   (writes DISPATCH_CATALOG or <state dir>/catalog.json; never edits config/*.yaml)
 import { loadConfig, resolvePaths } from "../src/config.ts";
-import { refreshCatalog } from "../src/refresh.ts";
+import { runRefresh } from "../src/autorefresh.ts";
 
 try {
-  const report = await refreshCatalog(await loadConfig(), resolvePaths().catalog);
+  const report = await runRefresh(await loadConfig(), resolvePaths().catalog, "manual");
   console.log(`catalog: ${report.catalog}`);
   for (const s of report.sources) console.log(`  ${s.source}: ${s.status === "ok" ? `ok (${s.entries})` : `ERROR ${s.error}`}`);
   console.log(report.changed.length ? "changed:" : "no changes");

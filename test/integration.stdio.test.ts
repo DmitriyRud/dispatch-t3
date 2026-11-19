@@ -29,6 +29,8 @@ before(async () => {
   // Same config as shipped, but without reading real Claude Code / Codex logins.
   const raw = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
   raw.quota_sync = { ...(raw.quota_sync ?? {}), enabled: false };
+  // …and without the background catalog refresh (network, real ~/.t3 and ~/.codex).
+  raw.catalog_refresh = { ...(raw.catalog_refresh ?? {}), enabled: false };
   writeFileSync(join(dir, "router.yaml"), stringify(raw));
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("DISPATCH_") && !k.startsWith("ROUTER_")) env[k] = v;
