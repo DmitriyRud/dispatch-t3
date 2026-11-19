@@ -11,9 +11,9 @@ benchmarks:
   swe_bench_pro:
     label: SWE-bench Pro (vendor-reported aggregate)
     scale: percent
-    reference: 89.9
+    reference: 93
     url: https://llm-stats.com/benchmarks/swe-bench-pro
-    as_of: 2026-11-12
+    as_of: 2026-11-19
     note: Vendor numbers; Scale's standardised public board scores far lower and ranks differently.
     sync: { source: llm-stats, page: swe-bench-pro }
   terminal_bench_4_1:
@@ -37,7 +37,7 @@ benchmarks:
     scale: elo
     reference: 1824
     url: https://arena.ai/leaderboard/code/webdev
-    as_of: 2026-11-18
+    as_of: 2026-11-19
     sync: { source: arena, category: webdev }   # via the lmarena-ai/leaderboard-dataset on Hugging Face
   terminal_bench_science:
     label: Terminal-Bench-Science 0.1
@@ -59,6 +59,7 @@ scores:
   claude-haiku-5-5:
     swe_bench_pro:    { value: 64.8, kind: vendor, date: 2026-10-07 }
     terminal_bench_4_1: { value: 40, kind: independent, date: 2026-10-07, note: "tbench.ai, Claude Code harness, max effort" }
+    webdev_arena:     { value: 1596, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gpt-6.2-astra:
     webdev_arena:           { value: 1781, kind: independent, date: 2026-11-18, note: "Max effort" }
     terminal_bench_science: { value: 77.1, kind: vendor, date: 2026-11-17 }
@@ -66,21 +67,30 @@ scores:
   gpt-6.2-sol:
     terminal_bench_science: { value: 68.0, kind: vendor, date: 2026-11-17 }
     terminal_bench_4_1:     { value: 61.52, kind: independent, date: 2026-11-17, note: "tbench.ai, Codex harness, max effort" }
+    webdev_arena:           { value: 1757, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
   gpt-6-luna:
     deepswe:          { value: 66.6, kind: vendor, date: 2026-09-23, note: "max effort" }
     terminal_bench_4_1: { value: 15.15, kind: independent, date: 2026-09-22, note: "tbench.ai, Codex harness, max effort" }
+    webdev_arena:     { value: 1578, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
   gemini-4-argon:
     deepswe:          { value: 77.9, kind: vendor, date: 2026-10-01 }
     terminal_bench_4_1: { value: 55.45, kind: independent, date: 2026-09-30, note: "tbench.ai, Antigravity CLI harness, high effort" }
+    webdev_arena:     { value: 1681, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gemini-4-hydrogen:
     terminal_bench_4_1: { value: 56.36, kind: independent, date: 2026-11-12, note: "tbench.ai, Antigravity CLI harness, high effort" }
+    webdev_arena:       { value: 1703, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gemini-3.8-flash:
     swe_bench_pro:    { value: 61.6, kind: vendor, date: 2026-09-01 }
     deepswe:          { value: 73.7, kind: vendor, date: 2026-09-01 }
     terminal_bench_4_1: { value: 18.18, kind: independent, date: 2026-09-02, note: "tbench.ai, mini-SWE-agent harness, high effort" }
+    webdev_arena:     { value: 1585, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   claude-fable-5-2:
     terminal_bench_4_1: { value: 65.76, kind: independent, date: 2026-11-09, note: "tbench.ai, Claude Code harness, max effort" }
+    swe_bench_pro:      { value: 93, kind: vendor, date: 2026-11-09, note: "llm-stats.com, self-reported (anthropic.com)" }
+    webdev_arena:       { value: 1824, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
   gemini-4-carbon:
     terminal_bench_4_1: { value: 64.55, kind: independent, date: 2026-10-28, note: "tbench.ai, Antigravity CLI harness, high effort" }
+    webdev_arena:       { value: 1769, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gpt-6.1-sol:
     terminal_bench_4_1: { value: 60.91, kind: independent, date: 2026-09-29, note: "tbench.ai, Codex harness, max effort" }
+    webdev_arena:       { value: 1744, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
