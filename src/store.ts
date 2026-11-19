@@ -1,11 +1,25 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Outcome, PoolStatus, RouterConfig } from "./types.ts";
+import { remainingFromWindows } from "./usage.ts";
+
+/** One usage window of a subscription (e.g. 5h or weekly); `used` is a share 0..1. */
+export interface UsageWindow {
+  name: string;
+  used: number;
+  resets_at?: string;
+}
 
 /** Persisted per-pool quota state. All fields are optional: unknown means "assume full". */
 export interface PoolState {
-  /** Last remaining share (0..1) reported by the user or read from the provider UI. */
+  /** Last remaining share (0..1) reported by the user or read from the provider. */
   remaining?: number;
+  /** Per-window usage from an automatic source; takes precedence over `remaining`. */
+  windows?: UsageWindow[];
+  /** manual | claude-api | codex-api | codex-sessions */
+  source?: string;
+  sync_attempt_at?: string;
+  sync_error?: string;
   reported_at?: string;
   resets_at?: string;
   rate_limited_until?: string;
@@ -103,10 +117,13 @@ export function poolStatuses(cfg: RouterConfig, state: StateFile, now: Date): Re
   const out: Record<string, PoolStatus> = {};
   for (const pool of Object.values(cfg.pools)) {
     const s = state.pools[pool.key] ?? {};
-    const resetPassed = s.resets_at ? new Date(s.resets_at) <= now : false;
-    const known = typeof s.remaining === "number" && !resetPassed;
+    // With per-window data the tightest window that has not reset yet decides; otherwise the single reported value.
+    const fromWindows = s.windows?.length ? remainingFromWindows(s.windows, now) : undefined;
+    const resetsAt = s.windows?.length ? fromWindows?.resets_at : s.resets_at;
+    const resetPassed = s.windows?.length ? !fromWindows : s.resets_at ? new Date(s.resets_at) <= now : false;
+    const known = (fromWindows !== undefined || typeof s.remaining === "number") && !resetPassed;
     // Unknown pools get a neutral assumption so they don't win just for being unreported.
-    let remaining = known ? (s.remaining as number) : cfg.policy.unknown_quota_assumption;
+    let remaining = known ? (fromWindows?.remaining ?? (s.remaining as number)) : cfg.policy.unknown_quota_assumption;
     if (known) remaining -= (s.spent_usd ?? 0) / Math.max(pool.window_budget_usd, 0.01);
     remaining = Math.min(1, Math.max(0, remaining));
     const rateLimited = !!s.rate_limited_until && new Date(s.rate_limited_until) > now;
@@ -117,7 +134,10 @@ export function poolStatuses(cfg: RouterConfig, state: StateFile, now: Date): Re
       known,
       rate_limited: rateLimited,
       rate_limited_until: rateLimited ? s.rate_limited_until : undefined,
-      resets_at: resetPassed ? undefined : s.resets_at,
+      resets_at: resetPassed ? undefined : resetsAt,
+      source: known ? (s.source ?? "manual") : undefined,
+      reported_at: known ? s.reported_at : undefined,
+      sync_error: s.sync_error,
     };
   }
   return out;

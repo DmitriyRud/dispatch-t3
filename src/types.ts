@@ -36,6 +36,10 @@ export type Outcome = (typeof OUTCOMES)[number];
 
 export type ScoreKind = "independent" | "vendor" | "derived";
 
+/** Where a pool's remaining quota is read from automatically. */
+export const USAGE_SOURCES = ["claude_code", "codex", "none"] as const;
+export type UsageSource = (typeof USAGE_SOURCES)[number];
+
 export interface ProviderConfig {
   key: string;
   label: string;
@@ -59,6 +63,8 @@ export interface PoolConfig {
   reserve: number;
   /** Rough API-equivalent USD that one usage window can absorb. Calibrate from your own usage. */
   window_budget_usd: number;
+  /** Automatic usage source (local Claude Code / Codex CLI login); "none" = manual update_quota only. */
+  usage_source: UsageSource;
 }
 
 export interface ModelConfig {
@@ -110,6 +116,8 @@ export interface RouterConfig {
   profile: Profile;
   options_format: "array" | "object";
   data_stale_after_days: number;
+  /** Automatic quota reading for pools with a usage_source. */
+  quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number };
   profiles: Record<Profile, ProfileWeights>;
   thresholds: Record<Risk, number>;
   size_threshold_shift: Record<Size, number>;
@@ -170,6 +178,10 @@ export interface PoolStatus {
   rate_limited: boolean;
   rate_limited_until?: string;
   resets_at?: string;
+  /** Where the known value came from: manual (update_quota), claude-api, codex-api, codex-sessions. */
+  source?: string;
+  reported_at?: string;
+  sync_error?: string;
 }
 
 export interface DelegateTarget {

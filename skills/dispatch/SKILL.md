@@ -28,7 +28,8 @@ description: Use at the START of every new coding task, before reading code or e
    - delegation unavailable → ask the user to switch the thread model/effort manually.
 6. When the task ends, call `log_outcome` (decision_id, rank or model_key, outcome).
 7. On a usage/rate-limit error call `mark_rate_limited`; if the user tells you
-   remaining quota, call `update_quota`.
+   remaining quota, call `update_quota`. Claude Pro and ChatGPT Plus quotas are read
+   automatically from the local CLI logins; `sync_quota` forces a refresh.
 
 ## Rules
 - Never raise model or effort on your own — propose it and wait for approval.
