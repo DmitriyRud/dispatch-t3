@@ -11,6 +11,8 @@ export interface T3SnapshotOption {
   default?: string;
   /** Values T3 Code injects into the prompt instead of passing to the provider (Claude `ultrathink`). */
   promptInjected: string[];
+  /** T3 Code's semantic role of the option; `reasoning` marks the effort control whatever its id. */
+  role?: string;
 }
 
 export interface T3SnapshotModel {
@@ -58,6 +60,7 @@ export function parseT3Snapshot(body: any): T3Snapshot {
         values: choices.map((c: any) => str(c?.id)).filter((v: unknown): v is string => !!v),
         default: str(choices.find((c: any) => c?.isDefault)?.id),
         promptInjected: (Array.isArray(o.promptInjectedValues) ? o.promptInjectedValues : []).filter((v: unknown): v is string => typeof v === "string"),
+        ...(str(o.role) ? { role: str(o.role) } : {}),
       });
     }
     models.push({ slug, name: str(m.name), isCustom: m.isCustom === true, options });
@@ -74,8 +77,10 @@ export function parseT3Snapshot(body: any): T3Snapshot {
   };
 }
 
-/** Option ids that look like an effort control, in case a provider renames it. */
-const EFFORT_LIKE = /effort|reasoning|thinking/i;
+/** Option ids that look like an effort control, in case a provider renames it (Antigravity `thought_level`). */
+const EFFORT_LIKE = /effort|reasoning|thinking|thought/i;
+/** An effort control: marked `role: reasoning` by T3 Code, or named like one. */
+const isEffortLike = (o: T3SnapshotOption): boolean => o.role === "reasoning" || EFFORT_LIKE.test(o.id);
 
 export interface MappedEfforts {
   efforts: Effort[];
@@ -135,7 +140,7 @@ export function analyseSnapshot(snap: T3Snapshot, provider: Pick<ProviderConfig,
   const bySuffix = new Map<string, Array<{ level: string; slug: string; name?: string }>>();
   for (const m of snap.models) {
     const selects = m.options.filter((o) => o.type === "select");
-    const opt = selects.find((o) => o.id === provider.effort_option_id) ?? selects.find((o) => EFFORT_LIKE.test(o.id));
+    const opt = selects.find((o) => o.id === provider.effort_option_id) ?? selects.find((o) => o.role === "reasoning") ?? selects.find((o) => EFFORT_LIKE.test(o.id));
     if (opt) {
       optionIds.set(opt.id, (optionIds.get(opt.id) ?? 0) + 1);
       for (const v of opt.values) if (!opt.promptInjected.includes(v)) rawValues.add(v);
@@ -144,7 +149,7 @@ export function analyseSnapshot(snap: T3Snapshot, provider: Pick<ProviderConfig,
       continue;
     }
     const suffix = SUFFIX.exec(m.slug);
-    if (suffix && !m.options.some((o) => EFFORT_LIKE.test(o.id))) {
+    if (suffix && !m.options.some(isEffortLike)) {
       bySuffix.set(suffix[1], [...(bySuffix.get(suffix[1]) ?? []), { level: suffix[2], slug: m.slug, name: m.name }]);
       continue;
     }

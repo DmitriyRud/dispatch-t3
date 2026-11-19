@@ -65,7 +65,7 @@ T3 Code сам опрашивает провайдеров (`claudeUsageLimits.t
 |---|---|---|
 | Codex | `reasoningEffort` | pingdotgg/t3code#32850, #31344 |
 | Claude | `effort` | pingdotgg/t3code#32850 |
-| Antigravity | `thinking_level` | pingdotgg/t3code#26876; заметки сторонних интеграций |
+| Antigravity | `thought_level` (`Extra` = `xhigh`) | снимок T3 Code `~/.t3/caches/antigravity.json`, agy 1.5.12, проверено 2026-11-19 |
 
 Ключи и значения сверяются со снимками T3 Code при каждой загрузке конфига (после `refresh_catalog`): расхождение
 показывается в `warnings`. Claude `ultrathink` — ключевое слово в промпте (`promptInjectedValues`), а не уровень effort;

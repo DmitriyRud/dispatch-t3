@@ -2,7 +2,7 @@
 // Optional Claude Code `UserPromptSubmit` hook.
 // Text printed to stdout (exit code 0) is added to the model's context, so the agent is reminded
 // to route new tasks even if it would otherwise skip the AGENTS.md / CLAUDE.md instruction.
-// Whether T3 Code's Claude provider runs project hooks depends on your T3 Code version — test it.
+// T3 Code's Claude provider runs project hooks (.claude/settings.json / settings.local.json); verified 2026-11-19.
 let raw = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (c) => (raw += c));

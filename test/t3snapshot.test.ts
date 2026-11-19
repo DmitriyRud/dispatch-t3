@@ -37,7 +37,7 @@ const ANTIGRAVITY_ENABLED = {
   status: "ready",
   checkedAt: "2026-11-20T07:00:00.000Z",
   models: [
-    agModel("gemini-4-argon", "Gemini 4 Argon", [select("thinking_level", ["low", "medium", "high"])]),
+    agModel("gemini-4-argon", "Gemini 4 Argon", [select("thought_level", ["low", "medium", "high"], { role: "reasoning" })]),
     agModel("gemini-3.8-flash", "Gemini 3.8 Flash"),
     agModel("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
     agModel("gemini-3.8-flash-medium", "Gemini 3.8 Flash (Medium)"),
@@ -117,6 +117,26 @@ describe("Д8: parsing T3 Code snapshots", () => {
     assert.deepEqual(a.models.find((m) => m.slug === "gemini-4-argon")!.efforts, ["low", "medium", "high"]);
     // A lone suffixed slug is a model name, not an effort family.
     assert.deepEqual(a.models.find((m) => m.slug === "gemini-pro-agent")!.efforts, []);
+  });
+
+  it("Antigravity (real snapshot, agy 1.5.12): thought_level with Extra = xhigh, partner models listed, no mismatches", () => {
+    const a = analyseSnapshot(parseT3Snapshot(fixture("antigravity-ready")), cfg.providers.antigravity);
+    assert.deepEqual(a.effortOptionIds, ["thought_level"]);
+    const eff = (slug: string) => a.models.find((m) => m.slug === slug)!.efforts;
+    assert.deepEqual(eff("gemini-4-hydrogen"), ["low", "medium", "high", "xhigh"]);
+    assert.deepEqual(eff("gemini-4-argon"), ["low", "medium", "high"]);
+    assert.deepEqual(eff("gemini-3.8-flash"), ["low", "medium", "high"]);
+    assert.deepEqual(eff("claude-opus-5-5"), ["low", "medium", "high"]);
+    assert.deepEqual(effortMismatches("antigravity", { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues }, cfg.providers.antigravity), []);
+  });
+
+  it("an option marked role: reasoning is the effort control whatever its id, and a renamed id is reported", () => {
+    const snap = { ...ANTIGRAVITY_ENABLED, models: [agModel("gemini-4-argon", "Gemini 4 Argon", [select("depth", ["low", "high"], { role: "reasoning" })])] };
+    const a = analyseSnapshot(parseT3Snapshot(snap), cfg.providers.antigravity);
+    assert.deepEqual(a.models[0].efforts, ["low", "high"]);
+    assert.deepEqual(a.effortOptionIds, ["depth"]);
+    const w = effortMismatches("antigravity", { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues }, cfg.providers.antigravity);
+    assert.ok(w.some((x) => x.includes("uses 'depth'")), w.join("; "));
   });
 
   it("maps provider values through effort_values and refuses unknown ones", () => {
@@ -306,9 +326,9 @@ describe("Д8: effort by model slug", () => {
     // orchestrator_capabilities lists the suffixed slugs.
     const available = [{ providerInstanceId: "antigravity", model: "gemini-3.8-flash-high", driverKind: "antigravity" }];
     assert.equal(resolveInstance(flash, c.providers.antigravity, { available }), "antigravity");
-    // Argon keeps the thinking_level option.
+    // Argon keeps the thought_level option.
     const argon = c.models.find((m) => m.key === "gemini-4-argon")!;
-    assert.deepEqual(buildTarget(c, c.providers.antigravity, "antigravity", argon, "high").options, [{ id: "thinking_level", value: "high" }]);
+    assert.deepEqual(buildTarget(c, c.providers.antigravity, "antigravity", argon, "high").options, [{ id: "thought_level", value: "high" }]);
   });
 });
 

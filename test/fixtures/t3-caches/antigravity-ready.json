@@ -1,0 +1,344 @@
+{
+  "displayName": "Antigravity",
+  "showInteractionModeToggle": false,
+  "supportedRuntimeModes": [
+    "approval-required",
+    "auto-accept-edits",
+    "full-access"
+  ],
+  "enabled": true,
+  "installed": true,
+  "version": "1.5.12",
+  "status": "ready",
+  "auth": {
+    "status": "authenticated",
+    "type": "oauth-personal",
+    "label": "Google account"
+  },
+  "setup": {
+    "canAuthenticate": true,
+    "canInstall": true
+  },
+  "checkedAt": "2026-11-19T21:20:17.244Z",
+  "models": [
+    {
+      "slug": "gemini-4-neon",
+      "name": "Gemini 4 Neon",
+      "isCustom": false,
+      "isDefault": true,
+      "aliases": [
+        "antigravity-default"
+      ],
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra"
+              }
+            ],
+            "currentValue": "low",
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              }
+            ],
+            "currentValue": "high",
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gemini-4-hydrogen",
+      "name": "Gemini 4 Hydrogen",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra"
+              }
+            ],
+            "currentValue": "high",
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gemini-pro-orchestrator-neon",
+      "name": "Orchestrator (Neon)",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra"
+              }
+            ],
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gemini-pro-orchestrator-g1-pro",
+      "name": "Orchestrator (Argon)",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra"
+              }
+            ],
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              }
+            ],
+            "currentValue": "medium",
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              }
+            ],
+            "currentValue": "medium",
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              }
+            ],
+            "currentValue": "medium",
+            "role": "reasoning"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "gpt-oss-120b-medium",
+      "name": "GPT-OSS 120B (Medium)",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "thought_level",
+            "label": "Thinking Level",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low"
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              }
+            ],
+            "role": "reasoning"
+          }
+        ]
+      }
+    }
+  ],
+  "slashCommands": [
+    {
+      "name": "goal",
+      "description": "Run until the specified goal is completely finished."
+    },
+    {
+      "name": "compact",
+      "description": "Compact the conversation now (summarize history to free up the context window)."
+    }
+  ],
+  "skills": [],
+  "supportsConversationRollback": false,
+  "supportsTextGeneration": true,
+  "usageLimits": {
+    "checkedAt": "2026-11-19T21:20:17.241Z",
+    "windows": [],
+    "unavailable": {
+      "reason": "unsupported",
+      "message": "Sign in with Google to see Antigravity limits."
+    }
+  },
+  "instanceId": "antigravity",
+  "driver": "antigravity",
+  "continuation": {
+    "groupKey": "antigravity:instance:antigravity"
+  },
+  "compatibilityAdvisory": {
+    "status": "supported",
+    "message": null,
+    "recommendedVersion": null,
+    "recommendedRange": ">=1.5.1 <2"
+  }
+}

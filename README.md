@@ -58,16 +58,20 @@ npm run demo    # рекомендации для нескольких типо�
 
 T3 Code запускает агентов через их родные харнессы, поэтому MCP-сервер регистрируется **в каждом провайдере**, из треда которого вы будете оркестрировать. Везде замените `/ABSOLUTE/PATH/TO` на путь к репозиторию.
 
+**Antigravity внутри T3 Code** работает со своим профилем (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), а не с `~/.gemini`. Поэтому MCP-серверы из `~/.gemini/config/mcp_config.json` в Antigravity-тредах T3 Code не видны: регистрация выше нужна только для `agy` вне T3 Code. Оркестрировать из Antigravity-тредов и так не рекомендуется (см. ниже). Лимиты Antigravity T3 Code читает по токену `antigravity-acp/acp_token.json` в том же профиле. Токен должен появляться после входа через Google в настройках T3 Code, но agy 1.5.12 сохраняет его в Keychain, а не в файл, и тогда в снимке «Sign in with Google to see Antigravity limits» (проверено 2026-11-19). Пока это не исправлено в T3 Code или agy, сообщайте остаток Antigravity через `update_quota`.
+
+**Node в `command`.** T3 Code запускает агентов со своим окружением, и `node` в его `PATH` может быть старше 22.18 (например, nvm по умолчанию на Node 20): тогда сервер не стартует и инструменты `dispatch` просто не появятся. Укажите в `command` абсолютный путь к Node ≥ 22.18 (`nvm which 22.18` или `which node` в нужном окружении). Для Claude Code удобнее подключить сервер для всех проектов: `claude mcp add -s user dispatch -- /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts`.
+
 | Провайдер | Файл | Шаблон |
 |---|---|---|
 | Claude Code | `.mcp.json` в корне проекта | [templates/claude/.mcp.json](templates/claude/.mcp.json) |
 | Codex | `~/.codex/config.toml` или `.codex/config.toml` проекта | [templates/codex/config.toml](templates/codex/config.toml) |
-| Antigravity | `~/.gemini/antigravity/mcp_config.json` (путь проверьте в *Manage MCPs → View raw config*) | [templates/antigravity/mcp_config.json](templates/antigravity/mcp_config.json) |
+| Antigravity | `agy mcp add dispatch /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts` (пишет `~/.gemini/config/mcp_config.json`, agy 1.5) | [templates/antigravity/mcp_config.json](templates/antigravity/mcp_config.json) |
 
 Затем:
 
 1. **Инструкция агенту.** Вставьте [templates/AGENTS.md](templates/AGENTS.md) в `AGENTS.md` и/или `CLAUDE.md` проекта. Для Claude можно вместо этого скопировать скилл [skills/dispatch](skills/dispatch/SKILL.md) в `.claude/skills/`.
-2. **Опционально: хук-напоминание для Claude Code.** [templates/claude/settings.json](templates/claude/settings.json) → `.claude/settings.json`. Хук на каждое новое сообщение напоминает агенту о роутинге. Выполняет ли T3 Code проектные хуки, зависит от версии, это нужно проверить.
+2. **Опционально: хук-напоминание для Claude Code.** [templates/claude/settings.json](templates/claude/settings.json) → `.claude/settings.json`. Хук на каждое новое сообщение напоминает агенту о роутинге. T3 Code выполняет проектные хуки Claude (`.claude/settings.json` и `.claude/settings.local.json`), проверено 2026-11-19.
 3. **Сверьте идентификаторы.** Попросите агента вызвать `orchestrator_capabilities` и сравните `providerInstanceId`, id моделей и опции effort с `config/router.yaml` (`providers.*`, `models.*.model`). Если у вас несколько аккаунтов (`claude-work` и т. п.), роутер сопоставит их по `driverKind`, когда агент передаст `available`.
 4. **Лимиты.** Остаток Claude Pro и ChatGPT Plus роутер читает сам: нужно только, чтобы на этой машине был выполнен вход в Claude Code и Codex CLI по подписке (см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)). Остаток Antigravity берётся из снимка T3 Code, пока Antigravity включён в T3 Code. Иначе его можно сообщить самим: например, «остаток Google AI Pro 60%, сброс через 2 часа», и агент вызовет `update_quota`. Без этого лимит считается неизвестным, и карточка об этом предупредит.
 
