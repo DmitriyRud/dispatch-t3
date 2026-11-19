@@ -173,6 +173,15 @@ export interface RouterConfig {
   data_stale_after_days: number;
   /** Automatic quota reading for pools with a usage_source. */
   quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number };
+  /** Д5: background catalog refresh from recommend_executor / router_status (see src/autorefresh.ts). */
+  catalog_refresh: {
+    enabled: boolean;
+    interval_hours: number;
+    /** Wait after a run in which every source failed. */
+    retry_after_error_hours: number;
+    /** Warn when no run has refreshed anything for this long. */
+    stale_after_days: number;
+  };
   /** Catalog refresh: price sources in priority order, Codex models cache, max automatic price change. */
   catalog_sync: {
     timeout_ms: number;

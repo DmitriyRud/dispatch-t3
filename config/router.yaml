@@ -49,6 +49,16 @@ catalog_sync:
   new_model_days: 14
   ignore_models: ["*image*", "*audio*", "*banana*"]   # globs: never reported as new
 
+# Background catalog refresh: recommend_executor and router_status start refresh_catalog in the background
+# (never waiting for it) when the last refresh is older than interval_hours; the result applies from the next call.
+# A run where every source failed is retried after retry_after_error_hours. A warning appears when nothing has been
+# refreshed for stale_after_days. State: catalog.refresh.json next to the catalog.
+catalog_refresh:
+  enabled: true
+  interval_hours: 24
+  retry_after_error_hours: 6
+  stale_after_days: 7
+
 # Among candidates that clear the threshold:
 # utility = quality*headroom − cost*log_cost − quota*quota_pressure − uncertainty_penalty*share_of_missing_benchmarks
 # headroom = (fit − threshold) / headroom_scale, capped at 1

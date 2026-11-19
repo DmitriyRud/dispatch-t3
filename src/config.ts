@@ -159,6 +159,12 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       max_age_minutes: raw.quota_sync?.max_age_minutes ?? 5,
       timeout_ms: raw.quota_sync?.timeout_ms ?? 4000,
     },
+    catalog_refresh: {
+      enabled: raw.catalog_refresh?.enabled ?? true,
+      interval_hours: raw.catalog_refresh?.interval_hours ?? 24,
+      retry_after_error_hours: raw.catalog_refresh?.retry_after_error_hours ?? 6,
+      stale_after_days: raw.catalog_refresh?.stale_after_days ?? 7,
+    },
     catalog_sync: {
       timeout_ms: raw.catalog_sync?.timeout_ms ?? 15000,
       price_sources: raw.catalog_sync?.price_sources ?? ["litellm", "openrouter"],
@@ -252,6 +258,8 @@ export function validateConfig(cfg: RouterConfig): string[] {
   if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.timeout_ms > 0)) errors.push(`catalog_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.max_price_change >= 0)) errors.push(`catalog_sync.max_price_change must be >= 0`);
+  for (const k of ["interval_hours", "retry_after_error_hours", "stale_after_days"] as const)
+    if (!(cfg.catalog_refresh[k] > 0)) errors.push(`catalog_refresh.${k} must be > 0`);
   if (!(cfg.catalog_sync.new_model_days >= 0)) errors.push(`catalog_sync.new_model_days must be >= 0`);
   if (!Array.isArray(cfg.catalog_sync.ignore_models) || cfg.catalog_sync.ignore_models.some((p) => typeof p !== "string"))
     errors.push(`catalog_sync.ignore_models must be a list of glob patterns`);
