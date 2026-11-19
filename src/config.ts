@@ -20,6 +20,7 @@ import {
   type RouterConfig,
   type ScoreEntry,
 } from "./types.ts";
+import { applyCatalog, readCatalog, type CatalogField, type LoadedCatalog } from "./catalog.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -34,10 +35,13 @@ function defaultStateDir(): string {
 }
 
 export function resolvePaths() {
+  const stateDir = env("STATE_DIR") ?? defaultStateDir();
   return {
     config: env("CONFIG") ?? join(ROOT, "config", "router.yaml"),
     benchmarks: env("BENCHMARKS") ?? join(ROOT, "config", "benchmarks.yaml"),
-    stateDir: env("STATE_DIR") ?? defaultStateDir(),
+    stateDir,
+    /** Catalog overlay with automatically collected model data (see src/catalog.ts). */
+    catalog: env("CATALOG") ?? join(stateDir, "catalog.json"),
   };
 }
 
@@ -48,17 +52,23 @@ export async function parseFile(path: string): Promise<any> {
   return parse(text);
 }
 
-export async function loadConfig(): Promise<RouterConfig> {
+export interface LoadOptions {
+  /** Catalog file to overlay; null = no catalog (tests). Default: resolvePaths().catalog. */
+  catalog?: string | null;
+  now?: Date;
+}
+
+export async function loadConfig(opts: LoadOptions = {}): Promise<RouterConfig> {
   const p = resolvePaths();
   const [raw, bench] = await Promise.all([parseFile(p.config), parseFile(p.benchmarks)]);
-  const cfg = buildConfig(raw, bench);
+  const cfg = buildConfig(raw, bench, readCatalog(opts.catalog === undefined ? p.catalog : opts.catalog), opts.now ?? new Date());
   const errors = validateConfig(cfg);
   if (errors.length) throw new Error("Invalid router config:\n- " + errors.join("\n- "));
   return cfg;
 }
 
-/** Turns parsed YAML/JSON objects into a typed RouterConfig (keys copied into entries). */
-export function buildConfig(raw: any, bench: any): RouterConfig {
+/** Turns parsed YAML/JSON objects into a typed RouterConfig (keys copied into entries), then applies the catalog overlay. */
+export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readCatalog(null), now = new Date()): RouterConfig {
   const providers: Record<string, ProviderConfig> = {};
   for (const [key, p] of Object.entries<any>(raw.providers ?? {})) {
     providers[key] = {
@@ -82,6 +92,16 @@ export function buildConfig(raw: any, bench: any): RouterConfig {
       usage_source: p.usage_source ?? "none",
     };
   }
+  // Fields set by hand in YAML; they win over the catalog.
+  const yamlHas = new Map<string, Set<CatalogField>>();
+  for (const [key, m] of Object.entries<any>(raw.models ?? {})) {
+    const has = new Set<CatalogField>();
+    if (typeof m?.price?.input === "number") has.add("price.input");
+    if (typeof m?.price?.output === "number") has.add("price.output");
+    if (Array.isArray(m?.efforts)) has.add("efforts");
+    if (typeof m?.label === "string") has.add("label");
+    yamlHas.set(key, has);
+  }
   const models: ModelConfig[] = Object.entries<any>(raw.models ?? {}).map(([key, m]) => ({
     key,
     provider: m.provider,
@@ -92,7 +112,7 @@ export function buildConfig(raw: any, bench: any): RouterConfig {
     enabled: m.enabled !== false,
     prior: m.prior,
     efforts: m.efforts ?? [],
-    price: m.price,
+    price: { input: m.price?.input ?? NaN, output: m.price?.output ?? NaN },
     capabilities: m.capabilities ?? [],
     effort_curve: m.effort_curve,
     fallback_only: m.fallback_only === true,
@@ -109,6 +129,7 @@ export function buildConfig(raw: any, bench: any): RouterConfig {
       scores[family][bkey] = { value: e.value, kind: e.kind ?? "vendor", date: String(e.date ?? ""), note: e.note };
     }
   }
+  const catalogWarnings = [...catalog.errors, ...applyCatalog(models, yamlHas, providers, catalog.catalog, now)];
   return {
     language: raw.language ?? "ru",
     profile: raw.profile ?? "balanced",
@@ -158,6 +179,12 @@ export function buildConfig(raw: any, bench: any): RouterConfig {
     benchmarks,
     scores,
     benchmarks_as_of: String(bench?.as_of ?? ""),
+    catalog: {
+      path: catalog.path,
+      updated_at: catalog.catalog.updated_at,
+      models: Object.keys(catalog.catalog.models).length,
+      warnings: catalogWarnings,
+    },
   };
 }
 
@@ -202,12 +229,13 @@ export function validateConfig(cfg: RouterConfig): string[] {
     if (!p) errors.push(`models.${m.key}: unknown provider '${m.provider}'`);
     if (!cfg.pools[m.pool]) errors.push(`models.${m.key}: unknown pool '${m.pool}'`);
     if (!(m.prior >= 0 && m.prior <= 1)) errors.push(`models.${m.key}: prior must be within 0..1`);
-    if (!m.efforts.length) errors.push(`models.${m.key}: efforts list is empty`);
+    if (!m.efforts.length) errors.push(`models.${m.key}: efforts list is empty (set it in YAML or in the catalog)`);
     for (const e of m.efforts) {
       if (!isEffort(e)) errors.push(`models.${m.key}: unknown effort '${e}'`);
       else if (p && !p.effort_values[e]) errors.push(`models.${m.key}: provider '${p.key}' has no effort_values.${e}`);
     }
-    if (!m.price || typeof m.price.input !== "number" || typeof m.price.output !== "number") errors.push(`models.${m.key}: price.input/output required`);
+    if (!m.price || !Number.isFinite(m.price.input) || !Number.isFinite(m.price.output))
+      errors.push(`models.${m.key}: price.input/output required (in YAML or in the catalog)`);
     for (const c of m.capabilities) if (!(NEEDS as readonly string[]).includes(c)) errors.push(`models.${m.key}: unknown capability '${c}'`);
   }
   for (const [family, entries] of Object.entries(cfg.scores)) {

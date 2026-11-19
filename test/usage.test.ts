@@ -88,7 +88,7 @@ function writeCodexSession(home: string, day: string, name: string, events: Arra
 
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig();
+  cfg = await loadConfig({ catalog: null });
 });
 
 describe("usage parsers", () => {

@@ -78,7 +78,7 @@ server.registerTool(
         pools: poolStatuses(c, store.readState(), now),
         stats: buildStats(store.outcomeRows()),
       });
-      rec.warnings.push(...syncWarnings(synced));
+      rec.warnings.push(...syncWarnings(synced), ...c.catalog.warnings);
       store.recordDecision(rec, c, now);
       return text({
         decision_id: rec.decision_id,
@@ -343,7 +343,9 @@ server.registerTool(
   "router_status",
   {
     title: "Router status",
-    description: "Shows quota pools, enabled models, data freshness and file locations.",
+    description:
+      "Shows quota pools, enabled models, data freshness, file locations and the catalog overlay. " +
+      "Each model lists where its price, efforts and label come from: yaml (manual, always wins), catalog:<source> (automatic, with date) or default.",
     inputSchema: {},
   },
   async () => {
@@ -357,8 +359,19 @@ server.registerTool(
         benchmarks_as_of: c.benchmarks_as_of,
         learning: c.learning,
         paths,
+        catalog: c.catalog,
         pools: poolStatuses(c, store.readState(), now),
-        models: c.models.map((m) => ({ key: m.key, enabled: m.enabled, provider: m.provider, model: m.model, pool: m.pool, efforts: m.efforts })),
+        models: c.models.map((m) => ({
+          key: m.key,
+          enabled: m.enabled,
+          provider: m.provider,
+          model: m.model,
+          label: m.label,
+          pool: m.pool,
+          efforts: m.efforts,
+          price: m.price,
+          origin: m.origin,
+        })),
       });
     } catch (e) {
       return fail((e as Error).message);

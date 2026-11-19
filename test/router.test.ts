@@ -13,7 +13,7 @@ const route = (task: TaskInput, state: StateFile = { pools: {} }, stats = {}) =>
 const bugfix: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };
 
 before(async () => {
-  cfg = await loadConfig();
+  cfg = await loadConfig({ catalog: null });
 });
 
 describe("config", () => {
