@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,7 @@ import {
   TASK_TYPES,
   USAGE_SOURCES,
   type BenchmarkDef,
+  type DataVersion,
   type Effort,
   type ModelConfig,
   type PoolConfig,
@@ -68,6 +70,37 @@ export async function loadConfig(opts: LoadOptions = {}): Promise<RouterConfig> 
   const errors = validateConfig(cfg);
   if (errors.length) throw new Error("Invalid router config:\n- " + errors.join("\n- "));
   return cfg;
+}
+
+/** JSON with sorted keys, so equal data hashes equally whatever the key order. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
+  if (v && typeof v === "object")
+    return `{${Object.keys(v)
+      .filter((k) => (v as any)[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical((v as any)[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(v ?? null);
+}
+const shortHash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 12);
+
+/**
+ * Д7: data version of a config. The catalog part covers only what can change a choice (model values, instances);
+ * listings, first-seen dates and updated_at do not, so a refresh that finds nothing new keeps the version.
+ */
+export function dataVersion(raw: unknown, bench: unknown, catalog: LoadedCatalog["catalog"]): DataVersion {
+  const config = shortHash(canonical(raw));
+  const benchmarks = shortHash(canonical(bench));
+  const cat = shortHash(canonical({ models: catalog.models, instances: catalog.instances ?? {} }));
+  return {
+    id: shortHash(`${config}:${benchmarks}:${cat}`),
+    config,
+    benchmarks,
+    benchmarks_as_of: String((bench as any)?.as_of ?? ""),
+    catalog: cat,
+    ...(catalog.updated_at ? { catalog_updated_at: catalog.updated_at } : {}),
+  };
 }
 
 /** Turns parsed YAML/JSON objects into a typed RouterConfig (keys copied into entries), then applies the catalog overlay. */
@@ -216,6 +249,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
     benchmarks,
     scores,
     benchmarks_as_of: String(bench?.as_of ?? ""),
+    data_version: dataVersion(raw, bench, catalog.catalog),
     catalog: {
       path: catalog.path,
       updated_at: catalog.catalog.updated_at,

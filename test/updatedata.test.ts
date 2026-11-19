@@ -251,3 +251,24 @@ describe("Д6: update-data", () => {
     assert.equal(r.sources.find((s) => s.source === "webdev_arena (arena)")?.status, "ok");
   });
 });
+
+describe("Д6: update-data edge cases", () => {
+  it("fills a family key left without scores instead of adding a duplicate", async () => {
+    // Hydrogen's only score removed: `gemini-4-hydrogen:` stays as an empty key.
+    const bench = BENCH.replace(/\n {4}terminal_bench_4: \{ value: 55\.1[^\n]*/, "");
+    const r = await updateData(ROUTER, bench, deps({ [TBENCH_URL]: tbenchHtml("Terminal-Bench 4.0").replace("GPT-6.2 Astra", "Gemini 4 Hydrogen").replaceAll("OpenAI", "Google") }));
+    assert.equal(parse(r.benchmarks).scores["gemini-4-hydrogen"].terminal_bench_4.value, 62.12);
+    assert.equal(r.benchmarks.match(/\n {2}gemini-4-hydrogen:/g)?.length, 1);
+  });
+});
+
+describe("Д6: reference policy", () => {
+  it("reference: configured follows the best configured model, not a board leader you cannot run", async () => {
+    const bench = BENCH.replace("sync: { source: tbench, board: Terminal-Bench 4.0 }", "sync: { source: tbench, board: Terminal-Bench 4.0, reference: configured }");
+    const r = await updateData(ROUTER, bench, deps());
+    // Copilot Fusion (71.21) leads the board; Opus 5.5 (65.76) is the best configured model.
+    assert.equal(parse(r.benchmarks).benchmarks.terminal_bench_4.reference, 65.76);
+    const leader = await updateData(ROUTER, BENCH, deps());
+    assert.equal(parse(leader.benchmarks).benchmarks.terminal_bench_4.reference, 71.21);
+  });
+});

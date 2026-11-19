@@ -240,6 +240,11 @@ export interface RouterConfig {
   /** family -> benchmark key -> score */
   scores: Record<string, Record<string, ScoreEntry>>;
   benchmarks_as_of: string;
+  /**
+   * Д7: version of the data behind every choice, stored with each decision. `id` changes when any part changes;
+   * the parts tell which: config/router.yaml, config/benchmarks.yaml, or the catalog overlay (prices, efforts, instances).
+   */
+  data_version: DataVersion;
   /** Catalog overlay that was applied (path, last update, entry count) and problems found while applying it. */
   catalog: {
     path: string | null;
@@ -251,6 +256,19 @@ export interface RouterConfig {
     model_changes: import("./changes.ts").ModelChanges;
     warnings: string[];
   };
+}
+
+export interface DataVersion {
+  /** Short hash of all parts. */
+  id: string;
+  /** Short hash of config/router.yaml as parsed (formatting and comments do not count). */
+  config: string;
+  /** Short hash of config/benchmarks.yaml as parsed, and its as_of. */
+  benchmarks: string;
+  benchmarks_as_of: string;
+  /** Short hash of the catalog data that can change a choice (model values and instances), and its last update. */
+  catalog: string;
+  catalog_updated_at?: string;
 }
 
 export interface AvailableModel {
