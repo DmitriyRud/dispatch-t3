@@ -51,7 +51,7 @@ describe("stdio integration", () => {
   it("lists the tools including approve_executor", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    for (const n of ["recommend_executor", "approve_executor", "log_outcome", "router_status", "get_stats"]) assert.ok(names.includes(n), n);
+    for (const n of ["recommend_executor", "approve_executor", "log_outcome", "router_status", "get_stats", "refresh_catalog"]) assert.ok(names.includes(n), n);
   });
 
   it("П1: empty available list → no candidates, no «ок»", async () => {
@@ -170,7 +170,7 @@ describe("stdio integration", () => {
     assert.equal(before.paths.catalog, join(stateDir, "catalog.json"));
 
     const c = emptyCatalog();
-    setCatalogField(c, "gemini-3.8-flash", "price.input", { value: 0.825, source: "openrouter", date: "2026-11-19" });
+    setCatalogField(c, "gemini-3.8-flash", "price.input", { value: 1.5, source: "openrouter", date: "2026-11-19" });
     setCatalogField(c, "gemini-3.8-flash", "label", { value: "Gemini 3.8 Flash", source: "openrouter", date: "2026-11-19" });
     setCatalogField(c, "broken", "price.input", { value: "x" as any, source: "openrouter", date: "2026-11-19" });
     writeCatalog(join(stateDir, "catalog.json"), c);
@@ -182,9 +182,12 @@ describe("stdio integration", () => {
     const flash = status.models.find((m: any) => m.key === "gemini-3.8-flash");
     assert.equal(flash.price.input, 0.75);
     assert.equal(flash.origin["price.input"].source, "yaml");
-    assert.equal(flash.origin["price.input"].shadowed.value, 0.825);
+    assert.equal(flash.origin["price.input"].shadowed.value, 1.5);
+    assert.equal(flash.label, "Gemini 3.8 Flash");
+    assert.equal(flash.origin.label.source, "catalog:openrouter");
 
     const rec = await call("recommend_executor", bugfix);
     assert.ok(rec.warnings.some((w: string) => /broken\.price\.input/.test(w)));
+    assert.ok(rec.warnings.some((w: string) => /gemini-3\.8-flash: price\.input 1\.5 .* by 100%/.test(w)));
   });
 });

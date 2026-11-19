@@ -60,16 +60,56 @@ describe("Д1: catalog overlay", () => {
     assert.equal(r.catalog.models["gpt-6.2-sol"]["price.output"]?.value, 10);
   });
 
-  it("a manual YAML value wins; the catalog value stays visible as shadowed", () => {
+  it("a YAML seed is replaced by the catalog within max_price_change, the seed stays visible", () => {
     const c = emptyCatalog();
     setCatalogField(c, "gemini-3.8-flash", "price.input", { value: 0.825, source: "openrouter", date: "2026-11-19" });
     const cfg = build(yaml(), c);
     const m = model(cfg, "gemini-3.8-flash");
-    assert.equal(m.price.input, 0.75);
-    assert.equal(m.origin?.["price.input"].source, "yaml");
-    assert.deepEqual(m.origin?.["price.input"].shadowed, { value: 0.825, source: "catalog:openrouter", date: "2026-11-19" });
+    assert.equal(m.price.input, 0.825); // exactly 10 % is still within the limit
+    assert.deepEqual(m.origin?.["price.input"], { source: "catalog:openrouter", date: "2026-11-19", seed: 0.75 });
     assert.equal(m.origin?.["price.output"].source, "yaml");
-    assert.equal(m.origin?.["price.output"].shadowed, undefined);
+    assert.deepEqual(cfg.catalog.warnings, []);
+  });
+
+  it("a price change above max_price_change is not applied and is warned about", () => {
+    const c = emptyCatalog();
+    setCatalogField(c, "gemini-3.8-flash", "price.input", { value: 1.5, source: "litellm", date: "2027-01-02" });
+    const cfg = build(yaml(), c);
+    const m = model(cfg, "gemini-3.8-flash");
+    assert.equal(m.price.input, 0.75);
+    assert.equal(m.origin?.["price.input"].shadowed?.value, 1.5);
+    assert.ok(cfg.catalog.warnings.some((w) => /gemini-3\.8-flash: price\.input 1\.5 from litellm differs .* by 100%/.test(w)));
+  });
+
+  it("a disabled model's price difference is not a warning", () => {
+    const c = emptyCatalog();
+    setCatalogField(c, "gemini-4-carbon", "price.input", { value: 2, source: "litellm", date: "2026-11-19" });
+    const cfg = build(yaml(), c);
+    assert.equal(model(cfg, "gemini-4-carbon").price.input, 4);
+    assert.deepEqual(cfg.catalog.warnings, []);
+  });
+
+  it("a pinned YAML value always wins; the catalog value stays visible as shadowed", () => {
+    const raw = yaml();
+    raw.models["gemini-3.8-flash"].pinned = ["price"];
+    const c = emptyCatalog();
+    setCatalogField(c, "gemini-3.8-flash", "price.input", { value: 0.8, source: "openrouter", date: "2026-11-19" });
+    const cfg = build(raw, c);
+    assert.deepEqual(validateConfig(cfg), []);
+    const m = model(cfg, "gemini-3.8-flash");
+    assert.equal(m.price.input, 0.75);
+    assert.equal(m.origin?.["price.input"].pinned, true);
+    assert.deepEqual(m.origin?.["price.input"].shadowed, { value: 0.8, source: "catalog:openrouter", date: "2026-11-19" });
+  });
+
+  it("a temporary price never replaces the YAML seed, without a warning while it lasts", () => {
+    const c = emptyCatalog();
+    setCatalogField(c, "gemini-4-argon", "price.input", { value: 2, source: "litellm", date: "2026-11-19", expires: "2026-11-30" });
+    const cfg = build(yaml(), c);
+    const m = model(cfg, "gemini-4-argon");
+    assert.equal(m.price.input, 4);
+    assert.match(m.origin?.["price.input"].note ?? "", /temporary price until 2026-11-30/);
+    assert.deepEqual(cfg.catalog.warnings, []);
   });
 
   it("fields left out of YAML come from the catalog, with source and date", () => {
@@ -80,18 +120,18 @@ describe("Д1: catalog overlay", () => {
     const c = emptyCatalog();
     setCatalogField(c, "gpt-6.2-sol", "price.input", { value: 2.5, source: "litellm", date: "2026-11-19" });
     setCatalogField(c, "gpt-6.2-sol", "price.output", { value: 12, source: "litellm", date: "2026-11-19" });
-    setCatalogField(c, "gpt-6.2-sol", "efforts", { value: ["low", "medium", "high", "ultra"], source: "codex-models-cache", date: "2026-11-19" });
+    setCatalogField(c, "gpt-6.2-sol", "efforts", { value: ["low", "medium", "high", "ultra", "turbo"], source: "codex-models-cache", date: "2026-11-19" });
     setCatalogField(c, "gpt-6.2-sol", "label", { value: "GPT-6.2 Sol", source: "codex-models-cache", date: "2026-11-19" });
     const cfg = build(raw, c);
     assert.deepEqual(validateConfig(cfg), []);
     const m = model(cfg, "gpt-6.2-sol");
     assert.deepEqual(m.price, { input: 2.5, output: 12 });
-    assert.deepEqual(m.efforts, ["low", "medium", "high"]);
+    assert.deepEqual(m.efforts, ["low", "medium", "high", "ultra"]);
     assert.equal(m.label, "GPT-6.2 Sol");
     assert.equal(m.origin?.["price.input"].source, "catalog:litellm");
     assert.equal(m.origin?.efforts.source, "catalog:codex-models-cache");
-    assert.match(m.origin?.efforts.note ?? "", /ultra/);
-    // Other models are untouched and remain manual.
+    assert.match(m.origin?.efforts.note ?? "", /turbo/);
+    // Other models are untouched and keep their YAML seeds.
     assert.equal(model(cfg, "gpt-6.2-astra").origin?.["price.input"].source, "yaml");
   });
 
@@ -105,6 +145,17 @@ describe("Д1: catalog overlay", () => {
     const cfg = build(raw, c);
     assert.deepEqual(model(cfg, "claude-sonnet-5-5").efforts, ["low", "medium", "high", "xhigh", "max"]);
     assert.deepEqual(model(cfg, "ag-claude-sonnet-5-5").efforts, ["low", "high"]);
+  });
+
+  it("Д3: ultra is a known effort, but stays above policy.max_effort", () => {
+    const c = emptyCatalog();
+    setCatalogField(c, "codex/gpt-6.2-sol", "efforts", { value: ["low", "medium", "high", "xhigh", "max", "ultra"], source: "codex-models-cache", date: "2026-11-19" });
+    const cfg = build(yaml(), c);
+    const m = model(cfg, "gpt-6.2-sol");
+    assert.deepEqual(m.efforts, ["low", "medium", "high", "xhigh", "max", "ultra"]);
+    assert.deepEqual(m.origin?.efforts.seed, ["low", "medium", "high", "xhigh", "max"]);
+    assert.equal(cfg.policy.max_effort, "max");
+    assert.deepEqual(validateConfig(cfg), []);
   });
 
   it("efforts the provider cannot pass on are dropped instead of breaking the config", () => {

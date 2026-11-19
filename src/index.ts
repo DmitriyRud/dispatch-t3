@@ -7,6 +7,7 @@ import { approve, estimateAttemptUsd, planEscalation } from "./approval.ts";
 import { round, routeTask } from "./router.ts";
 import { Store, aggregateTaskCosts, buildStats, poolStatuses } from "./store.ts";
 import { syncPools, type SyncResult } from "./usage.ts";
+import { refreshCatalog } from "./refresh.ts";
 import type { DecisionRecord } from "./store.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
@@ -345,7 +346,8 @@ server.registerTool(
     title: "Router status",
     description:
       "Shows quota pools, enabled models, data freshness, file locations and the catalog overlay. " +
-      "Each model lists where its price, efforts and label come from: yaml (manual, always wins), catalog:<source> (automatic, with date) or default.",
+      "Each model lists where its price, efforts and label come from: yaml (seed, or pinned = manual), catalog:<source> (automatic, with date) or default; " +
+      "`shadowed` is a catalog value that was not applied and why.",
     inputSchema: {},
   },
   async () => {
@@ -373,6 +375,29 @@ server.registerTool(
           origin: m.origin,
         })),
       });
+    } catch (e) {
+      return fail((e as Error).message);
+    }
+  },
+);
+
+server.registerTool(
+  "refresh_catalog",
+  {
+    title: "Refresh the model catalog",
+    description:
+      "Re-reads API prices (LiteLLM, OpenRouter) and Codex models with their effort levels (~/.codex/models_cache.json) " +
+      "into the catalog overlay. Never edits config/*.yaml. Returns what changed, source errors and price disagreements; " +
+      "router_status then shows which values are applied. Call when the user asks to update prices or models.",
+    inputSchema: {},
+  },
+  async () => {
+    try {
+      const c = await cfg();
+      const report = await refreshCatalog(c, paths.catalog);
+      // Re-load to report the warnings the new catalog produces (e.g. a price change above max_price_change).
+      const after = await cfg();
+      return text({ ...report, warnings: after.catalog.warnings });
     } catch (e) {
       return fail((e as Error).message);
     }
