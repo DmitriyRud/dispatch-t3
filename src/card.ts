@@ -6,78 +6,125 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const usd = (x: number) => (x < 0.01 ? "<$0.01" : `~$${Math.round(x * 100) / 100}`);
 const fit = (x: number) => String(Math.round(x * 100) / 100);
 
+function quotaIcon(c: Candidate): string {
+  if (!c.pool.known) return "⚪";
+  if (c.pool.remaining_after <= 0.15) return "🔴";
+  if (c.pool.remaining_after <= 0.4) return "🟡";
+  return "🟢";
+}
+
 const T = {
   ru: {
-    task: "Задача",
     risk: "риск",
     threshold: "порог",
-    recommend: "Рекомендую",
     alternatives: "Альтернативы",
-    tokens: "токенов",
-    api: "API-экв.",
-    quota: "лимит",
+    colModel: "Модель",
+    colEffort: "Effort",
+    colFit: "Fit",
+    colCost: "Цена",
+    colQuota: "Лимит",
+    tok: "ток.",
     unknown: "неизвестен",
-    why: "Почему",
-    current: "это модель текущего треда — делегирование не обязательно",
+    current: "текущий тред",
     belowThreshold: "НИЖЕ ПОРОГА",
     none: "Подходящих исполнителей нет. Проверьте лимиты, включённых провайдеров и политику.",
     noneAvailable:
       "Подходящих исполнителей нет: orchestrator_capabilities не вернул ни одной модели, способной запустить дочернюю задачу. " +
       "Проверьте, что провайдеры подключены и авторизованы в T3 Code.",
-    ask: "Ответьте «ок» (вариант 1), номер варианта или свой вариант (модель + effort).",
+    choice: "Ваш выбор",
+    ok: "«ок» (№1)",
+    own: "своя `модель + effort`",
     askNone: "Выберите модель и effort сами или отмените задачу.",
     warnings: "Предупреждения",
   },
   en: {
-    task: "Task",
     risk: "risk",
     threshold: "threshold",
-    recommend: "Recommended",
     alternatives: "Alternatives",
-    tokens: "tokens",
-    api: "API-equiv.",
-    quota: "quota",
+    colModel: "Model",
+    colEffort: "Effort",
+    colFit: "Fit",
+    colCost: "Cost",
+    colQuota: "Quota",
+    tok: "tok",
     unknown: "unknown",
-    why: "Why",
-    current: "same model as the current thread — delegation is optional",
+    current: "current thread",
     belowThreshold: "BELOW THRESHOLD",
     none: "No suitable executor. Check quotas, enabled providers and policy.",
     noneAvailable:
       "No suitable executor: orchestrator_capabilities returned no model that can run a child task. " +
       "Check that providers are connected and signed in in T3 Code.",
-    ask: "Reply “ok” (option 1), an option number, or your own choice (model + effort).",
+    choice: "Your choice",
+    ok: "“ok” (#1)",
+    own: "own `model + effort`",
     askNone: "Pick a model and effort yourself, or cancel the task.",
     warnings: "Warnings",
   },
 };
 
-function line(c: Candidate, t: (typeof T)["ru"]): string {
-  const quota = c.pool.known ? `${pct(c.pool.remaining)} → ~${pct(c.pool.remaining_after)}` : t.unknown;
+function topBlock(c: Candidate, t: (typeof T)["ru"]): string {
+  const icon = quotaIcon(c);
+  const quota = c.pool.known
+    ? `${icon} ${c.pool.label} **${pct(c.pool.remaining)} → ~${pct(c.pool.remaining_after)}**`
+    : `${icon} ${c.pool.label}: ${t.unknown}`;
   const flags = [
     c.below_threshold ? `⚠️ ${t.belowThreshold}` : "",
-    c.same_as_current ? `(${t.current})` : "",
-  ].filter(Boolean).join(" ");
-  // The number shown is the candidate's real `rank`, the same one approve_executor takes.
-  return `${c.rank}. ${c.provider} · **${c.label}** · effort **${c.effort}** — fit ${fit(c.fit)} · ~${fmtTokens(c.est_tokens)} ${t.tokens} (${usd(c.est_api_usd)} ${t.api}) · ${t.quota} ${c.pool.label}: ${quota}${flags ? " " + flags : ""}`;
+    c.same_as_current ? `*(${t.current})*` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const lines = [
+    `> ### ★ ${c.rank}. ${c.label} · \`${c.effort}\` *(${c.provider})*${flags ? " " + flags : ""}`,
+    `> **Fit \`${fit(c.fit)}\`** · \`${usd(c.est_api_usd)}\` (~${fmtTokens(c.est_tokens)} ${t.tok}) · ${quota}`,
+  ];
+  for (const r of c.reasons) lines.push(`> - ${r}`);
+  return lines.join("\n");
+}
+
+function altRow(c: Candidate, t: (typeof T)["ru"]): string {
+  const icon = quotaIcon(c);
+  const quota = c.pool.known ? `${icon} ${pct(c.pool.remaining)} → ~${pct(c.pool.remaining_after)}` : `${icon} ${t.unknown}`;
+  const currentTag = c.same_as_current ? ` · ${t.current}` : "";
+  const fitCell = `${fit(c.fit)}${c.below_threshold ? " ⚠️" : ""}`;
+  // First cell uses the candidate's real `rank`, the same one approve_executor takes.
+  return `| **${c.rank}** | ${c.label} *(${c.provider}${currentTag})* | \`${c.effort}\` | ${fitCell} | ${usd(c.est_api_usd)} | ${quota} |`;
 }
 
 export function renderCard(cfg: RouterConfig, rec: Recommendation): string {
   const t = T[cfg.language];
-  const out: string[] = [];
+  const sections: string[] = [];
   const task = rec.task;
-  out.push(`**${t.task}:** ${task.task_type} · ${task.size} · ${t.risk} ${task.risk} (${t.threshold} ${rec.threshold})`);
+  sections.push(`#### 🎯 \`${task.task_type}\` · \`${task.size}\` · ${t.risk} \`${task.risk}\` (${t.threshold} \`${rec.threshold}\`)`);
+
   if (!rec.candidates.length) {
-    out.push(task.available !== undefined && !task.available.length ? t.noneAvailable : t.none);
+    sections.push(task.available !== undefined && !task.available.length ? t.noneAvailable : t.none);
   } else {
     const [top, ...alts] = rec.candidates;
-    out.push(`**${t.recommend}:** ${line(top, t)}`);
-    if (top.reasons.length) out.push(`${t.why}: ${top.reasons.join("; ")}.`);
+    sections.push(topBlock(top, t));
     if (alts.length) {
-      out.push(`**${t.alternatives}:**`);
-      for (const c of alts) out.push(line(c, t));
+      const table = [
+        `**${t.alternatives}:**`,
+        `| # | ${t.colModel} | ${t.colEffort} | ${t.colFit} | ${t.colCost} | ${t.colQuota} |`,
+        `|---|---|---|---|---|---|`,
+        ...alts.map((c) => altRow(c, t)),
+      ].join("\n");
+      sections.push(table);
     }
   }
-  if (rec.warnings.length) out.push(`**${t.warnings}:** ${rec.warnings.join(" ")}`);
-  out.push(rec.candidates.length ? t.ask : t.askNone);
-  return out.join("\n");
+
+  if (rec.warnings.length === 1) {
+    sections.push(`⚠️ *${rec.warnings[0]}*`);
+  } else if (rec.warnings.length > 1) {
+    sections.push([`⚠️ **${t.warnings}:**`, ...rec.warnings.map((w) => `- ${w}`)].join("\n"));
+  }
+
+  if (rec.candidates.length) {
+    const alts = rec.candidates.slice(1);
+    const parts = [t.ok, ...(alts.length ? [alts.map((c) => `\`${c.rank}\``).join(" / ")] : []), t.own];
+    sections.push(`**${t.choice}:** ${parts.join(" · ")}`);
+  } else {
+    sections.push(t.askNone);
+  }
+
+  return sections.join("\n\n");
 }

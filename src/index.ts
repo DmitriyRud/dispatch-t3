@@ -10,6 +10,7 @@ import { syncPools, type SyncResult } from "./usage.ts";
 import { maybeRefreshCatalog, refreshStatus, runRefresh } from "./autorefresh.ts";
 import { readCatalog } from "./catalog.ts";
 import { unknownAvailable } from "./changes.ts";
+import { readPromptCoverage } from "./coverage.ts";
 import type { DecisionRecord } from "./store.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
@@ -425,6 +426,7 @@ server.registerTool(
     title: "Routing statistics",
     description:
       "Decision, approval and attempt counts, user overrides (approvals whose choice is not the first candidate), outcomes, " +
+      "pilot coverage counts from the Claude Code hook, " +
       "total API-equivalent spend, cost per task (all attempts + orchestrator, grouped by risk × size, observed quota change separately), " +
       "shadow-mode comparisons and success statistics per instance × model × effort × task type × risk. " +
       "With decision_id: the full cost breakdown of that one task.",
@@ -450,6 +452,7 @@ server.registerTool(
       return text({
         ...summary,
         user_overrides: a.alternative + a.custom + a.declined,
+        coverage: readPromptCoverage(paths.stateDir, summary.decisions),
         task_cost_by_risk_and_size: aggregateTaskCosts(store.taskCosts()),
         shadow: store.shadowSummary(),
         data_versions: store.dataVersions(),

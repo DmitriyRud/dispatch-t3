@@ -6,7 +6,7 @@
 language: ru            # ru | en — language of the approval card
 profile: balanced       # economy | balanced | quality
 options_format: array   # array -> [{id, value}] (T3 Code modelSelection format); object -> {id: value}
-data_stale_after_days: 45
+data_stale_after_days: 90
 
 # Remaining quota is read automatically for pools with `usage_source` (see docs/DATA_SOURCES.md):
 #   claude_code — the local Claude Code login (macOS Keychain or ~/.claude/.credentials.json) → Anthropic usage API
@@ -358,5 +358,5 @@ models:
     enabled: false                               # requires Google AI Ultra
     prior: 0.96
     efforts: [low, medium, high]
-    price: { input: 4.0, output: 20.0 }
+    price: { input: 2.0, output: 10.0 }
     capabilities: [vision, long_context, terminal]
