@@ -168,7 +168,11 @@ describe("scoring", () => {
   it("П2: the card numbers options by their real rank", () => {
     const rec = route({ ...bugfix, task_type: "feature", size: "medium" });
     assert.ok(rec.candidates.length >= 2);
-    for (const c of rec.candidates) assert.match(rec.card_markdown, new RegExp(`^(\\*\\*[^*]+:\\*\\* )?${c.rank}\\. ${c.provider} · \\*\\*${c.label}\\*\\*`, "m"));
+    const [top, ...alts] = rec.candidates;
+    assert.match(rec.card_markdown, new RegExp(`★ ${top.rank}\\. ${top.label} · \`${top.effort}\` \\*\\(${top.provider}`));
+    for (const c of alts) {
+      assert.match(rec.card_markdown, new RegExp(`^\\| \\*\\*${c.rank}\\*\\* \\| ${c.label} \\*\\(${c.provider}`, "m"));
+    }
   });
 
   it("П4: same_as_current requires matching instance, model and effort", () => {
@@ -258,8 +262,10 @@ describe("У2: full precision while ranking", () => {
     assert.ok(rec.candidates.some((c) => unrounded(c.fit)), "some fit has more than 2 decimals");
     assert.ok(rec.candidates.some((c) => unrounded(c.est_api_usd)));
     for (let i = 1; i < rec.candidates.length; i++) assert.ok(rec.candidates[i - 1].utility >= rec.candidates[i].utility);
-    for (const c of rec.candidates) assert.match(rec.card_markdown, new RegExp(`fit ${Math.round(c.fit * 100) / 100} `));
-    assert.doesNotMatch(rec.card_markdown, /fit \d\.\d{3,}/);
+    const [top, ...alts] = rec.candidates;
+    assert.match(rec.card_markdown, new RegExp(`Fit \`${Math.round(top.fit * 100) / 100}\``));
+    for (const c of alts) assert.match(rec.card_markdown, new RegExp(`\\| ${Math.round(c.fit * 100) / 100}( ⚠️)? \\|`));
+    assert.doesNotMatch(rec.card_markdown, /Fit `\d\.\d{3,}`|\| \d\.\d{3,}( ⚠️)? \|/);
   });
 });
 

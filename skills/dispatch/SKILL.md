@@ -1,12 +1,13 @@
 ---
 name: dispatch
-description: Use at the START of every new coding task, before reading code or editing files. Calls the Dispatch MCP server (dispatch-t3) to pick provider, model and minimal effort, shows the approval card and waits for the user's "ok". Not for follow-up messages inside an ongoing task.
+description: Use at the START of EVERY new task (coding, UI/design, architecture, planning, research, docs, review, or choosing a model), before reading code, editing files, or recommending a model yourself. Calls the Dispatch MCP server (dispatch-t3) to pick provider, model and minimal effort, shows the approval card and waits for the user's "ok". Not for follow-up messages inside an ongoing task.
 ---
 
 # Dispatch
 
 ## When
-- The user gives a **new** task (new goal, new bug, new feature).
+- The user gives a **new** task of any kind (code, UI/design, planning, architecture, research, docs, review, or asking which model/executor to use).
+- Never recommend a model from memory — always call `recommend_executor` so real benchmarks and live subscription limits are used.
 - NOT for clarifications, "continue", answers to your questions, or approvals.
 - Skip routing if the user already named a model/effort explicitly — just follow it.
 
@@ -16,18 +17,18 @@ description: Use at the START of every new coding task, before reading code or e
    - `size`: small (1–2 files) | medium (up to ~10) | large (more, or unclear scope)
    - `risk`: low | normal | high (security, auth, payments, migrations, prod config, irreversible ops)
    - `needs`: vision (screenshots/images) | long_context (huge files/logs) | terminal
-2. If T3 Code tools are available, call `orchestrator_capabilities` and collect runnable
+2. If T3 Code tools are available, call `orchestrator_capabilities` (in Claude Code: `mcp__t3-code__orchestrator_capabilities`, load via `ToolSearch` if deferred — T3 tools may load late, so try the exact name before treating it as absent) and collect runnable
    models (`canRunChildTask: true`) as `available: [{providerInstanceId, model, driverKind}]`.
    Pass `available: []` if it returned nothing runnable; omit `available` only if the tool does not exist.
 3. Call `recommend_executor` with the classification, `available` and `current`
    (provider instance, model **and effort** of this thread).
-4. Show `card_markdown` **verbatim**. **Stop and wait** for the user's answer.
+4. Show `card_markdown` **verbatim** (do not paraphrase or reformat). **Stop and wait** for the user's answer.
 5. Call `approve_executor` with the `decision_id` and the answer: "ok" → `rank: 1`;
    a number → that `rank` (the card shows real ranks); own choice → `model_key` + `effort`;
    refusal → `declined: true`.
 6. Run what `approve_executor` returned:
    - `same_as_current: true` → do the work in this thread;
-   - otherwise → `delegate_task` with the returned `target` **exactly as returned**
+   - otherwise → call `delegate_task` (`mcp__t3-code__delegate_task` — retry `ToolSearch` now even if `orchestrator_capabilities` was not loaded on step 2, since T3 tools may load late) with the returned `target` **exactly as returned**
      (always with `options`; never rely on inherited effort);
    - delegation unavailable → ask the user to switch the thread model/effort manually.
 7. When the attempt ends, call `log_outcome` (decision_id, outcome) once. Repeating it is safe.

@@ -8,8 +8,9 @@ import { CATALOG_SCHEMA, emptyCatalog, readCatalog, setCatalogField, writeCatalo
 import { ROOT, buildConfig, validateConfig } from "../src/config.ts";
 
 const now = new Date("2026-11-19T12:00:00Z");
-const yaml = () => parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
-const bench = parse(readFileSync(join(ROOT, "config", "benchmarks.yaml"), "utf8"));
+const FIXTURES = join(ROOT, "test", "fixtures", "config");
+const yaml = () => parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8"));
+const bench = parse(readFileSync(join(FIXTURES, "benchmarks.yaml"), "utf8"));
 const loaded = (catalog: Catalog, errors: string[] = []) => ({ path: "/x/catalog.json", catalog, errors });
 const build = (raw: any, catalog: Catalog) => buildConfig(raw, bench, loaded(catalog), now);
 const model = (cfg: ReturnType<typeof build>, key: string) => cfg.models.find((m) => m.key === key)!;

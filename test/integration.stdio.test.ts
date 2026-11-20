@@ -74,7 +74,7 @@ describe("stdio integration", () => {
     const rec = await call("recommend_executor", feature);
     const second = rec.candidates.find((c: any) => c.rank === 2);
     assert.ok(second, "card has a second option");
-    assert.match(rec.card_markdown, new RegExp(`^2\\. .*${second.label}`, "m"));
+    assert.match(rec.card_markdown, new RegExp(`^\\| \\*\\*2\\*\\* \\| ${second.label}`, "m"));
 
     const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 2 });
     assert.equal(approved.choice, "alternative");
