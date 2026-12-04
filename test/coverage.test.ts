@@ -93,6 +93,24 @@ describe("pilot coverage counter (hook + readPromptCoverage)", () => {
     }
   });
 
+  it("skips reminder and marks routable: false for [dispatch:delegated] child prompts", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dispatch-cov-"));
+    try {
+      const out = runHook(
+        { prompt: "[dispatch:delegated] Implement the pagination fix and add unit tests for boundary pages", session_id: "child-1" },
+        { DISPATCH_STATE_DIR: dir, DISPATCH_HOOK_LOG: undefined },
+      );
+      assert.equal(out, "");
+      const cov = readPromptCoverage(dir, 0);
+      assert.equal(cov.total_prompts, 1);
+      assert.equal(cov.routable_prompts, 0);
+      assert.equal(cov.routable_sessions, 0);
+      assert.equal(cov.skipped_short_prompts, 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("skips malformed lines gracefully and deduplicates sessions", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-cov-"));
     try {

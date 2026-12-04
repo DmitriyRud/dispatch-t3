@@ -64,6 +64,11 @@ export interface ProviderConfig {
   effort_values: Partial<Record<Effort, string>>;
   /** Whether a thread on this provider can act as orchestrator (call delegate_task). */
   can_orchestrate: boolean;
+  /**
+   * When true and this provider is omitted from a non-empty `available` list, infer its runnable
+   * models from the local T3 Code snapshot, live hub quota, or T3 Code settings.json (unverified).
+   */
+  availability_fallback?: boolean;
   /** Added from a T3 Code snapshot (not in YAML): a copy of the YAML provider with the same driver_kind. */
   auto_instance?: boolean;
 }
@@ -277,10 +282,14 @@ export interface DataVersion {
   catalog_updated_at?: string;
 }
 
+export type AvailabilityState = "verified" | "inferred" | "unverified";
+
 export interface AvailableModel {
   providerInstanceId: string;
   model: string;
   driverKind?: string;
+  /** Default is "verified" (from orchestrator_capabilities); augmented entries may be "inferred" or "unverified". */
+  availability?: AvailabilityState;
 }
 
 export interface TaskInput {
@@ -347,8 +356,8 @@ export interface Candidate {
   reasons: string[];
   /** True only when instance, model and effort of the current thread are all known and match. */
   same_as_current: boolean;
-  /** verified: confirmed by `available` from orchestrator_capabilities; unverified: `available` was not passed. */
-  availability: "verified" | "unverified";
+  /** verified: confirmed by orchestrator_capabilities; inferred: from local snapshot/hub; unverified: not checked. */
+  availability: AvailabilityState;
 }
 
 export interface Recommendation {

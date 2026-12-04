@@ -115,6 +115,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       effort_option_id: p.effort_option_id,
       effort_values: p.effort_values ?? {},
       can_orchestrate: p.can_orchestrate !== false,
+      ...(p.availability_fallback === true ? { availability_fallback: true } : {}),
     };
   }
   const pools: Record<string, PoolConfig> = {};

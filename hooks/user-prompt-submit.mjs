@@ -24,7 +24,7 @@ const shortHash = (value) =>
     ? createHash("sha256").update(value).digest("hex").slice(0, 12)
     : undefined;
 
-function logEvent(routable, payload) {
+function logEvent(routable, payload, extra = {}) {
   if (process.env.DISPATCH_HOOK_LOG === "0") return;
   try {
     const dir = resolveStateDir();
@@ -33,6 +33,7 @@ function logEvent(routable, payload) {
       ts: new Date().toISOString(),
       source: "claude_hook",
       routable,
+      ...extra,
     };
     const sessionHash = shortHash(payload.session_id);
     const cwdHash = shortHash(payload.cwd);
@@ -55,6 +56,10 @@ process.stdin.on("end", () => {
     process.exit(0);
   }
   const prompt = String(payload?.prompt ?? "");
+  if (/\[dispatch:delegated\]/i.test(prompt)) {
+    logEvent(false, payload ?? {}, { delegated: true });
+    process.exit(0);
+  }
   const p = prompt.trim().toLowerCase();
   const isShortReply = p.length < 25 || /^(ок|ok|да|yes|нет|no|\d+|продолж|continue|go)\b/.test(p);
   logEvent(!isShortReply, payload ?? {});

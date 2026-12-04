@@ -145,6 +145,7 @@ providers:
     effort_option_id: thought_level            # T3 Code snapshot (agy 1.5.12): `thought_level`, role reasoning; UI: Low/Medium/High/Extra
     effort_values: { low: low, medium: medium, high: high, xhigh: xhigh }   # "Extra" = xhigh (verified 2026-11-19)
     can_orchestrate: false                     # t3code #37911: delegate_task may be dropped in Antigravity threads
+    availability_fallback: true                # recover models from T3 snapshot / hub / settings.json if omitted from available
 
 # Subscription usage pools. window_budget_usd = rough API-equivalent $ a window absorbs.
 # These are starting guesses — calibrate with update_quota + log_outcome over a week.
@@ -153,13 +154,13 @@ pools:
     label: ChatGPT Plus
     windows: 5h + weekly
     reserve: 0.15
-    window_budget_usd: 6
+    window_budget_usd: 100                         # calibrated 2026-12-04: n=6, median $128, ratio $138 (conservative)
     usage_source: [codex, t3_snapshot]
   claude-pro:
     label: Claude Pro
     windows: 5h + weekly
     reserve: 0.15
-    window_budget_usd: 5
+    window_budget_usd: 28                          # calibrated 2026-12-04: n=14, median $26.9, ratio $32.1
     usage_source: [claude_code, t3_snapshot]
   # Antigravity meters Gemini, Gemini Argon, Gemini Carbon and partner models (Claude, GPT) in separate buckets;
   # T3 Code reports each bucket as a window with the bucket id (gemini-argon-…, 3p-…).
@@ -167,7 +168,7 @@ pools:
     label: Google AI Pro (Antigravity)
     windows: 5h refresh + weekly
     reserve: 0.10
-    window_budget_usd: 5
+    window_budget_usd: 30                          # preliminary 2026-12-04: n=2, min $42.4, ratio $56.4
     usage_source: [antigravity_hub, t3_snapshot]   # local agy hub first; T3 Code snapshot if the hub is not running
     usage_models: ["Gemini*", "Orchestrator (Neon)", "!Gemini 4 Argon*", "!Gemini 4 Carbon*"]   # 5h bucket: Neon, Hydrogen, Flash
     usage_windows: ["gemini-*", "!gemini-argon-*", "!gemini-carbon-*"]
@@ -175,7 +176,7 @@ pools:
     label: Google AI Pro — Gemini 4 Argon
     windows: weekly only (separate bucket)
     reserve: 0.20
-    window_budget_usd: 15
+    window_budget_usd: 15                          # 1 sample ($102) on 2026-12-04; needs more data
     usage_source: [antigravity_hub, t3_snapshot]
     usage_models: ["Gemini 4 Argon*", "Orchestrator (Argon)"]
     usage_windows: ["gemini-argon-*"]
