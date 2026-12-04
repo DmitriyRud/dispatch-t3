@@ -146,6 +146,20 @@ export function resolveInstance(
   return byDriver ? byDriver.providerInstanceId : null;
 }
 
+function resolveAvailability(
+  m: ModelConfig,
+  p: ProviderConfig,
+  task: Pick<TaskInput, "available">,
+  instanceId: string,
+): Candidate["availability"] {
+  if (task.available === undefined) return "unverified";
+  const slugs = new Set([m.model, ...Object.values(m.effort_slugs ?? {})]);
+  const match =
+    task.available.find((a) => slugs.has(a.model) && a.providerInstanceId === instanceId) ??
+    task.available.find((a) => slugs.has(a.model) && a.driverKind === p.driver_kind);
+  return match?.availability ?? "verified";
+}
+
 /** Estimated tokens and API-equivalent USD of one attempt of model `m` at `effort`. */
 export function estimateCost(cfg: RouterConfig, m: ModelConfig, size: TaskInput["size"], effort: Effort) {
   const tokens = Math.round(cfg.est_tokens[size] * cfg.effort_token_multiplier[effort]);
@@ -250,7 +264,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
         pool: { key: m.pool, label: pool.label, remaining: pool.remaining, known: pool.known, remaining_after: Math.max(0, pool.remaining - share), margin },
         evidence: { measured: base.measured, imputed: base.imputed, stale, learned },
         same_as_current: sameAsCurrent(task.current, instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
-        availability: task.available === undefined ? "unverified" : "verified",
+        availability: resolveAvailability(m, p, task, instanceId),
         pressure,
         imputedShare: base.imputedShare,
         share,

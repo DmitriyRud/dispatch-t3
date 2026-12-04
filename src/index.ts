@@ -10,6 +10,7 @@ import { syncPools, type SyncResult } from "./usage.ts";
 import { maybeRefreshCatalog, refreshStatus, runRefresh } from "./autorefresh.ts";
 import { readCatalog } from "./catalog.ts";
 import { unknownAvailable } from "./changes.ts";
+import { augmentAvailable } from "./availability.ts";
 import { readPromptCoverage } from "./coverage.ts";
 import type { DecisionRecord } from "./store.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
@@ -78,12 +79,14 @@ server.registerTool(
       const synced = await autoSync(c);
       maybeRefreshCatalog(c, paths.catalog); // Д5: background, applies from the next call
       const now = new Date();
-      const rec = routeTask(c, input, {
+      const pools = poolStatuses(c, store.readState(), now);
+      const augmented = augmentAvailable(c, input.available, { pools, now });
+      const rec = routeTask(c, { ...input, available: augmented.available }, {
         now,
-        pools: poolStatuses(c, store.readState(), now),
+        pools,
         stats: buildStats(store.outcomeRows()),
       });
-      rec.warnings.push(...syncWarnings(synced), ...c.catalog.warnings, ...refreshStatus(c, paths.catalog, now).warnings);
+      rec.warnings.push(...augmented.warnings, ...syncWarnings(synced), ...c.catalog.warnings, ...refreshStatus(c, paths.catalog, now).warnings);
       // Д4: a model T3 Code can run that neither the config nor the last refresh_catalog knows.
       const unknown = unknownAvailable(input.available, c.providers, c.models, readCatalog(paths.catalog).catalog, c.catalog_sync.ignore_models);
       if (unknown.length)
@@ -147,7 +150,15 @@ server.registerTool(
       const result = store.attempts(input.decision_id).some((a) => a.outcome)
         ? planEscalation(c, store, decision, input, new Date())
         : approve(c, store, decision, input, new Date());
-      return "error" in result ? fail(result.error) : text(result);
+      if ("error" in result) return fail(result.error);
+      if (result.choice === "declined") return text(result);
+      return text({
+        ...result,
+        ...(result.same_as_current ? {} : { delegate_prefix: "[dispatch:delegated]" }),
+        next_step: result.same_as_current
+          ? "Execute the task in this thread, then call log_outcome(decision_id, outcome) BEFORE your final reply."
+          : "Prefix the delegate_task prompt with '[dispatch:delegated]' (so the child skips routing), pass target verbatim, and call log_outcome(decision_id, outcome) BEFORE sending the final result to the user.",
+      });
     } catch (e) {
       return fail((e as Error).message);
     }
