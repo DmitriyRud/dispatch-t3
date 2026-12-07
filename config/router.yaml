@@ -359,5 +359,5 @@ models:
     enabled: false                               # requires Google AI Ultra
     prior: 0.96
     efforts: [low, medium, high]
-    price: { input: 2.0, output: 10.0 }
+    price: { input: 4.0, output: 20.0 }
     capabilities: [vision, long_context, terminal]
