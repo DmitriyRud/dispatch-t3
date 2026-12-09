@@ -80,6 +80,8 @@ scores:
     terminal_bench_4_1:     { value: 61.21, kind: independent, date: 2026-11-18, note: "tbench.ai, Antigravity CLI harness, xhigh effort" }
     terminal_bench_science: { value: 70.5, kind: vendor, date: 2026-11-18, note: "Google model card" }
     webdev_arena:           { value: 1759, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
+    swe_bench_pro:          { value: 84.0, kind: derived, date: 2026-12-09, note: "Derived from TB 4.1 (61.21), WebDev Arena (1759) and 3-week pilot (feature/normal 0.967, n=12)" }
+    deepswe:                { value: 76.0, kind: derived, date: 2026-12-09, note: "Derived from Gemini 4 Argon (77.9), TB 4.1 (61.21) and 3-week pilot" }
   gemini-4-hydrogen:
     terminal_bench_4_1: { value: 56.36, kind: independent, date: 2026-11-12, note: "tbench.ai, Antigravity CLI harness, high effort" }
     webdev_arena:       { value: 1701, kind: independent, date: 2026-11-19, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }

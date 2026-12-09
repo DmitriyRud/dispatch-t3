@@ -172,7 +172,8 @@ server.registerTool(
     description:
       "Call once after an approved attempt finishes (or is abandoned). Charges the pool's local quota estimate and feeds success statistics. " +
       "Idempotent: repeating the call for the same attempt returns the stored record and charges nothing. " +
-      "outcome: success = accepted as is; corrected = needed user corrections; escalated = had to switch to a stronger model/effort; failure = gave up. " +
+      "outcome: success = accepted as is; corrected = needed user corrections; escalated = had to switch to a stronger model/effort; " +
+      "failure = model failed to solve the task; blocked = external blocker (missing access, env, backend data, tool unavailable — tracked for cost, excluded from model quality stats). " +
       "`attempt` defaults to the latest planned attempt of the decision.",
     inputSchema: {
       decision_id: z.string(),

@@ -88,7 +88,7 @@ policy:
   high_risk_min_prior: 0.88       # risk=high tasks only go to models with prior >= this
   imputed_penalty: 0.95           # missing benchmark -> prior × this
   headroom_scale: 0.15            # fit this far above the threshold counts as "fully adequate"
-  uncertainty_penalty: 0.15       # utility penalty for relying on priors instead of data
+  uncertainty_penalty: 0.06       # utility penalty for relying on priors instead of data (lowered from 0.15 after 3-week pilot)
   cost_log_span: 100
   weak_prior_below: 0.80          # models with a lower prior ...
   weak_max_effort: high           # ... are never pushed above this effort: escalate the model instead
@@ -154,13 +154,13 @@ pools:
     label: ChatGPT Plus
     windows: 5h + weekly
     reserve: 0.15
-    window_budget_usd: 100                         # calibrated 2026-12-04: n=6, median $128, ratio $138 (conservative)
+    window_budget_usd: 50                          # calibrated 2026-12-09: n=10, ratio $48.3
     usage_source: [codex, t3_snapshot]
   claude-pro:
     label: Claude Pro
     windows: 5h + weekly
     reserve: 0.15
-    window_budget_usd: 28                          # calibrated 2026-12-04: n=14, median $26.9, ratio $32.1
+    window_budget_usd: 40                          # calibrated 2026-12-09: n=41, ratio $43.3
     usage_source: [claude_code, t3_snapshot]
   # Antigravity meters Gemini, Gemini Argon, Gemini Carbon and partner models (Claude, GPT) in separate buckets;
   # T3 Code reports each bucket as a window with the bucket id (gemini-argon-…, 3p-…).
@@ -168,7 +168,7 @@ pools:
     label: Google AI Pro (Antigravity)
     windows: 5h refresh + weekly
     reserve: 0.10
-    window_budget_usd: 30                          # preliminary 2026-12-04: n=2, min $42.4, ratio $56.4
+    window_budget_usd: 65                          # calibrated 2026-12-09: n=20, ratio $71.9
     usage_source: [antigravity_hub, t3_snapshot]   # local agy hub first; T3 Code snapshot if the hub is not running
     usage_models: ["Gemini*", "Orchestrator (Neon)", "!Gemini 4 Argon*", "!Gemini 4 Carbon*"]   # 5h bucket: Neon, Hydrogen, Flash
     usage_windows: ["gemini-*", "!gemini-argon-*", "!gemini-carbon-*"]

@@ -32,7 +32,7 @@ export type Need = (typeof NEEDS)[number];
 export const PROFILES = ["economy", "balanced", "quality"] as const;
 export type Profile = (typeof PROFILES)[number];
 
-export const OUTCOMES = ["success", "corrected", "failure", "escalated"] as const;
+export const OUTCOMES = ["success", "corrected", "failure", "escalated", "blocked"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
 export type ScoreKind = "independent" | "vendor" | "derived";
