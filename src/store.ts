@@ -1,9 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
+import {
+  OUTCOME_SCORE,
+  type DetailedOutcomeRow,
+  type FailureRowForCleanup,
+} from "./learning.ts";
 import { statsKey } from "./router.ts";
 import type { Candidate, DataVersion, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig, ShadowInfo } from "./types.ts";
 import { remainingFromWindows } from "./usage.ts";
+
+export { OUTCOME_SCORE };
 
 // node:sqlite is still flagged experimental in Node 22 and prints a warning on load; the server
 // talks MCP over stdout, so the warning is harmless, but it is noise in logs and tests. Silence only that one.
@@ -141,13 +148,37 @@ export type PlannedAttempt = Pick<
   "model_key" | "family" | "pool" | "providerInstanceId" | "model" | "effort" | "task_type" | "risk" | "target"
 >;
 
-/** Quality score per outcome; `blocked` is intentionally absent so external blockers never penalise model stats. */
-export const OUTCOME_SCORE: Partial<Record<Outcome, number>> = {
-  success: 1,
-  corrected: 0.6,
-  escalated: 0.2,
-  failure: 0,
-};
+export interface EvalDecisionRow {
+  decision_id: string;
+  created_at: string;
+  task: Recommendation["task"];
+  profile: string;
+  threshold: number;
+  candidates: Candidate[];
+  excluded: Recommendation["excluded"];
+  approval_choice: Choice | null;
+  approval_model_key: string | null;
+  approval_effort: Effort | null;
+}
+
+export interface EvalAttemptRow {
+  attempt_id: string;
+  decision_id: string;
+  attempt_no: number;
+  created_at: string;
+  finished_at: string | null;
+  model_key: string;
+  family: string;
+  pool: string;
+  providerInstanceId: string;
+  model: string;
+  effort: Effort;
+  task_type: string;
+  risk: string;
+  outcome: Outcome;
+  api_usd: number | null;
+  note: string | null;
+}
 
 export const attemptId = (decisionId: string, n: number) => `${decisionId}#${n}`;
 
@@ -481,6 +512,79 @@ export class Store {
     return this.db
       .prepare("SELECT providerInstanceId, model, effort, task_type, risk, outcome FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL")
       .all() as StatsRow[];
+  }
+
+  /** Finished executor attempts with timestamps, as input for `buildBayesianStats`. */
+  outcomeRowsDetailed(): DetailedOutcomeRow[] {
+    return this.db
+      .prepare(
+        `SELECT providerInstanceId, model, effort, task_type, risk, outcome, created_at, finished_at
+         FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL
+         ORDER BY COALESCE(finished_at, created_at), attempt_no`,
+      )
+      .all() as DetailedOutcomeRow[];
+  }
+
+  /** Executor attempts currently logged with `outcome = 'failure'`, for Phase 8 technical-failure cleanup. */
+  failureAttempts(): FailureRowForCleanup[] {
+    return this.db
+      .prepare(
+        `SELECT attempt_id, decision_id, created_at, model_key, effort, task_type, risk, note
+         FROM attempts WHERE role = 'executor' AND outcome = 'failure'
+         ORDER BY created_at, attempt_no`,
+      )
+      .all() as unknown as FailureRowForCleanup[];
+  }
+
+  /** Atomically reclassifies the given `failure` executor attempts to `blocked` (preserves cost and notes). */
+  reclassifyFailuresToBlocked(attemptIds: string[]): number {
+    if (!attemptIds.length) return 0;
+    return this.tx(() => {
+      const stmt = this.db.prepare(
+        "UPDATE attempts SET outcome = 'blocked' WHERE attempt_id = ? AND role = 'executor' AND outcome = 'failure'",
+      );
+      let updated = 0;
+      for (const id of attemptIds) {
+        const res = stmt.run(id);
+        updated += Number(res.changes ?? 0);
+      }
+      return updated;
+    });
+  }
+
+  /** Full chronological decision/approval/attempt dataset for walk-forward Phase 8 historical eval. */
+  evalDataset(): { decisions: EvalDecisionRow[]; attempts: EvalAttemptRow[] } {
+    const dRows = this.db
+      .prepare(
+        `SELECT d.decision_id, d.created_at, d.task, d.profile, d.threshold, d.candidates, d.excluded,
+                a.choice AS approval_choice, a.model_key AS approval_model_key, a.effort AS approval_effort
+         FROM decisions d
+         LEFT JOIN approvals a ON a.decision_id = d.decision_id
+         ORDER BY d.created_at`,
+      )
+      .all() as Row[];
+    const decisions: EvalDecisionRow[] = dRows.map((r) => ({
+      decision_id: r.decision_id,
+      created_at: r.created_at,
+      task: parse(r.task, {} as Recommendation["task"]),
+      profile: r.profile ?? "balanced",
+      threshold: typeof r.threshold === "number" ? r.threshold : 0.8,
+      candidates: parse(r.candidates, []),
+      excluded: parse(r.excluded, []),
+      approval_choice: (r.approval_choice ?? null) as Choice | null,
+      approval_model_key: r.approval_model_key ?? null,
+      approval_effort: (r.approval_effort ?? null) as Effort | null,
+    }));
+    const attempts = this.db
+      .prepare(
+        `SELECT attempt_id, decision_id, attempt_no, created_at, finished_at,
+                model_key, family, pool, providerInstanceId, model, effort, task_type, risk, outcome, api_usd, note
+         FROM attempts
+         WHERE role = 'executor' AND outcome IS NOT NULL
+         ORDER BY COALESCE(finished_at, created_at), attempt_no`,
+      )
+      .all() as unknown as EvalAttemptRow[];
+    return { decisions, attempts };
   }
 
   /** Finished attempts with cost/quota/token fields, joined with decision size for Phase 6 forecasts and calibration. */

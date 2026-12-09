@@ -2,7 +2,7 @@
 
 Живой план работ с текущим статусом, нужен, чтобы продолжать работу в новых сессиях. Продуктовая дорожная карта по версиям лежит в [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Обновлено:** 2026-12-09 · **Текущая фаза:** 7 (Путь А выполнен, дизайн-план Пути Б готов; далее — 8 или 9)
+**Обновлено:** 2026-12-09 · **Текущая фаза:** 8 выполнена (далее — фаза 9: перевод на английский)
 
 ## Контекст
 
@@ -13,7 +13,7 @@
 - **Локальные документы вне git:** `autopilot.md` (постановка задачи, риски, критерии успеха MVP) и `audit.md` (аудит перед пилотом от 2026-11-19). Оба есть только в локальной папке и исключены в `.gitignore`. Все находки аудита перенесены ниже.
 - **Правила для агентов:** в корне лежит `AGENTS.md` (язык, git, персональные данные, Node). Его читают Codex и Antigravity; Claude Code видит те же правила через свою память.
 - **Язык:** общение и документация пока на русском. После пилота весь проект переводится на английский (фаза 9).
-- **Окружение:** Node ≥ 22.18. Версия задана в `.nvmrc`, переключаться так: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Полная проверка: `npm run check` (typecheck, validate, тесты; сейчас 190 тестов проходят).
+- **Окружение:** Node ≥ 22.18. Версия задана в `.nvmrc`, переключаться так: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Полная проверка: `npm run check` (typecheck, validate, тесты; сейчас 205 тестов проходят).
 
 ## Фазы
 
@@ -27,7 +27,7 @@
 | 5. Пилот | 2–3 недели вместе с контрольной группой задач, выбранных вручную; обучение в теневом режиме | Выполнен критерий готовности (в конце файла) | выполнена |
 | 6. Лимиты и стоимость | Учёт расхода по журналу, прогноз исчерпания окна, резерв под критичные задачи | Прогноз темпа/ETA, автокалибровка бюджетов, динамический резерв и история токенов в скоринге и MCP-инструментах | выполнена |
 | 7. Принудительное исполнение | Виртуальный провайдер «Auto», хук на `delegate_task`, карточка одобрения в UI | Путь А (`PreToolUse`-хук) работает и подключён; дизайн-план Пути Б готов | Путь А выполнен; Путь Б — по решению (PR/форк T3 Code) |
-| 8. Обучение | Байесовское обновление `p_успех`, история в скоринге, собственный eval | — | после ≥ 2–3 недель данных |
+| 8. Обучение | Очистка технических `failure` → `blocked`, байесовское обновление `p_успех`, walk-forward eval и критерий перевода `learning.mode` в `active` | Технические сбои очищены, Brier `p_успех` улучшен, walk-forward eval и ворота готовности покрыты тестами и доступны в `get_stats` и CLI | выполнена |
 | 9. Перевод на английский | Документация, план, CHANGELOG, язык карточки по умолчанию | В репозитории не осталось русского текста, кроме намеренного (`README.ru.md`, русская карточка как опция, распознавание «ок» и «да» в хуке) | после пилота |
 
 **Порядок работ:** фаза 0 → журнал решений → П3 → П2 → П1, П4 → интеграционный тест в CI → У1, У2 → У5 → У3, У4 → фаза 3 (Д1 → Д2, Д3 → Д8 → Д9 → Д4, Д5 → Д6, Д7) → фаза 4 → пилот.
@@ -223,6 +223,22 @@
 - [x] **Путь Б — дизайн-план серверной интеграции в T3 Code:** `docs/T3_INTEGRATION_DESIGN.md` (виртуальный провайдер «Auto», серверный перехват `delegate_task`, нативная UI-карточка через `pendingRequest`, сравнение минимального PR в `pingdotgg/t3code` vs форк).
 - [ ] *(Опционально, внешний шаг)* Открыть RFC/Issue в `pingdotgg/t3code` на `PreDelegateHook` / `routingPolicy` после согласия пользователя на текст.
 
+## Фаза 8. Обучение
+
+- [x] **О1. Очистка старых технических `failure` в `dispatch.db` → `blocked`.**
+  - `classifyTechnicalFailure` и `cleanupTechnicalFailures` (`src/learning.ts`), методы `Store.failureAttempts` / `Store.reclassifyFailuresToBlocked` (`src/store.ts`), CLI `scripts/cleanup-failures.ts` (`npm run cleanup-failures`, по умолчанию `--dry-run`, запись по `--apply`, построчный вывод `--jsonl`).
+  - Классифицирует 6 категорий технических/внешних сбоев (`dispatch_routing`, `tool_unavailable`, `quota_exhausted`, `interrupted`, `permission_or_env`, `missing_prerequisite`), оставляя реальные ошибки моделей как `failure`; стоимость (`api_usd`) сохраняется.
+  - Применено к локальной `~/.dispatch-t3/dispatch.db`: из 22 записей `failure` 19 переведены в `blocked` (`missing_prerequisite=5`, `permission_or_env=4`, `dispatch_routing=4`, `tool_unavailable=3`, `quota_exhausted=2`, `interrupted=1`), 3 реальных сбоя модели оставлены `failure`. Повторный прогон идемпотентен (`matched: 0`).
+- [x] **О2. Иерархическое байесовское обновление `p_успех` по моделям/задачам.**
+  - `src/learning.ts` (`priorSuccessProb`, `buildBayesianStats`, `bayesianCandidateUpdate`, `betaCredibleInterval`, `summarizeBayesianModelTasks`), подключено в `src/router.ts`, `src/config.ts`, `config/router.yaml` (`learning.bayesian`) и `src/index.ts`.
+  - Заменён смещённый прокси `p_success = fit` на калиброванный логистический приор `p₀(fit, threshold)` (`prior_at_threshold: 0.85`, `prior_slope: 8.0`) + бета-биномиальный апостериор с полураспадом по давности (`decay_half_life_days: 60`), leave-cell-out пулингом соседей `(экземпляр × модель × тип задачи)` для `p_success` (`sibling_weight: 0.35`, `sibling_max_n: 5`) и точным 95 % доверительным интервалом.
+  - Корректировка `fit` в `active`-режиме выполняется строго по точной ячейке (при `n ≥ min_outcomes_for_learning`, без смешивания effort/провайдеров/риска) через байесовский остаток `(p_cell − p₀) × fit_adjustment_scale` (0.75): модели, работающие не хуже ожиданий, больше не сваливаются ниже высокого порога.
+- [x] **О3. Walk-forward eval по истории решений и критерий перевода `learning.mode` в `active`.**
+  - `src/eval.ts` (`evaluateHistory`, `evaluateReadiness`, `reconstructPools`), CLI `scripts/eval-learning.ts` (`npm run eval-learning`, поддержка `--json`, `--simulate-cleanup`, построчный `--trace <file.jsonl>`), поля `bayesian_p_success` и `learning_eval` в `get_stats`.
+  - Критерий активации (`learning.activation`, 7 проверок раздельно для `learning.mode` и `learning.expected_cost`): `min_finished_attempts ≥ 100`, `min_learned_cells ≥ 5`, `clean_technical_failures == 0`, `calibration_non_regression` (Brier иерархического байеса ≤ приора), `agreement_non_regression` (Δ ≥ −2 п.п.), `harmful_shift_rate ≤ 25%`, `cost_budget` (≤ 1.10×).
+  - Результат на очищенной `~/.dispatch-t3/dispatch.db` (288 решений, 213 не-`blocked` попыток, 11 обученных ячеек): Brier снизился с `0.0509` (`legacy_fit`) до `0.0308` (`calibrated_prior`) → `0.0306` (`bayesian_cell`) → `0.0302` (`bayesian_hierarchical`, −40.7%); у `bayesian_learning` 23 сдвига, **0 вредных (0.0%)**, 7 совпадений с выбором пользователя, 15 экономичных, стоимость `0.979×`, Δ совпадения −1.47 п.п. — **7/7 проверок пройдены (`recommended_mode: active`)**. `bayesian_expected_cost` не прошёл `agreement_non_regression` (−11.72 п.п.) и `harmful_shift_rate` (28.4%) — остаётся `shadow`. В `config/router.yaml` оставлен `learning.mode: shadow` как безопасное значение по умолчанию для новых установок и тестов.
+- [x] Тесты `test/learning.test.ts` и `test/eval.test.ts` + проверка `get_stats.learning_eval` в `test/integration.stdio.test.ts`.
+
 ## Фаза 9. Перевод на английский
 
 Выполняется после пилота, когда документация устоится. До этого всё пишется на русском.
@@ -239,6 +255,7 @@
 
 ## Журнал сессий
 
+- **2026-12-09 (фаза 8 — обучение).** Реализованы О1–О3 (`src/learning.ts`, `src/eval.ts`, `scripts/cleanup-failures.ts`, `scripts/eval-learning.ts`, `test/learning.test.ts`, `test/eval.test.ts`). Очищена локальная `~/.dispatch-t3/dispatch.db`: 19 из 22 технических `failure` переведены в `blocked` (3 реальных сбоя оставлены `failure`). Внедрено иерархическое бета-биномиальное обновление `p_успех` с калиброванным логистическим приором `p₀(fit, threshold)`, полураспадом по давности и остаточной корректировкой `fit` по точной ячейке. Walk-forward eval на очищенной базе (213 не-`blocked` попыток, 11 обученных ячеек): Brier улучшен с 0.0509 до 0.0302 (−40.7%), `bayesian_learning` прошёл все 7/7 критериев готовности (0/23 вредных сдвигов, стоимость 0.979×, Δ совпадения −1.47 п.п., `recommended_mode: active`); `expected_cost` остаётся `shadow` (28.4% вредных сдвигов). В шипуемом `config/router.yaml` оставлен `learning.mode: shadow` по умолчанию для новых установок. Обновлены `docs/ARCHITECTURE.md` и `README.md`. Фаза 8 закрыта. `npm run check` — 205 тестов.
 - **2026-12-09 (фаза 7 — принудительное исполнение).** Путь А: реализован `PreToolUse`-хук `hooks/pre-delegate-guard.mjs` + `src/guard.ts` (блокирует несогласованный `delegate_task` и скрытую эскалацию по `dispatch.db`, режимы `enforce`/`warn`/`off`), покрыт тестами `test/guard.test.ts`, подключён в `templates/claude/settings.json` и глобально в `~/.claude/settings.json`. Путь Б: написан дизайн-план серверной интеграции в T3 Code (`docs/T3_INTEGRATION_DESIGN.md`). `npm run check` — 190 тестов.
 - **2026-12-09 (фаза 6 — лимиты и стоимость).** Реализованы Л1–Л4 (`src/forecast.ts`, `test/forecast.test.ts`): прогноз исчерпания окна по скользящему темпу (`lookback_hours: 4`, `burn_pressure_multiplier: 1.5`, предупреждение в карточке), автокалибровка `window_budget_usd` по `quota_delta` (`min_budget_samples: 5`), линейное освобождение резерва за 30 минут до сброса окна (`reserve_release_hours: 0.5`), и блендинг `est_tokens` с медианой `actual_tokens`. Выведены в `router_status` и `get_stats`. Фазы 5 и 6 закрыты. `npm run check` — 187 тестов.
 - **2026-12-09 (итог 3 недель пилота, подготовка к фазе 8).** Слит PR #2 (`ef58f99`, срез WebDev Arena 2026-12-04). Итоги за 3 недели: 284 решения, 274 попытки (после фиксов 4 дек — 0% незавершённых на 156 попытках, охват вырос до 69.4%, доля Antigravity — 25%, качество 82.7% success). Разбор 25 сдвигов `shadow.learning`: 0/25 совпадений с выбором пользователя (13/25 — ложные штрафы за внешние блокеры, записанные как `failure`), поэтому `learning.mode` остаётся `shadow`. Добавлен исход `blocked` (схема SQLite v4 с миграцией `attempts`, не штрафует модель в `buildStats`, учитывается в стоимости; обновлён `SKILL.md`, `templates/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `README.md`). Уточнены `window_budget_usd` (`claude-pro: 40`, `google-ai-pro: 65`, `chatgpt-plus: 50`), снижен `uncertainty_penalty` (`0.15 → 0.06`), добавлены `derived`-оценки `swe_bench_pro` (84.0) и `deepswe` (76.0) для `gemini-4-neon`. `npm run check` — 182 теста.

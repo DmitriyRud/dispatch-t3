@@ -148,6 +148,9 @@ describe("stdio integration", () => {
     assert.ok(stats.task_cost_by_risk_and_size["normal|medium"].tasks >= 1);
     assert.ok(stats.shadow.learning.compared >= 1);
     assert.ok(stats.by_executor_and_task);
+    assert.ok(Array.isArray(stats.bayesian_p_success));
+    assert.equal(typeof stats.learning_eval?.readiness?.ready, "boolean");
+    assert.equal(stats.learning_eval.readiness.recommended_mode, "shadow");
   });
 
   it("П4: a thread on another effort is not the same as the approved executor", async () => {

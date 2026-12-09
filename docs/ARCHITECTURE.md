@@ -29,14 +29,15 @@ recommend_executor ──► фильтры ──► fit по бенчмарк�
 
 `quality = Σ weight·q / Σ weight`.
 
-## 3. Минимальный effort
-`fit(effort) = quality × effort_curve[effort]`. Если в журнале ≥ `min_outcomes_for_learning` исходов для ячейки
-(экземпляр × модель × effort × тип задачи × риск), то `fit = (k·fit + n·score) / (k + n)`, `k = learning_prior_weight`.
-Ячейка узкая, чтобы исходы на одном effort или у одного провайдера не сдвигали другой.
-При `learning.mode: shadow` (по умолчанию на пилот) это учитывается только в теневом расчёте, см. раздел 6. Берётся **первый** effort (снизу вверх), у которого
-`fit ≥ threshold`, где `threshold = thresholds[risk] + size_shift + task_shift`.
-Слабые модели (`prior < weak_prior_below`) не поднимаются выше `weak_max_effort` —
-вместо этого роутер переходит на более сильную модель.
+## 3. Минимальный effort и байесовское обучение
+`fit_prior(effort) = quality × effort_curve[effort]`. Для каждой пары `(fit_prior, threshold)` задаётся калиброванный логистический приор вероятности успеха `p₀ = sigmoid(logit(prior_at_threshold) + prior_slope · (fit_prior − threshold))` (по умолчанию `0.85` на границе порога, `slope = 8.0`).
+Оценка `p_success` обновляется по бета-биномиальной схеме (`src/learning.ts`):
+- по узкой ячейке `(экземпляр × модель × effort × тип задачи × риск)` собираются взвешенные по давности (полураспад `decay_half_life_days: 60`) суммы `S = Σ w·score` и `F = Σ w·(1−score)` по не-`blocked` исходам (`success: 1`, `corrected: 0.6`, `escalated: 0.2`, `failure: 0`);
+- для `p_success` к приору `Beta(k·p₀, k·(1−p₀))` добавляется leave-cell-out пулинг по соседям той же пары `(экземпляр × модель × тип задачи)` с весом `sibling_weight: 0.35` (не больше `sibling_max_n: 5`), затем точные наблюдения ячейки — это даёт апостериорное среднее `p_success`, стандартное отклонение и 95 % доверительный интервал;
+- корректировка `fit` (в режиме `learning.mode: active`) выполняется **строго по точной ячейке** (без соседей, чтобы другой effort, провайдер или риск не сдвигали ячейку) и только при `n ≥ min_outcomes_for_learning`: `fit = fit_prior + (p_cell − p₀) · fit_adjustment_scale`. Такой остаточный сдвиг не роняет `fit` ниже высокого порога, если модель работает на уровне или лучше ожиданий.
+
+При `learning.mode: shadow` (значение по умолчанию для новых установок) статистика учитывается только в теневом расчёте, см. раздел 6. Берётся **первый** effort (снизу вверх), у которого `fit ≥ threshold`, где `threshold = thresholds[risk] + size_shift + task_shift`.
+Слабые модели (`prior < weak_prior_below`) не поднимаются выше `weak_max_effort` — вместо этого роутер переходит на более сильную модель.
 
 ## 4. Utility среди прошедших порог
 ```
@@ -49,8 +50,7 @@ pressure  = min(1, (cost / window_budget_usd) / remaining)
 округление только при выводе (карточка, ответ инструмента).
 
 Для каждого кандидата также считается ожидаемая стоимость задачи с учётом эскалации:
-`exp_cost = cost + (1 − p_success) × cost(эскалации)`, где `p_success` — собственная доля успехов ячейки
-(если данных достаточно), иначе `fit` как грубая замена, а эскалация — сильнейший по `fit` финалист.
+`exp_cost = cost + (1 − p_success) × cost(эскалации)`, где `p_success` — байесовская апостериорная вероятность успеха (или калиброванный приор `p₀(fit, threshold)` при отсутствии истории), а эскалация — сильнейший по `fit` финалист.
 При `learning.expected_cost: active` в `log_cost` подставляется `exp_cost` вместо `cost`.
 Модели с `fallback_only: true` (Claude через Antigravity) участвуют, только если основной маршрут
 того же семейства недоступен (лимит Claude Pro исчерпан, rate limit, исключён провайдер).
@@ -60,12 +60,15 @@ pressure  = min(1, (cost / window_budget_usd) / remaining)
 ## 5. Если никто не прошёл порог
 Возвращается один сильнейший вариант с `below_threshold: true` и предупреждением — нужна явная проверка.
 
-## 6. Теневой режим
+## 6. Теневой режим, очистка и walk-forward eval
 `routeTask` (`src/router.ts`) строит реальную рекомендацию по настройкам `learning` и параллельно
-альтернативные: `learning` — с учётом собственной статистики (если `learning.mode: shadow`),
+альтернативные: `learning` — с учётом байесовской статистики (если `learning.mode: shadow`),
 `expected_cost` — с ранжированием по ожидаемой стоимости (если `learning.expected_cost: shadow`).
 Они пишутся в `decisions.shadow` вместе с флагом `changed` (изменился ли первый кандидат: модель или effort),
-карточку не меняют. `get_stats` показывает, в скольких задачах теневой вариант изменил бы выбор, с примерами.
+карточку не меняют.
+
+- **Очистка технических `failure`** (`cleanupTechnicalFailures` в `src/learning.ts`, CLI `npm run cleanup-failures [-- --apply]`): распознаёт старые сбои, записанные как `failure` до появления исхода `blocked` (повторная маршрутизация дочернего агента, недоступный `delegate_task`, исчерпание квоты, внешняя остановка, ограничения прав/окружения, отсутствие предусловий), и атомарно переводит их в `blocked` с сохранением стоимости. Настоящие сбои модели остаются `failure`.
+- **Walk-forward eval и критерий активации** (`evaluateHistory` / `evaluateReadiness` в `src/eval.ts`, CLI `npm run eval-learning`, также выводится в `get_stats.learning_eval`): строго причинный хронологический прогон по `dispatch.db` (на решении `d` видны только попытки, завершившиеся до `d.created_at`). Считает калибровку `p_success` (Brier score, log-loss, смещение для `legacy_fit`, `calibrated_prior`, `bayesian_cell`, `bayesian_hierarchical`), сравнивает политики с базовой по совпадению с выбором пользователя, доле вредных сдвигов и отношению стоимости, и проверяет 7 ворот готовности (`learning.activation`) отдельно для `learning.mode` и `learning.expected_cost`.
 
 ## 7. Свежесть данных
 Предупреждение об устаревших данных строится по дате каждой оценки, которая повлияла на кандидатов

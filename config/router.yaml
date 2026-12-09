@@ -105,9 +105,26 @@ policy:
   quota_margin: { auto: 0.01, manual: 0.03, per_hour: 0.005, max: 0.10 }
 
 # shadow: computed in parallel and written to the decision journal, but does not change the card.
+# Run `npm run eval-learning` to check calibration, replay metrics, and readiness to switch `mode` to `active`.
 learning:
   mode: shadow            # shadow | active — own outcome history (min_outcomes_for_learning per cell) adjusts fit
   expected_cost: shadow   # off | shadow | active — rank by est + (1 − p_success) × escalation cost
+  # Phase 8: hierarchical Beta-Binomial p_success and residual fit adjustment.
+  bayesian:
+    prior_at_threshold: 0.85    # prior p_success when fit == threshold
+    prior_slope: 8.0            # logistic sensitivity of prior p_success to (fit − threshold)
+    sibling_weight: 0.35        # empirical-Bayes pooling from same (instance, model, task_type) across efforts/risks
+    sibling_max_n: 5            # cap on sibling pseudo-count so model×task_type only refines the prior
+    fit_adjustment_scale: 0.75  # translates Bayesian residual (posterior − prior) into a fit shift in active mode
+    decay_half_life_days: 60    # exponential recency half-life in days (0 = no time decay)
+  # Criteria evaluated by `npm run eval-learning` and `get_stats.learning_eval` before activating learning.mode.
+  activation:
+    min_finished_attempts: 100  # non-blocked finished executor attempts
+    min_learned_cells: 5        # exact cells reaching min_outcomes_for_learning
+    max_agreement_drop: 0.02    # max drop in user-choice agreement vs baseline
+    max_harmful_shift_rate: 0.25
+    max_cost_ratio: 1.10        # max ratio of learning top-1 est_api_usd to baseline
+    require_clean_failures: true
 
 # Phase 6: burn-rate forecast, dynamic high-risk reserve release near reset, and auto-calibrated window budgets.
 quota_forecast:
