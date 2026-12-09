@@ -483,6 +483,26 @@ export class Store {
       .all() as StatsRow[];
   }
 
+  /** Finished attempts with cost/quota/token fields, joined with decision size for Phase 6 forecasts and calibration. */
+  forecastAttempts(): Array<{
+    pool: string;
+    created_at: string;
+    finished_at: string | null;
+    api_usd: number | null;
+    quota_delta: number | null;
+    actual_tokens: number | null;
+    effort: string;
+    size: string | null;
+  }> {
+    return this.db
+      .prepare(
+        `SELECT a.pool, a.created_at, a.finished_at, a.api_usd, a.quota_delta, a.actual_tokens, a.effort, d.size
+         FROM attempts a LEFT JOIN decisions d ON d.decision_id = a.decision_id
+         WHERE a.role = 'executor' AND a.outcome IS NOT NULL`,
+      )
+      .all() as any[];
+  }
+
   summary() {
     const one = (sql: string) => (this.db.prepare(sql).get() as Row).n as number;
     const choices: Record<Choice, number> = { first: 0, alternative: 0, custom: 0, declined: 0 };

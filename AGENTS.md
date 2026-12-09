@@ -23,7 +23,7 @@
 - Нужен Node ≥ 22.18 (`.nvmrc`). По умолчанию в nvm стоит 20.2.0, поэтому в каждой команде с node/npm переключаться явно:
   `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`
   Не пропускать проверки из-за «не той версии Node» — переключиться и запустить.
-- Полная проверка: `npm run check` (typecheck, validate, тесты; сейчас 182 теста).
+- Полная проверка: `npm run check` (typecheck, validate, тесты; сейчас 187 тестов).
 - `scripts/update-data.ts` без `--dry-run` переписывает `config/*.yaml` реальными данными — для экспериментов только `--dry-run`.
 - Тесты не должны зависеть от живого `config/` там, где его меняет `update-data`: для этого есть `test/fixtures/config`.
 

@@ -102,6 +102,7 @@ T3 Code запускает агентов через их родные харн�
 - `models.*`: `enabled`, `prior`, `efforts`, `effort_curve`, `price`, `capabilities`.
 - `policy.quota_margin`: запас к резерву пула на неточность оценки остатка (`auto`, `manual`, `per_hour`, `max`).
 - `learning.mode`: `shadow | active` — влияет ли ваша статистика на выбор; `learning.expected_cost`: `off | shadow | active` — ранжировать ли по ожидаемой стоимости с учётом возможной эскалации.
+- `quota_forecast`: прогноз исчерпания окна по текущему темпу расхода (`lookback_hours`, `burn_pressure_multiplier`), постепенное освобождение резерва перед сбросом окна (`reserve_release_hours`) и автокалибровка `window_budget_usd` по реальным `quota_delta` (`auto_budget`, `min_budget_samples`).
 - `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` или список (первое свежее показание); для `t3_snapshot` — `usage_instance` и шаблоны окон `usage_windows`, для `antigravity_hub` — шаблоны меток моделей `usage_models` (каталог хаба меняется в `quota_sync.antigravity_daemon_dir`).
 - `options_format`: `array` (`[{id, value}]`) или `object` (`{id: value}`), в зависимости от того, что принимает `delegate_task` в вашей версии T3 Code.
 

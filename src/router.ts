@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { renderCard } from "./card.ts";
+import { tokenHistoryKey, type TokenHistoryCell } from "./forecast.ts";
 import type { StatsCell } from "./store.ts";
 import {
   EFFORTS,
@@ -21,6 +22,8 @@ export interface RouteContext {
   pools: Record<string, PoolStatus>;
   /** Own outcome statistics keyed by `statsKey`; empty = no learning. */
   stats: Record<string, StatsCell>;
+  /** Phase 6 (Л4): observed median tokens per `size|effort` from finished attempts with `actual_tokens`. */
+  tokenHistory?: Record<string, TokenHistoryCell>;
   decisionId?: string;
   /** Rank by expected cost (incl. a possible escalation) instead of the single-attempt estimate. */
   expectedCost?: boolean;
@@ -161,8 +164,18 @@ function resolveAvailability(
 }
 
 /** Estimated tokens and API-equivalent USD of one attempt of model `m` at `effort`. */
-export function estimateCost(cfg: RouterConfig, m: ModelConfig, size: TaskInput["size"], effort: Effort) {
-  const tokens = Math.round(cfg.est_tokens[size] * cfg.effort_token_multiplier[effort]);
+export function estimateCost(
+  cfg: RouterConfig,
+  m: ModelConfig,
+  size: TaskInput["size"],
+  effort: Effort,
+  tokenHistory?: Record<string, TokenHistoryCell>,
+) {
+  let tokens = Math.round(cfg.est_tokens[size] * cfg.effort_token_multiplier[effort]);
+  const cell = tokenHistory?.[tokenHistoryKey(size, effort)];
+  if (cell && cell.n >= 5) {
+    tokens = Math.round((5 * tokens + cell.n * cell.median_tokens) / (5 + cell.n));
+  }
   const perM = cfg.input_share * m.price.input + (1 - cfg.input_share) * m.price.output;
   return { tokens, usd: (tokens / 1e6) * perM };
 }
@@ -220,8 +233,10 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       excluded.push({ model_key: m.key, reason: `pool ${m.pool} exhausted` });
       continue;
     }
-    const reserve = cfg.pools[m.pool].reserve;
+    const reserve = pool.forecast?.effective_reserve ?? cfg.pools[m.pool].reserve;
     const margin = quotaMargin(cfg, pool, ctx.now);
+    const effectiveBudget = pool.forecast?.effective_budget_usd ?? cfg.pools[m.pool].window_budget_usd;
+    const pressureMult = pool.forecast?.pressure_multiplier ?? 1;
     if (task.risk === "high" && m.prior < cfg.policy.high_risk_min_prior) {
       excluded.push({ model_key: m.key, reason: `prior ${m.prior} < high_risk_min_prior ${cfg.policy.high_risk_min_prior}` });
       continue;
@@ -243,9 +258,9 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       blendWithStats(cfg, base.quality * (curve[e] ?? 1), ctx.stats[statsKey(instanceId, m.model, e, task.task_type, task.risk)]);
 
     const make = (effort: Effort, below: boolean): Draft => {
-      const { tokens, usd } = estimateCost(cfg, m, task.size, effort);
-      const share = usd / Math.max(cfg.pools[m.pool].window_budget_usd, 0.01);
-      const pressure = Math.min(1, share / Math.max(pool.remaining, 0.05));
+      const { tokens, usd } = estimateCost(cfg, m, task.size, effort, ctx.tokenHistory);
+      const share = usd / Math.max(effectiveBudget, 0.01);
+      const pressure = Math.min(1, (share / Math.max(pool.remaining, 0.05)) * pressureMult);
       const { fit, learned } = fitAt(effort);
       return {
         model_key: m.key,
@@ -376,6 +391,13 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
     warnings.push(cfg.language === "ru"
       ? `Остаток лимита неизвестен: ${unknownPools.join(", ")}. Сообщите его через update_quota для точного выбора.`
       : `Remaining quota unknown: ${unknownPools.join(", ")}. Report it with update_quota.`);
+  }
+  const topPool = candidates[0] ? ctx.pools[candidates[0].pool.key] : undefined;
+  if (topPool?.forecast?.will_exhaust_before_reset && topPool.forecast.hours_to_exhaustion !== null && topPool.forecast.hours_to_reset !== null) {
+    const f = topPool.forecast;
+    warnings.push(ru
+      ? `Высокий темп расхода ${topPool.label}: при текущем темпе (~$${f.usd_per_hour}/ч) лимит закончится через ~${f.hours_to_exhaustion} ч, раньше сброса (~${f.hours_to_reset} ч).`
+      : `High burn rate on ${topPool.label}: at ~$${f.usd_per_hour}/h quota may run out in ~${f.hours_to_exhaustion}h, before reset (~${f.hours_to_reset}h).`);
   }
   if (task.current?.providerInstanceId) {
     const cur = Object.values(cfg.providers).find((p) => p.providerInstanceId === task.current?.providerInstanceId);
