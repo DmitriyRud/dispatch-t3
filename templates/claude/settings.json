@@ -5,7 +5,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/user-prompt-submit.mjs"
+            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/user-prompt-submit.mjs"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__t3-code__delegate_task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/pre-delegate-guard.mjs"
           }
         ]
       }
