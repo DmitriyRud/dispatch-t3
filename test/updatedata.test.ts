@@ -1,4 +1,4 @@
-// Д6: npm run update-data. Leaderboard fixtures keep the real page shapes captured on 2026-11-19
+// D6: npm run update-data. Leaderboard fixtures keep the real page shapes captured on 2026-11-19
 // (Next.js flight payload for tbench.ai and llm-stats.com, datasets-server rows for Arena) with a few real rows.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -112,7 +112,7 @@ function deps(over: Record<string, unknown | Error> = {}, tbTitle = "Terminal-Be
   };
 }
 
-describe("Д6: leaderboard parsers", () => {
+describe("D6: leaderboard parsers", () => {
   it("tbench.ai: board title and displayed rows with harness and effort", () => {
     const b = parseTbench(tbenchHtml("Terminal-Bench 4.1"));
     assert.equal(b.title, "Terminal-Bench 4.1");
@@ -152,7 +152,7 @@ describe("Д6: leaderboard parsers", () => {
   });
 });
 
-describe("Д6: update-data", () => {
+describe("D6: update-data", () => {
   it("proposes prices, scores and references, with source and kind, as a minimal in-place diff", async () => {
     const r = await updateData(ROUTER, BENCH, deps());
     // Prices: LiteLLM before OpenRouter; the Argon promo price and unchanged prices are left alone.
@@ -252,7 +252,7 @@ describe("Д6: update-data", () => {
   });
 });
 
-describe("Д6: update-data edge cases", () => {
+describe("D6: update-data edge cases", () => {
   it("fills a family key left without scores instead of adding a duplicate", async () => {
     // Hydrogen's only score removed: `gemini-4-hydrogen:` stays as an empty key.
     const bench = BENCH.replace(/\n {4}terminal_bench_4: \{ value: 55\.1[^\n]*/, "");
@@ -262,7 +262,7 @@ describe("Д6: update-data edge cases", () => {
   });
 });
 
-describe("Д6: reference policy", () => {
+describe("D6: reference policy", () => {
   it("reference: configured follows the best configured model, not a board leader you cannot run", async () => {
     const bench = BENCH.replace("sync: { source: tbench, board: Terminal-Bench 4.0 }", "sync: { source: tbench, board: Terminal-Bench 4.0, reference: configured }");
     const r = await updateData(ROUTER, bench, deps());

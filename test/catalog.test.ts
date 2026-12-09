@@ -16,7 +16,7 @@ const build = (raw: any, catalog: Catalog) => buildConfig(raw, bench, loaded(cat
 const model = (cfg: ReturnType<typeof build>, key: string) => cfg.models.find((m) => m.key === key)!;
 const tmp = () => mkdtempSync(join(tmpdir(), "dispatch-catalog-"));
 
-describe("Д1: catalog overlay", () => {
+describe("D1: catalog overlay", () => {
   it("a missing file is an empty catalog without errors", () => {
     const r = readCatalog(join(tmp(), "catalog.json"));
     assert.deepEqual(r.catalog.models, {});
@@ -148,7 +148,7 @@ describe("Д1: catalog overlay", () => {
     assert.deepEqual(model(cfg, "ag-claude-sonnet-5-5").efforts, ["low", "high"]);
   });
 
-  it("Д3: ultra is a known effort, but stays above policy.max_effort", () => {
+  it("D3: ultra is a known effort, but stays above policy.max_effort", () => {
     const c = emptyCatalog();
     setCatalogField(c, "codex/gpt-6.2-sol", "efforts", { value: ["low", "medium", "high", "xhigh", "max", "ultra"], source: "codex-models-cache", date: "2026-11-19" });
     const cfg = build(yaml(), c);

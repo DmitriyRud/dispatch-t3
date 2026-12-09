@@ -1,4 +1,4 @@
-// Д4: new and missing models. Snapshots are the real fixtures in test/fixtures/t3-caches.
+// D4: new and missing models. Snapshots are the real fixtures in test/fixtures/t3-caches.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,7 +60,7 @@ function claudeWith(at: string, extra?: { slug: string; name: string }) {
   return s;
 }
 
-describe("Д4: first seen and baseline", () => {
+describe("D4: first seen and baseline", () => {
   it("the first read of a source is the baseline; later additions are new", () => {
     const c: Catalog = { schema: 1, models: {}, instances: { a: { driver: "x", status: "ready", models: ["m1"], effort_option_ids: [], effort_values: [], source: "t", date: "2026-11-20" } } };
     markFirstSeen(c, DAY1);
@@ -83,7 +83,7 @@ describe("Д4: first seen and baseline", () => {
   });
 });
 
-describe("Д4: new models", () => {
+describe("D4: new models", () => {
   it("baseline models are listed with drafts but not warned about", async () => {
     const t = setup();
     t.write("claudeAgent", claudeWith("2026-11-20T07:00:00Z"));
@@ -158,7 +158,7 @@ describe("Д4: new models", () => {
   });
 });
 
-describe("Д4: missing models", () => {
+describe("D4: missing models", () => {
   it("a configured model a fresh model list no longer has is a warning (enabled) or only listed (disabled)", async () => {
     const t = setup();
     const s = claudeWith("2026-11-20T07:00:00Z");
@@ -177,7 +177,7 @@ describe("Д4: missing models", () => {
   });
 });
 
-describe("Д4: orchestrator_capabilities", () => {
+describe("D4: orchestrator_capabilities", () => {
   it("runnable models unknown to the config and the catalog are reported", async () => {
     const t = setup();
     t.write("claudeAgent", claudeWith("2026-11-20T07:00:00Z"));

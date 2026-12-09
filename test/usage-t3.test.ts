@@ -1,4 +1,4 @@
-// Д9: usage limits from T3 Code provider snapshots. Claude and Codex windows come from the real snapshots in
+// D9: usage limits from T3 Code provider snapshots. Claude and Codex windows come from the real snapshots in
 // test/fixtures/t3-caches; the Antigravity buckets follow t3code's antigravityUsageLimits.ts (bucket id = window id).
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -58,7 +58,7 @@ function setup(snapshots: Record<string, unknown>) {
   return { home, t3, deps, store: new Store(join(home, "state")) };
 }
 
-describe("Д9: parsing usage windows of a snapshot", () => {
+describe("D9: parsing usage windows of a snapshot", () => {
   it("Claude: pool-wide windows by duration; windows limited to some models are skipped", () => {
     const limits = fixture("claudeAgent").usageLimits;
     limits.windows.push({ id: "seven_day_fable", kind: "weekly", label: "Fable", usedPercent: 100, windowDurationMins: 10080, modelIds: ["claude-fable-5-2"] });
@@ -94,7 +94,7 @@ describe("Д9: parsing usage windows of a snapshot", () => {
   });
 });
 
-describe("Д9: pool sync from snapshots", () => {
+describe("D9: pool sync from snapshots", () => {
   it("Antigravity pools read their own buckets from the snapshot", async () => {
     const { deps, store } = setup({ antigravity: antigravity() });
     const res = await syncPools(cfg, store, { deps, pools: ["google-ai-pro", "google-ai-pro-argon", "google-ai-pro-partner"] });
@@ -165,7 +165,7 @@ describe("Д9: pool sync from snapshots", () => {
   });
 });
 
-describe("Д9: config", () => {
+describe("D9: config", () => {
   it("usage_source accepts a list; t3_snapshot needs one instance per pool", () => {
     assert.deepEqual(cfg.pools["claude-pro"].usage_sources, ["claude_code", "t3_snapshot"]);
     assert.equal(cfg.pools["claude-pro"].usage_source, "claude_code");

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { renderCard } from "./card.ts";
+import { renderCard, resolveLanguage } from "./card.ts";
 import { tokenHistoryKey, type TokenHistoryCell } from "./forecast.ts";
 import {
   bayesianCandidateUpdate,
@@ -30,7 +30,7 @@ export interface RouteContext {
   stats: Record<string, StatsCell>;
   /** Phase 8: hierarchical Bayesian outcome buckets (exact cell + model×task_type); derived from `stats` if omitted. */
   bayesian?: BayesianStats;
-  /** Phase 6 (Л4): observed median tokens per `size|effort` from finished attempts with `actual_tokens`. */
+  /** Phase 6 (L4): observed median tokens per `size|effort` from finished attempts with `actual_tokens`. */
   tokenHistory?: Record<string, TokenHistoryCell>;
   decisionId?: string;
   /** Rank by expected cost (incl. a possible escalation) instead of the single-attempt estimate. */
@@ -322,10 +322,12 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
     if (!keep) excluded.push({ model_key: d.model_key, reason: "fallback_only: primary route for this model is available" });
     return keep;
   });
+  const lang = resolveLanguage(cfg.language, task.language);
+  const ru = lang === "ru";
   if (!finalists.length && fallbacks.length) {
     fallbacks.sort((a, b) => b.fit - a.fit);
     finalists = fallbacks.slice(0, 1);
-    warnings.push(cfg.language === "ru"
+    warnings.push(ru
       ? "Ни одна модель не проходит порог — показан сильнейший доступный вариант. Нужна явная проверка пользователем."
       : "No model clears the threshold — showing the strongest available option. Requires explicit user review.");
   }
@@ -357,7 +359,6 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   const leader = [...unique].sort((a, b) => b.fit - a.fit)[0];
   const candidates: Candidate[] = unique.slice(0, 3).map((d, i) => {
     const reasons: string[] = [];
-    const ru = cfg.language === "ru";
     if (!d.below_threshold) {
       reasons.push(ru
         ? `минимальный effort, проходящий порог ${threshold}: ${d.effort} (fit ${round(d.fit)})`
@@ -381,7 +382,6 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   });
 
   // Global warnings.
-  const ru = cfg.language === "ru";
   if (task.available === undefined) {
     warnings.push(ru
       ? "Список доступных моделей (available из orchestrator_capabilities) не передан: кандидаты не проверены, T3 Code может не запустить их."
@@ -400,7 +400,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   }
   const unknownPools = [...new Set(candidates.filter((c) => !c.pool.known).map((c) => c.pool.label))];
   if (unknownPools.length) {
-    warnings.push(cfg.language === "ru"
+    warnings.push(ru
       ? `Остаток лимита неизвестен: ${unknownPools.join(", ")}. Сообщите его через update_quota для точного выбора.`
       : `Remaining quota unknown: ${unknownPools.join(", ")}. Report it with update_quota.`);
   }
@@ -414,7 +414,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   if (task.current?.providerInstanceId) {
     const cur = Object.values(cfg.providers).find((p) => p.providerInstanceId === task.current?.providerInstanceId);
     if (cur && !cur.can_orchestrate) {
-      warnings.push(cfg.language === "ru"
+      warnings.push(ru
         ? `Текущий провайдер (${cur.label}) может не иметь delegate_task — переключите модель треда вручную.`
         : `Current provider (${cur.label}) may lack delegate_task — switch the thread model manually.`);
     }
@@ -430,7 +430,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
     warnings,
     card_markdown: "",
   };
-  rec.card_markdown = renderCard(cfg, rec);
+  rec.card_markdown = renderCard(cfg, rec, lang);
   return rec;
 }
 

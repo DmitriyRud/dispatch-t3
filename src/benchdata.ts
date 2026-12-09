@@ -1,4 +1,4 @@
-// Д6: benchmark leaderboards for `npm run update-data`. Every source is parsed defensively: leaderboard pages change
+// D6: benchmark leaderboards for `npm run update-data`. Every source is parsed defensively: leaderboard pages change
 // without notice, so a parser returns rows or throws with a readable reason, and the caller carries on without it.
 //   tbench    — tbench.ai leaderboard page; the rows are embedded as JSON in the Next.js payload (self.__next_f).
 //   llm-stats — llm-stats.com/benchmarks/<page>; same embedding, rows carry `model_id`, `self_reported`, `verified`.

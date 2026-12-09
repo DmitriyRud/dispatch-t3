@@ -1,5 +1,5 @@
 // Reads subscription usage straight from the local Claude Code and Codex CLI logins,
-// (Д9) from the usage windows T3 Code keeps in its provider snapshots (~/.t3/caches/<instanceId>.json),
+// (D9) from the usage windows T3 Code keeps in its provider snapshots (~/.t3/caches/<instanceId>.json),
 // and from the local Antigravity 2.0 hub (`agy --hub`), which answers on 127.0.0.1 with a CSRF token from its daemon file.
 // Credentials are only READ (never refreshed or written) and are only sent to their own provider.
 // Both endpoints are internal (they back Claude's /usage and Codex's /status) and may change without notice.

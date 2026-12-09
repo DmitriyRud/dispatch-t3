@@ -146,7 +146,7 @@ describe("store: journal", () => {
   });
 });
 
-describe("store: cost of the whole task (У4)", () => {
+describe("store: cost of the whole task (U4)", () => {
   const sonnet = () => cfg.models.find((m) => m.key === "claude-sonnet-5-5")!;
   const orch = () => {
     const m = sonnet();

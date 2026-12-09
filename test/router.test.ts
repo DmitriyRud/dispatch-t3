@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { before, describe, it } from "node:test";
-import { loadConfig, validateConfig } from "../src/config.ts";
+import { parse } from "yaml";
+import { ROOT, buildConfig, loadConfig, validateConfig } from "../src/config.ts";
 import { normaliseScore, quotaMargin, recommend, routeTask, staleScores, statsKey, thresholdFor } from "../src/router.ts";
 import { poolStatuses, type StateFile } from "../src/store.ts";
 import type { RouterConfig, TaskInput } from "../src/types.ts";
@@ -19,6 +22,18 @@ before(async () => {
 describe("config", () => {
   it("shipped config is valid", () => {
     assert.deepEqual(validateConfig(cfg), []);
+  });
+
+  it("validates language: accepts en, ru, auto and rejects unknown values", () => {
+    const fixtures = join(ROOT, "test", "fixtures", "config");
+    const raw = parse(readFileSync(join(fixtures, "router.yaml"), "utf8"));
+    const bench = parse(readFileSync(join(fixtures, "benchmarks.yaml"), "utf8"));
+    const base = buildConfig(raw, bench, undefined, now);
+    for (const language of ["en", "ru", "auto"] as const) {
+      assert.deepEqual(validateConfig({ ...base, language }), []);
+    }
+    const errs = validateConfig({ ...base, language: "de" as any });
+    assert.ok(errs.some((e) => /language must be en \| ru \| auto/.test(e)), `expected language error, got: ${errs.join("; ")}`);
   });
 });
 
@@ -148,15 +163,15 @@ describe("scoring", () => {
     assert.ok(rec.warnings.length > 0);
   });
 
-  it("П1: empty `available` gives no candidates and no «ок» in the card", () => {
+  it("P1: empty `available` gives no candidates and no «ок» in the card", () => {
     const rec = route({ ...bugfix, available: [] });
     assert.equal(rec.candidates.length, 0);
     assert.ok(rec.excluded.every((e) => e.reason === "not offered by orchestrator_capabilities"));
     assert.match(rec.card_markdown, /orchestrator_capabilities/);
-    assert.doesNotMatch(rec.card_markdown, /«ок»/);
+    assert.doesNotMatch(rec.card_markdown, /«ок»|“ok”/);
   });
 
-  it("П1: missing `available` marks candidates unverified and warns", () => {
+  it("P1: missing `available` marks candidates unverified and warns", () => {
     const rec = route(bugfix);
     assert.ok(rec.candidates.length > 0);
     assert.ok(rec.candidates.every((c) => c.availability === "unverified"));
@@ -165,7 +180,7 @@ describe("scoring", () => {
     assert.equal(verified.candidates[0].availability, "verified");
   });
 
-  it("П2: the card numbers options by their real rank", () => {
+  it("P2: the card numbers options by their real rank", () => {
     const rec = route({ ...bugfix, task_type: "feature", size: "medium" });
     assert.ok(rec.candidates.length >= 2);
     const [top, ...alts] = rec.candidates;
@@ -175,7 +190,7 @@ describe("scoring", () => {
     }
   });
 
-  it("П4: same_as_current requires matching instance, model and effort", () => {
+  it("P4: same_as_current requires matching instance, model and effort", () => {
     const top = route(bugfix).candidates[0];
     const cur = { providerInstanceId: top.target.providerInstanceId, model: top.target.model };
     const other = top.effort === "low" ? "max" : "low";
@@ -194,7 +209,7 @@ describe("scoring", () => {
   });
 });
 
-describe("У1: reserve after the projected spend", () => {
+describe("U1: reserve after the projected spend", () => {
   // Pool budget tuned so that the Claude Pro candidate takes exactly 5% of a window.
   function setup(margin = { auto: 0, manual: 0, per_hour: 0, max: 0 }) {
     const probe = route({ ...bugfix, exclude_providers: ["codex", "antigravity"] }).candidates[0];
@@ -255,7 +270,7 @@ describe("У1: reserve after the projected spend", () => {
   });
 });
 
-describe("У2: full precision while ranking", () => {
+describe("U2: full precision while ranking", () => {
   it("keeps unrounded fit, cost and utility; the card rounds", () => {
     const rec = route({ ...bugfix, task_type: "feature", size: "medium" });
     const unrounded = (x: number) => Math.abs(x * 100 - Math.round(x * 100)) > 1e-9;
@@ -269,7 +284,7 @@ describe("У2: full precision while ranking", () => {
   });
 });
 
-describe("У5: age of each score that fed the choice", () => {
+describe("U5: age of each score that fed the choice", () => {
   // Independent of the dates shipped in config/benchmarks.yaml: every score is fresh unless a test ages it.
   const freshCfg = () => {
     const c: RouterConfig = structuredClone(cfg);
@@ -304,7 +319,7 @@ describe("У5: age of each score that fed the choice", () => {
   });
 });
 
-describe("У3: shadow learning", () => {
+describe("U3: shadow learning", () => {
   const failing = (c: { target: { providerInstanceId: string; model: string }; effort: string }, n = 20) => ({
     [statsKey(c.target.providerInstanceId, c.target.model, c.effort, "bugfix", "normal")]: { n, score: 0 },
   });
@@ -350,7 +365,7 @@ describe("У3: shadow learning", () => {
   });
 });
 
-describe("У4: expected cost", () => {
+describe("U4: expected cost", () => {
   it("every candidate carries p_success and exp_api_usd ≥ est_api_usd", () => {
     for (const c of route({ ...bugfix, task_type: "feature", size: "medium" }).candidates) {
       assert.ok(c.p_success >= 0 && c.p_success <= 1);

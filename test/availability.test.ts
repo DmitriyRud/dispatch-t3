@@ -38,7 +38,7 @@ const baseAvailable = [
 ];
 
 describe("availability_fallback (Antigravity local recovery)", () => {
-  it("preserves П1: undefined stays undefined and [] stays []", () => {
+  it("preserves P1: undefined stays undefined and [] stays []", () => {
     const cfg = makeCfg();
     const t3Home = makeT3Home({ settings: { providerInstances: { antigravity: { enabled: true } } } });
     try {

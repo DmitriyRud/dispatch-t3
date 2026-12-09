@@ -1,6 +1,6 @@
-// Д4: models that appeared in or disappeared from the sources, compared with config/router.yaml.
+// D4: models that appeared in or disappeared from the sources, compared with config/router.yaml.
 // New models are only shown (with a YAML draft), never added to the choice: prior, capabilities and the pool
-// are judgements the user makes. Sources: T3 Code snapshots (Д8), the Codex models cache, OpenRouter, and the
+// are judgements the user makes. Sources: T3 Code snapshots (D8), the Codex models cache, OpenRouter, and the
 // `available` list of orchestrator_capabilities passed to recommend_executor.
 import type { Catalog } from "./catalog.ts";
 import { fromOpenRouterId } from "./refresh.ts";

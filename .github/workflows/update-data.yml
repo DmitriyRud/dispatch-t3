@@ -1,4 +1,4 @@
-# Weekly data update (Д6): runs `npm run update-data` and opens (or refreshes) a PR with the proposed changes of
+# Weekly data update (D6): runs `npm run update-data` and opens (or refreshes) a PR with the proposed changes of
 # config/router.yaml (API price seeds) and config/benchmarks.yaml (leaderboard scores). Nothing is merged
 # automatically. The report (every changed number with its source and kind, decisions needed, failed sources)
 # is the PR body and the job summary.

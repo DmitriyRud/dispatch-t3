@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveLanguage } from "./card.ts";
 import { parseT3Snapshot, type T3Snapshot } from "./t3snapshot.ts";
-import type { AvailableModel, PoolStatus, ProviderConfig, RouterConfig } from "./types.ts";
+import type { AvailableModel, LanguageSetting, PoolStatus, ProviderConfig, RouterConfig } from "./types.ts";
 
 export interface AugmentOptions {
   /** Pool statuses after quota sync (used to detect a live antigravity-hub reading). */
@@ -10,6 +11,7 @@ export interface AugmentOptions {
   /** Override T3 Code home directory (defaults to catalog_sync.t3_home, $T3CODE_HOME, or ~/.t3). */
   t3Home?: string;
   now?: Date;
+  language?: LanguageSetting;
 }
 
 export interface AugmentResult {
@@ -70,7 +72,7 @@ function hasLiveHubPool(cfg: RouterConfig, p: ProviderConfig, pools: Record<stri
  *   2. Live Antigravity hub quota reading -> configured models (filtered by snapshot if any) as `inferred`
  *   3. Enabled in `~/.t3/userdata/settings.json` -> configured models (filtered by snapshot if any) as `unverified`
  *
- * Preserves П1: `undefined` stays `undefined`, and `[]` (nothing runnable) stays `[]`.
+ * Preserves P1: `undefined` stays `undefined`, and `[]` (nothing runnable) stays `[]`.
  */
 export function augmentAvailable(
   cfg: RouterConfig,
@@ -134,7 +136,7 @@ export function augmentAvailable(
       }
       augmented.push({ provider: p.key, source: "settings_fallback", models: slugs.length });
       warnings.push(
-        cfg.language === "ru"
+        resolveLanguage(cfg.language, opts.language) === "ru"
           ? `${p.label} не пришёл из orchestrator_capabilities; модели добавлены по конфигу (не проверено, провайдер включён в настройках T3 Code).`
           : `${p.label} was omitted by orchestrator_capabilities; using configured models (unverified, provider is enabled in T3 Code settings).`,
       );

@@ -56,7 +56,7 @@ describe("stdio integration", () => {
     for (const n of ["recommend_executor", "approve_executor", "log_outcome", "router_status", "get_stats", "refresh_catalog"]) assert.ok(names.includes(n), n);
   });
 
-  it("П1: empty available list → no candidates, no «ок»", async () => {
+  it("P1: empty available list → no candidates, no «ок»", async () => {
     const rec = await call("recommend_executor", { ...bugfix, available: [] });
     assert.equal(rec.candidates.length, 0);
     assert.doesNotMatch(rec.card_markdown, /«ок»|“ok”/);
@@ -70,7 +70,7 @@ describe("stdio integration", () => {
     assert.ok(unverified.warnings.some((w: string) => w.includes("available")));
   });
 
-  it("П2: choosing an alternative by its number counts as an override", async () => {
+  it("P2: choosing an alternative by its number counts as an override", async () => {
     const rec = await call("recommend_executor", feature);
     const second = rec.candidates.find((c: any) => c.rank === 2);
     assert.ok(second, "card has a second option");
@@ -89,7 +89,7 @@ describe("stdio integration", () => {
     assert.ok(stats.user_overrides >= 1);
   });
 
-  it("П3: a repeated log_outcome is stored and charged once; escalation adds an attempt", async () => {
+  it("P3: a repeated log_outcome is stored and charged once; escalation adds an attempt", async () => {
     const before = await call("get_stats");
     const rec = await call("recommend_executor", bugfix);
     await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
@@ -113,7 +113,7 @@ describe("stdio integration", () => {
     assert.equal(end.approvals.first - before.approvals.first, 1, "escalation keeps the original choice");
   });
 
-  it("У2: the tool response rounds, the journal keeps full precision", async () => {
+  it("U2: the tool response rounds, the journal keeps full precision", async () => {
     const rec = await call("recommend_executor", feature);
     for (const c of rec.candidates) {
       assert.equal(c.fit, Math.round(c.fit * 100) / 100);
@@ -121,7 +121,7 @@ describe("stdio integration", () => {
     }
   });
 
-  it("У3/У4: task cost with orchestrator usage, shadow rankings in get_stats", async () => {
+  it("U3/U4: task cost with orchestrator usage, shadow rankings in get_stats", async () => {
     const current = { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", effort: "high" };
     const rec = await call("recommend_executor", { ...feature, current });
     const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
@@ -153,7 +153,7 @@ describe("stdio integration", () => {
     assert.equal(stats.learning_eval.readiness.recommended_mode, "shadow");
   });
 
-  it("П4: a thread on another effort is not the same as the approved executor", async () => {
+  it("P4: a thread on another effort is not the same as the approved executor", async () => {
     const probe = await call("recommend_executor", bugfix);
     const top = probe.candidates[0];
     const other = top.effort === "low" ? "max" : "low";
@@ -169,7 +169,7 @@ describe("stdio integration", () => {
     assert.equal(match.candidates.find((c: any) => c.model_key === top.model_key).same_as_current, true);
   });
 
-  it("Д1: router_status shows the catalog and where each model field comes from", async () => {
+  it("D1: router_status shows the catalog and where each model field comes from", async () => {
     const before = await call("router_status");
     assert.equal(before.catalog.models, 0);
     assert.equal(before.paths.catalog, join(stateDir, "catalog.json"));

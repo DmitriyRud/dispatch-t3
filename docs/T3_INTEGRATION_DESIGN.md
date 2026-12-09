@@ -1,39 +1,39 @@
-# Дизайн-план серверной интеграции Dispatch в T3 Code (Фаза 7, Путь Б)
+# Design plan for a server-side Dispatch integration in T3 Code (Phase 7, Path B)
 
-Этот документ описывает архитектуру принудительного роутинга **на стороне сервера и UI T3 Code** (`pingdotgg/t3code`) — следующий шаг после клиентской защиты через `PreToolUse`-хук Claude Code (`hooks/pre-delegate-guard.mjs`, Путь А).
+This document describes the architecture of enforced routing **on the T3 Code server and UI side** (`pingdotgg/t3code`) — the next step after the client-side guard via Claude Code's `PreToolUse` hook (`hooks/pre-delegate-guard.mjs`, Path A).
 
 ---
 
-## 1. Зачем нужен Путь Б, если уже есть Путь А
+## 1. Why Path B is needed if Path A already exists
 
-| Требование | Путь А (`PreToolUse` хук в `dispatch-t3`) | Путь Б (интеграция в сервер T3 Code) |
+| Requirement | Path A (`PreToolUse` hook in `dispatch-t3`) | Path B (integration into the T3 Code server) |
 |---|---|---|
-| Блокировка несогласованного `delegate_task` и скрытой эскалации | Да (только Claude Code) | Да (Claude, Codex, Antigravity — все провайдеры) |
-| Гарантированный охват 100% новых задач | Нет (зависит от того, вызовет ли агент `recommend_executor` до начала работы) | Да (виртуальный провайдер «Auto» перехватывает первое сообщение треда) |
-| 100% заполнение `log_outcome` и точные `actual_tokens` / `orchestrator_tokens` | Зависит от дисциплины агента | Автоматически по событиям завершения run в сервере T3 Code |
-| Нативная UI-карточка одобрения (кнопки вместо текста «ок») | Нет (Markdown-карточка в чате) | Да (`pendingRequest` в UI T3 Code) |
-| Стоимость сопровождения | Нулевая (не зависит от обновлений T3 Code) | Нужен PR в апстрим `pingdotgg/t3code` или поддержка форка |
+| Blocking inconsistent `delegate_task` and hidden escalation | Yes (Claude Code only) | Yes (Claude, Codex, Antigravity — all providers) |
+| Guaranteed coverage of 100% of new tasks | No (depends on whether the agent calls `recommend_executor` before starting work) | Yes (the virtual "Auto" provider intercepts the thread's first message) |
+| 100% `log_outcome` filling and exact `actual_tokens` / `orchestrator_tokens` | Depends on the agent's discipline | Automatic, from run-completion events in the T3 Code server |
+| A native approval card in the UI (buttons instead of the text "ok") | No (a Markdown card in the chat) | Yes (`pendingRequest` in the T3 Code UI) |
+| Maintenance cost | Zero (independent of T3 Code updates) | Needs a PR to upstream `pingdotgg/t3code` or support for a fork |
 
 ---
 
-## 2. Архитектура в T3 Code
+## 2. Architecture in T3 Code
 
-Интеграция опирается на существующие точки расширения `pingdotgg/t3code` (разобранные на коммите `42d23872`):
-- реестр провайдеров: `apps/server/src/provider/ProviderInstanceRegistryHydration.ts`, `builtInDrivers.ts`;
-- снимки и лимиты: `~/.t3/caches/<instanceId>.json` (`usageLimits.windows[]`, `models[]`);
-- оркестрация: обработчики `orchestrator_capabilities`, `delegate_task`, `task_status`;
-- интерактивные запросы к пользователю: механизм `pendingRequest` (approval prompts).
+The integration relies on existing extension points of `pingdotgg/t3code` (analysed at commit `42d23872`):
+- the provider registry: `apps/server/src/provider/ProviderInstanceRegistryHydration.ts`, `builtInDrivers.ts`;
+- snapshots and limits: `~/.t3/caches/<instanceId>.json` (`usageLimits.windows[]`, `models[]`);
+- orchestration: the `orchestrator_capabilities`, `delegate_task`, `task_status` handlers;
+- interactive requests to the user: the `pendingRequest` mechanism (approval prompts).
 
-### Компонент 1. Внешний провайдер политики роутинга (`routingPolicy`)
+### Component 1. An external routing-policy provider (`routingPolicy`)
 
-Чтобы не зашивать логику Dispatch внутрь T3 Code, сервер T3 Code общается с любым роутером по стандартному MCP (уже подключённый сервер `dispatch`) или по короткому CLI-контракту:
+So as not to bake Dispatch logic into T3 Code, the T3 Code server talks to any router over standard MCP (the already connected `dispatch` server) or over a short CLI contract:
 
 ```jsonc
 // ~/.t3/userdata/settings.json
 {
   "routingPolicy": {
     "enabled": true,
-    "mcpServer": "dispatch",          // имя MCP-сервера из реестра T3 Code
+    "mcpServer": "dispatch",          // the MCP server name from the T3 Code registry
     "mode": "approve",                // "off" | "warn" | "approve" | "auto_low_risk"
     "classifier": {
       "providerInstanceId": "claudeAgent",
@@ -44,46 +44,46 @@
 }
 ```
 
-### Компонент 2. Виртуальный провайдер «Auto» (`driver: "autoRouter"`)
+### Component 2. The virtual "Auto" provider (`driver: "autoRouter"`)
 
-1. В выпадающем списке моделей нового треда появляется пункт **Auto (Dispatch)**.
-2. При отправке первого сообщения в таком треде сервер T3 Code:
-   - запускает быстрый скрытый вызов классификатора (1 короткий запрос без чтения репозитория → `{ task_type, size, risk, needs }`);
-   - сам собирает `available` напрямую из `ProviderInstanceRegistry` (с учётом `canRunChildTask`, без потерь со стороны LLM!);
-   - вызывает `dispatch.recommend_executor` (через MCP);
-   - если `mode === "auto_low_risk"` и `risk === "low"` и кандидат №1 выше порога — сразу переходит к запуску; иначе создаёт `pendingRequest` типа `executor_approval`.
-3. После одобрения сервер:
-   - вызывает `dispatch.approve_executor`;
-   - привязывает тред (или его первый run) к одобренным `providerInstanceId`, `model` и `options` **нативно**, без лишнего треда-оркестратора и без затрат токенов на пересылку контекста!
-4. Когда run завершается, сервер автоматически вызывает `dispatch.log_outcome` с фактическими `actual_tokens` (из метаданных провайдера) и `outcome` (`success` / `blocked` при ошибке окружения / `failure` при ошибке провайдера).
+1. A new **Auto (Dispatch)** entry appears in the model dropdown of a new thread.
+2. When the first message is sent in such a thread, the T3 Code server:
+   - makes a quick hidden classifier call (one short request without reading the repository → `{ task_type, size, risk, needs }`);
+   - builds `available` itself, directly from `ProviderInstanceRegistry` (taking `canRunChildTask` into account, with no losses on the LLM side);
+   - calls `dispatch.recommend_executor` (via MCP);
+   - if `mode === "auto_low_risk"` and `risk === "low"` and candidate #1 is above the threshold, it proceeds straight to launch; otherwise it creates a `pendingRequest` of type `executor_approval`.
+3. After approval, the server:
+   - calls `dispatch.approve_executor`;
+   - binds the thread (or its first run) to the approved `providerInstanceId`, `model` and `options` **natively**, with no extra orchestrator thread and no tokens spent forwarding context.
+4. When the run finishes, the server automatically calls `dispatch.log_outcome` with the actual `actual_tokens` (from provider metadata) and the `outcome` (`success` / `blocked` on an environment error / `failure` on a provider error).
 
-### Компонент 3. Серверный перехват `delegate_task`
+### Component 3. Server-side interception of `delegate_task`
 
-Для обычных тредов (не «Auto»), когда агент вызывает `delegate_task`:
-1. Обработчик `delegate_task` в сервере T3 Code проверяет наличие активного одобрения `decision_id` (или совпадение `target` с последним одобрением в `dispatch`).
-2. Если одобрения нет (например, агент пытается самовольно эскалировать на `opus@max` или `gpt-6.2-astra@ultra`):
-   - в режиме `approve`: сервер ставит `delegate_task` на паузу и показывает пользователю UI-карточку подтверждения;
-   - в режиме `warn`: логирует событие и пропускает.
-3. Дочерний тред получает системный флаг `delegated: true` (на уровне метаданных T3 Code, без костылей в тексте промпта), так что повторный роутинг в дочернем треде невозможен конструктивно.
+For ordinary threads (not "Auto"), when the agent calls `delegate_task`:
+1. The `delegate_task` handler in the T3 Code server checks for an active approval of `decision_id` (or that `target` matches the latest approval in `dispatch`).
+2. If there is no approval (for example, the agent tries to escalate on its own to `opus@max` or `gpt-6.2-astra@ultra`):
+   - in `approve` mode: the server pauses `delegate_task` and shows the user a UI confirmation card;
+   - in `warn` mode: it logs the event and lets it through.
+3. The child thread gets a system flag `delegated: true` (at the T3 Code metadata level, with no hacks in the prompt text), so re-routing inside a child thread is structurally impossible.
 
-### Компонент 4. Нативная UI-карточка одобрения
+### Component 4. A native UI approval card
 
-Используется существующий UI-пайплайн `pendingRequest` в веб-клиенте T3 Code:
-- **Заголовок:** тип задачи, размер, риск, порог `fit`.
-- **Основная кнопка:** `Запустить: Gemini 4 Neon · medium (Antigravity) · Fit 0.89 · ~$0.43 · 🟢 94% → ~93%`.
-- **Кнопки альтернатив:** №2 и №3 в одну строку, плюс выпадающий выбор «Своя модель + effort» и кнопка «Отмена».
-- **Блок предупреждений:** высокий `burn rate` (`will_exhaust_before_reset`), устаревшие бенчмарки, неизвестная квота.
-- Ответ из UI сразу передаёт `{ decision_id, rank | model_key + effort | declined }` на сервер, без текстового раунда «ок» через LLM.
+It uses the existing `pendingRequest` UI pipeline in the T3 Code web client:
+- **Header:** task type, size, risk, the `fit` threshold.
+- **Primary button:** `Run: Gemini 4 Neon · medium (Antigravity) · Fit 0.89 · ~$0.43 · 🟢 94% → ~93%`.
+- **Alternative buttons:** #2 and #3 on one line, plus a "Custom model + effort" dropdown and a "Cancel" button.
+- **Warnings block:** a high `burn rate` (`will_exhaust_before_reset`), stale benchmarks, unknown quota.
+- The answer from the UI immediately passes `{ decision_id, rank | model_key + effort | declined }` to the server, with no text "ok" round trip through the LLM.
 
 ---
 
-## 3. Форк vs PR в апстрим `pingdotgg/t3code`
+## 3. Fork vs a PR to upstream `pingdotgg/t3code`
 
-| Подход | Плюсы | Минусы |
+| Approach | Pros | Cons |
 |---|---|---|
-| **Минимальный PR в апстрим:** добавить только расширяемый `PreDelegateHook` / `routingPolicy` (MCP-контракт) + `executor_approval` в `pendingRequest` | Не нужно поддерживать форк; полезно всей экосистеме T3 Code (не привязано жёстко к Dispatch) | Зависит от ревью мейнтейнеров `pingdotgg/t3code` |
-| **Личный форк `t3code`** | Полный контроль, можно сделать «Auto» и UI за 1–2 недели | Постоянные конфликты при ребейзе быстро развивающегося апстрима (релизы выходят каждую неделю) |
+| **A minimal PR upstream:** add only an extensible `PreDelegateHook` / `routingPolicy` (an MCP contract) + `executor_approval` in `pendingRequest` | No fork to maintain; useful to the whole T3 Code ecosystem (not tied to Dispatch) | Depends on review by the `pingdotgg/t3code` maintainers |
+| **A personal `t3code` fork** | Full control; "Auto" and the UI can be done in 1–2 weeks | Constant rebase conflicts with a fast-moving upstream (releases come out every week) |
 
-**Рекомендация:**
-1. На текущем этапе использовать **Путь А** (`hooks/pre-delegate-guard.mjs`) как рабочую защиту без цены сопровождения.
-2. Если потребуется 100% охват для Codex и UI-карточка — сначала открыть короткий RFC / Issue в `pingdotgg/t3code` с предложением стандартизированного `PreDelegate` / `AutoRouter` MCP-интерфейса (аналогично тому, как уже закрылся issue `#34327` по лимитам Antigravity), и только при отказе апстрима рассматривать отдельный форк.
+**Recommendation:**
+1. At this stage use **Path A** (`hooks/pre-delegate-guard.mjs`) as a working guard with no maintenance cost.
+2. If 100% coverage for Codex and a UI card are required, first open a short RFC / issue in `pingdotgg/t3code` proposing a standardised `PreDelegate` / `AutoRouter` MCP interface (the same way the issue `#34327` about Antigravity limits was closed), and consider a separate fork only if upstream declines.

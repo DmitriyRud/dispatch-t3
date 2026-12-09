@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import {
   EFFORTS,
   EXPECTED_COST_MODES,
+  LANGUAGES,
   LEARNING_MODES,
   NEEDS,
   PINNABLE_FIELDS,
@@ -86,7 +87,7 @@ function canonical(v: unknown): string {
 const shortHash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 12);
 
 /**
- * Д7: data version of a config. The catalog part covers only what can change a choice (model values, instances);
+ * D7: data version of a config. The catalog part covers only what can change a choice (model values, instances);
  * listings, first-seen dates and updated_at do not, so a refresh that finds nothing new keeps the version.
  */
 export function dataVersion(raw: unknown, bench: unknown, catalog: LoadedCatalog["catalog"]): DataVersion {
@@ -185,7 +186,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
   const changes = modelChanges(providers, models, catalog.catalog, now, { ignore: ignoreModels, newModelDays });
   catalogWarnings.push(...changes.warnings);
   return {
-    language: raw.language ?? "ru",
+    language: raw.language ?? "en",
     profile: raw.profile ?? "balanced",
     options_format: raw.options_format ?? "array",
     data_stale_after_days: raw.data_stale_after_days ?? 45,
@@ -295,7 +296,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
 export function validateConfig(cfg: RouterConfig): string[] {
   const errors: string[] = [];
   const isEffort = (e: unknown): e is Effort => (EFFORTS as readonly unknown[]).includes(e);
-  if (!["ru", "en"].includes(cfg.language)) errors.push(`language must be ru|en`);
+  if (!(LANGUAGES as readonly string[]).includes(cfg.language)) errors.push(`language must be ${LANGUAGES.join(" | ")}`);
   if (!(PROFILES as readonly string[]).includes(cfg.profile)) errors.push(`unknown profile ${cfg.profile}`);
   for (const p of PROFILES) if (!cfg.profiles?.[p]) errors.push(`profiles.${p} is missing`);
   for (const r of RISKS) if (typeof cfg.thresholds?.[r] !== "number") errors.push(`thresholds.${r} is missing`);

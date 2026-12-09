@@ -16,7 +16,7 @@ import { evaluateHistory } from "./eval.ts";
 import { attachForecasts, buildTokenHistory, calibratePoolBudgets, computePoolForecasts } from "./forecast.ts";
 import { bayesianConfig, buildBayesianStats } from "./learning.ts";
 import type { DecisionRecord } from "./store.ts";
-import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
+import { EFFORTS, LANGUAGES, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
 const VERSION = "0.1.0";
 const paths = resolvePaths();
@@ -70,6 +70,10 @@ server.registerTool(
         .optional()
         .describe("Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true). [] = nothing runnable; omit only if orchestrator_capabilities is unavailable"),
       exclude_providers: z.array(z.string()).optional().describe("Provider keys to skip (codex, claude, antigravity)"),
+      language: z
+        .enum(LANGUAGES)
+        .optional()
+        .describe("Card language: 'ru' or 'en' overrides config; 'auto' or omitted uses config/router.yaml (falling back to 'en' when config is 'auto'). Pass 'ru' for Russian user messages, 'en' otherwise"),
       current: z
         .object({ providerInstanceId: z.string().optional(), model: z.string().optional(), effort: z.enum(EFFORTS).optional() })
         .optional()
@@ -80,13 +84,13 @@ server.registerTool(
     try {
       const c = await cfg();
       const synced = await autoSync(c);
-      maybeRefreshCatalog(c, paths.catalog); // Д5: background, applies from the next call
+      maybeRefreshCatalog(c, paths.catalog); // D5: background, applies from the next call
       const now = new Date();
       const forecastAttempts = store.forecastAttempts();
       const rawPools = poolStatuses(c, store.readState(), now);
       const budgets = calibratePoolBudgets(c, forecastAttempts);
       const pools = attachForecasts(rawPools, computePoolForecasts(c, rawPools, forecastAttempts, budgets, now));
-      const augmented = augmentAvailable(c, input.available, { pools, now });
+      const augmented = augmentAvailable(c, input.available, { pools, now, language: input.language });
       const bcfg = bayesianConfig(c);
       const rec = routeTask(c, { ...input, available: augmented.available }, {
         now,
@@ -96,7 +100,7 @@ server.registerTool(
         tokenHistory: buildTokenHistory(forecastAttempts),
       });
       rec.warnings.push(...augmented.warnings, ...syncWarnings(synced), ...c.catalog.warnings, ...refreshStatus(c, paths.catalog, now).warnings);
-      // Д4: a model T3 Code can run that neither the config nor the last refresh_catalog knows.
+      // D4: a model T3 Code can run that neither the config nor the last refresh_catalog knows.
       const unknown = unknownAvailable(input.available, c.providers, c.models, readCatalog(paths.catalog).catalog, c.catalog_sync.ignore_models);
       if (unknown.length)
         rec.warnings.push(`orchestrator_capabilities offers models unknown to the config and the catalog: ${unknown.join(", ")}. Run refresh_catalog to get YAML drafts.`);
