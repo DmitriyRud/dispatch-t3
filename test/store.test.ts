@@ -234,9 +234,64 @@ describe("store: schema upgrade", () => {
     const store = new Store(dir);
     const cols = (store.db.prepare("PRAGMA table_info(attempts)").all() as Array<{ name: string }>).map((c) => c.name);
     for (const c of ["quota_before", "quota_before_at", "quota_after", "quota_after_at"]) assert.ok(cols.includes(c), c);
-    assert.equal((store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "3");
+    assert.equal((store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "4");
     const d = decide(store);
     assert.ok(!("error" in approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now)));
+  });
+
+  it("v4: migrates v3 attempts CHECK constraint to allow 'blocked' and excludes blocked from buildStats", async () => {
+    const dir = tmp();
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(join(dir, "dispatch.db"));
+    db.exec(`
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO meta VALUES ('schema_version', '3');
+      CREATE TABLE pools (key TEXT PRIMARY KEY, state TEXT NOT NULL);
+      CREATE TABLE decisions (
+        decision_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+        task_type TEXT, size TEXT, risk TEXT, profile TEXT, threshold REAL,
+        task TEXT NOT NULL, candidates TEXT NOT NULL,
+        excluded TEXT NOT NULL DEFAULT '[]', warnings TEXT NOT NULL DEFAULT '[]',
+        benchmarks_as_of TEXT, shadow TEXT, data_version TEXT
+      );
+      INSERT INTO decisions (decision_id, created_at, task, candidates) VALUES ('d0', '2026-12-01T10:00:00Z', '{}', '[]');
+      CREATE TABLE approvals (
+        decision_id TEXT PRIMARY KEY REFERENCES decisions(decision_id),
+        approved_at TEXT NOT NULL,
+        choice TEXT NOT NULL CHECK (choice IN ('first', 'alternative', 'custom', 'declined')),
+        rank INTEGER, model_key TEXT, providerInstanceId TEXT, model TEXT, effort TEXT,
+        target TEXT, same_as_current INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE attempts (
+        attempt_id TEXT PRIMARY KEY, decision_id TEXT NOT NULL, attempt_no INTEGER NOT NULL,
+        role TEXT NOT NULL DEFAULT 'executor', created_at TEXT NOT NULL,
+        model_key TEXT NOT NULL, family TEXT NOT NULL, pool TEXT NOT NULL,
+        providerInstanceId TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
+        task_type TEXT NOT NULL, risk TEXT NOT NULL, target TEXT,
+        outcome TEXT CHECK (outcome IN ('success', 'corrected', 'failure', 'escalated')),
+        finished_at TEXT, api_usd REAL, actual_tokens INTEGER, quota_delta REAL, note TEXT,
+        quota_before REAL, quota_before_at TEXT, quota_after REAL, quota_after_at TEXT,
+        UNIQUE (decision_id, attempt_no)
+      );
+      INSERT INTO attempts (attempt_id, decision_id, attempt_no, created_at, model_key, family, pool, providerInstanceId, model, effort, task_type, risk, outcome, api_usd)
+      VALUES ('d0#1', 'd0', 1, '2026-12-01T10:00:00Z', 'claude-opus-5-5', 'claude-opus-5-5', 'claude-pro', 'claudeAgent', 'claude-opus-5-5', 'low', 'bugfix', 'normal', 'success', 0.2);
+    `);
+    db.close();
+
+    const store = new Store(dir);
+    assert.equal(store.attempts("d0").length, 1);
+    const d = decide(store);
+    const ap = approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now);
+    assert.ok(!("error" in ap));
+    const fin = store.finishAttempt("d1", 1, { outcome: "blocked", api_usd: 0.35, note: "missing staging access" }, now);
+    assert.equal(fin.attempt.outcome, "blocked");
+    assert.equal(store.summary().outcomes.blocked, 1);
+    assert.equal(store.summary().api_usd_total, 0.55);
+
+    const stats = buildStats(store.outcomeRows());
+    const cell = stats["claudeAgent|claude-opus-5-5|low|bugfix|normal"];
+    assert.equal(cell.n, 1, "blocked attempt must not increment quality cell count");
+    assert.equal(cell.score, 1, "blocked attempt must not lower model quality score");
   });
 });
 

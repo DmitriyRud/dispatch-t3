@@ -32,7 +32,7 @@ description: Use at the START of EVERY new task (coding, UI/design, architecture
    - otherwise → call `delegate_task` (`mcp__t3-code__delegate_task` — retry `ToolSearch` now even if `orchestrator_capabilities` was not loaded on step 2, since T3 tools may load late) with the returned `target` **exactly as returned**
      (always with `options`; never rely on inherited effort), and **prefix the delegated `task` prompt with `[dispatch:delegated]`** so the child skips routing;
    - delegation unavailable → ask the user to switch the thread model/effort manually.
-7. **REQUIRED before your final reply:** when the attempt ends (including as soon as a delegated `delegate_task` finishes and wakes you up), call `log_outcome(decision_id, outcome)` once **before** replying with the final result to the user. Repeating it is safe.
+7. **REQUIRED before your final reply:** when the attempt ends (including as soon as a delegated `delegate_task` finishes and wakes you up), call `log_outcome(decision_id, outcome)` once **before** replying with the final result to the user. Repeating it is safe. Use `blocked` (not `failure`) for external blockers such as missing credentials, env/DB access, backend data, or unavailable tools.
    If you delegated and know how many tokens this orchestrating thread used, add `orchestrator_tokens`.
    To escalate: propose it, wait for approval, log the failed attempt as `escalated`,
    call `approve_executor` again with the new choice, run it, then `log_outcome` again.

@@ -141,7 +141,8 @@ export type PlannedAttempt = Pick<
   "model_key" | "family" | "pool" | "providerInstanceId" | "model" | "effort" | "task_type" | "risk" | "target"
 >;
 
-export const OUTCOME_SCORE: Record<Outcome, number> = {
+/** Quality score per outcome; `blocked` is intentionally absent so external blockers never penalise model stats. */
+export const OUTCOME_SCORE: Partial<Record<Outcome, number>> = {
   success: 1,
   corrected: 0.6,
   escalated: 0.2,
@@ -150,7 +151,23 @@ export const OUTCOME_SCORE: Record<Outcome, number> = {
 
 export const attemptId = (decisionId: string, n: number) => `${decisionId}#${n}`;
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+const ATTEMPTS_TABLE_SQL = `CREATE TABLE attempts (
+  attempt_id TEXT PRIMARY KEY,
+  decision_id TEXT NOT NULL REFERENCES decisions(decision_id),
+  attempt_no INTEGER NOT NULL,
+  role TEXT NOT NULL DEFAULT 'executor' CHECK (role IN ('orchestrator', 'executor')),
+  created_at TEXT NOT NULL,
+  model_key TEXT NOT NULL, family TEXT NOT NULL, pool TEXT NOT NULL,
+  providerInstanceId TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
+  task_type TEXT NOT NULL, risk TEXT NOT NULL,
+  target TEXT,
+  outcome TEXT CHECK (outcome IN ('success', 'corrected', 'failure', 'escalated', 'blocked')),
+  finished_at TEXT,
+  api_usd REAL, actual_tokens INTEGER, quota_delta REAL, note TEXT,
+  quota_before REAL, quota_before_at TEXT, quota_after REAL, quota_after_at TEXT,
+  UNIQUE (decision_id, attempt_no)
+)`;
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS pools (key TEXT PRIMARY KEY, state TEXT NOT NULL);
@@ -174,22 +191,7 @@ CREATE TABLE IF NOT EXISTS approvals (
   target TEXT,
   same_as_current INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS attempts (
-  attempt_id TEXT PRIMARY KEY,
-  decision_id TEXT NOT NULL REFERENCES decisions(decision_id),
-  attempt_no INTEGER NOT NULL,
-  role TEXT NOT NULL DEFAULT 'executor' CHECK (role IN ('orchestrator', 'executor')),
-  created_at TEXT NOT NULL,
-  model_key TEXT NOT NULL, family TEXT NOT NULL, pool TEXT NOT NULL,
-  providerInstanceId TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL,
-  task_type TEXT NOT NULL, risk TEXT NOT NULL,
-  target TEXT,
-  outcome TEXT CHECK (outcome IN ('success', 'corrected', 'failure', 'escalated')),
-  finished_at TEXT,
-  api_usd REAL, actual_tokens INTEGER, quota_delta REAL, note TEXT,
-  quota_before REAL, quota_before_at TEXT, quota_after REAL, quota_after_at TEXT,
-  UNIQUE (decision_id, attempt_no)
-);
+${ATTEMPTS_TABLE_SQL.replace("CREATE TABLE attempts", "CREATE TABLE IF NOT EXISTS attempts")};
 `;
 
 /** Columns added after schema v1; ALTER TABLE adds them to databases created by older versions. */
@@ -239,6 +241,12 @@ export class Store {
       for (const [table, column, type] of ADDED_COLUMNS) {
         const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
         if (!cols.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      }
+      // v4: allow outcome = 'blocked' in existing databases whose CHECK constraint predates it.
+      const attemptsSql = (this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'attempts'").get() as Row | undefined)?.sql;
+      if (typeof attemptsSql === "string" && !attemptsSql.includes("'blocked'")) {
+        const cols = (this.db.prepare("PRAGMA table_info(attempts)").all() as Row[]).map((c) => String(c.name)).join(", ");
+        this.db.exec(`ALTER TABLE attempts RENAME TO attempts_v3_migrating; ${ATTEMPTS_TABLE_SQL}; INSERT INTO attempts (${cols}) SELECT ${cols} FROM attempts_v3_migrating; DROP TABLE attempts_v3_migrating;`);
       }
       this.db
         .prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -797,11 +805,12 @@ export function buildStats(rows: StatsRow[]): Record<string, StatsCell> {
   const acc: Record<string, { n: number; sum: number }> = {};
   for (const e of rows) {
     const outcome = e.outcome as Outcome | undefined;
-    if (!e.providerInstanceId || !e.model || !e.effort || !e.task_type || !e.risk || !outcome || !(outcome in OUTCOME_SCORE)) continue;
+    const score = outcome ? OUTCOME_SCORE[outcome] : undefined;
+    if (!e.providerInstanceId || !e.model || !e.effort || !e.task_type || !e.risk || score === undefined) continue;
     const k = statsKey(e.providerInstanceId, e.model, e.effort, e.task_type, e.risk);
     acc[k] ??= { n: 0, sum: 0 };
     acc[k].n += 1;
-    acc[k].sum += OUTCOME_SCORE[outcome];
+    acc[k].sum += score;
   }
   const out: Record<string, StatsCell> = {};
   for (const [k, v] of Object.entries(acc)) out[k] = { n: v.n, score: v.sum / v.n };
