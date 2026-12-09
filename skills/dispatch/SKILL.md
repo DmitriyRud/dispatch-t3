@@ -21,8 +21,8 @@ description: Use at the START of EVERY new task (coding, UI/design, architecture
 2. If T3 Code tools are available, call `orchestrator_capabilities` (in Claude Code: `mcp__t3-code__orchestrator_capabilities`, load via `ToolSearch` if deferred — T3 tools may load late, so try the exact name before treating it as absent) and collect runnable
    models (`canRunChildTask: true`) as `available: [{providerInstanceId, model, driverKind}]`.
    Pass `available: []` if it returned nothing runnable; omit `available` only if the tool does not exist.
-3. Call `recommend_executor` with the classification, `available` and `current`
-   (provider instance, model **and effort** of this thread).
+3. Call `recommend_executor` with the classification, `available`, `current`
+   (provider instance, model **and effort** of this thread), and `language` matching the language of the user's latest message (`"ru"` for Russian, `"en"` otherwise).
 4. Show `card_markdown` **verbatim** (do not paraphrase or reformat). **Stop and wait** for the user's answer.
 5. Call `approve_executor` with the `decision_id` and the answer: "ok" → `rank: 1`;
    a number → that `rank` (the card shows real ranks); own choice → `model_key` + `effort`;

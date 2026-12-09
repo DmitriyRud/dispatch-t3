@@ -1,214 +1,220 @@
-# Как работает выбор
+# How selection works
 
 ```
-задача ──► классификация (делает агент: type/size/risk/needs)
+task ──► classification (done by the agent: type/size/risk/needs)
               │
               ▼
-recommend_executor ──► фильтры ──► fit по бенчмаркам ──► минимальный effort ──► utility ──► топ-3 + карточка
+recommend_executor ──► filters ──► fit from benchmarks ──► minimal effort ──► utility ──► top-3 + card
                          ▲              ▲                        ▲                  ▲
-                 лимиты/rate limit   benchmarks.yaml        effort_curve      цена + давление на лимит
-                 available/needs     + ваша статистика
+                 quota/rate limit   benchmarks.yaml        effort_curve      cost + quota pressure
+                 available/needs    + your statistics
 ```
 
-## 1. Фильтры (жёсткие)
-- `enabled: false`, провайдер в `exclude_providers`;
-- нет нужной возможности (`needs`);
-- модель не предлагается в `available` (из `orchestrator_capabilities`);
-- пул в rate limit или исчерпан;
-- после задачи остаток пула упадёт ниже `reserve` — пул бережётся для `risk: high`. Проверяется
-  `remaining − share − margin < reserve`, где `share` — доля окна, которую съест задача на выбранном effort,
-  а `margin = (auto | manual) + per_hour × часы с момента отчёта`, не больше `max` (`policy.quota_margin`).
-  Для пулов с неизвестным остатком проверка не применяется;
-- `risk: high` и `prior < high_risk_min_prior`.
+## 1. Filters (hard)
+- `enabled: false`, provider listed in `exclude_providers`;
+- a required capability (`needs`) is missing;
+- the model is not offered in `available` (from `orchestrator_capabilities`);
+- the pool is rate-limited or exhausted;
+- after the task the pool's remainder would drop below `reserve` — the pool is kept for `risk: high`. Checked as
+  `remaining − share − margin < reserve`, where `share` is the part of the window the task will eat at the chosen effort,
+  and `margin = (auto | manual) + per_hour × hours since the report`, capped at `max` (`policy.quota_margin`).
+  The check is not applied to pools with an unknown remainder;
+- `risk: high` and `prior < high_risk_min_prior`.
 
-## 2. Качество модели под задачу
-Для каждого бенчмарка из `task_benchmarks[task_type]`:
-- есть результат → `norm = value / reference` (для Elo: `1 − (reference − value)/400`),
-  затем сжатие к приору: `q = w·norm + (1−w)·prior`, где `w = source_weight[kind]`;
-- нет результата → `q = prior × imputed_penalty`.
+## 2. Model quality for the task
+For every benchmark in `task_benchmarks[task_type]`:
+- there is a result → `norm = value / reference` (for Elo: `1 − (reference − value)/400`),
+  then shrinkage towards the prior: `q = w·norm + (1−w)·prior`, where `w = source_weight[kind]`;
+- no result → `q = prior × imputed_penalty`.
 
 `quality = Σ weight·q / Σ weight`.
 
-## 3. Минимальный effort и байесовское обучение
-`fit_prior(effort) = quality × effort_curve[effort]`. Для каждой пары `(fit_prior, threshold)` задаётся калиброванный логистический приор вероятности успеха `p₀ = sigmoid(logit(prior_at_threshold) + prior_slope · (fit_prior − threshold))` (по умолчанию `0.85` на границе порога, `slope = 8.0`).
-Оценка `p_success` обновляется по бета-биномиальной схеме (`src/learning.ts`):
-- по узкой ячейке `(экземпляр × модель × effort × тип задачи × риск)` собираются взвешенные по давности (полураспад `decay_half_life_days: 60`) суммы `S = Σ w·score` и `F = Σ w·(1−score)` по не-`blocked` исходам (`success: 1`, `corrected: 0.6`, `escalated: 0.2`, `failure: 0`);
-- для `p_success` к приору `Beta(k·p₀, k·(1−p₀))` добавляется leave-cell-out пулинг по соседям той же пары `(экземпляр × модель × тип задачи)` с весом `sibling_weight: 0.35` (не больше `sibling_max_n: 5`), затем точные наблюдения ячейки — это даёт апостериорное среднее `p_success`, стандартное отклонение и 95 % доверительный интервал;
-- корректировка `fit` (в режиме `learning.mode: active`) выполняется **строго по точной ячейке** (без соседей, чтобы другой effort, провайдер или риск не сдвигали ячейку) и только при `n ≥ min_outcomes_for_learning`: `fit = fit_prior + (p_cell − p₀) · fit_adjustment_scale`. Такой остаточный сдвиг не роняет `fit` ниже высокого порога, если модель работает на уровне или лучше ожиданий.
+## 3. Minimal effort and Bayesian learning
+`fit_prior(effort) = quality × effort_curve[effort]`. Each `(fit_prior, threshold)` pair gets a calibrated logistic prior for the probability of success `p₀ = sigmoid(logit(prior_at_threshold) + prior_slope · (fit_prior − threshold))` (by default `0.85` at the threshold boundary, `slope = 8.0`).
+The `p_success` estimate is updated with a beta-binomial scheme (`src/learning.ts`):
+- for the narrow cell `(instance × model × effort × task type × risk)`, recency-weighted (half-life `decay_half_life_days: 60`) sums `S = Σ w·score` and `F = Σ w·(1−score)` are collected over non-`blocked` outcomes (`success: 1`, `corrected: 0.6`, `escalated: 0.2`, `failure: 0`);
+- for `p_success`, the prior `Beta(k·p₀, k·(1−p₀))` is extended with leave-cell-out pooling over the neighbours of the same `(instance × model × task type)` pair with weight `sibling_weight: 0.35` (at most `sibling_max_n: 5`), then the cell's exact observations are added — this gives the posterior mean of `p_success`, its standard deviation and a 95 % credible interval;
+- the `fit` adjustment (in `learning.mode: active`) is made **strictly from the exact cell** (no neighbours, so another effort, provider or risk cannot move the cell) and only when `n ≥ min_outcomes_for_learning`: `fit = fit_prior + (p_cell − p₀) · fit_adjustment_scale`. Such a residual shift does not drop `fit` below a high threshold if the model performs at or above expectations.
 
-При `learning.mode: shadow` (значение по умолчанию для новых установок) статистика учитывается только в теневом расчёте, см. раздел 6. Берётся **первый** effort (снизу вверх), у которого `fit ≥ threshold`, где `threshold = thresholds[risk] + size_shift + task_shift`.
-Слабые модели (`prior < weak_prior_below`) не поднимаются выше `weak_max_effort` — вместо этого роутер переходит на более сильную модель.
+With `learning.mode: shadow` (the default for new installs) statistics are used only in the shadow calculation, see section 6. The **first** effort (from the bottom up) with `fit ≥ threshold` is taken, where `threshold = thresholds[risk] + size_shift + task_shift`.
+Weak models (`prior < weak_prior_below`) are not raised above `weak_max_effort` — the router moves to a stronger model instead.
 
-## 4. Utility среди прошедших порог
+## 4. Utility among those that clear the threshold
 ```
 utility = wq·headroom − wc·log_cost − wp·pressure − uncertainty_penalty·imputed_share
 headroom  = min(1, (fit − threshold) / headroom_scale)
 log_cost  = min(1, ln(cost / cheapest) / ln(cost_log_span))
 pressure  = min(1, (cost / window_budget_usd) / remaining)
 ```
-Веса `wq, wc, wp` берутся из профиля (`economy | balanced | quality`). Всё считается в полной точности,
-округление только при выводе (карточка, ответ инструмента).
+The weights `wq, wc, wp` come from the profile (`economy | balanced | quality`). Everything is computed at full precision;
+rounding happens only on output (the card, the tool response).
 
-Для каждого кандидата также считается ожидаемая стоимость задачи с учётом эскалации:
-`exp_cost = cost + (1 − p_success) × cost(эскалации)`, где `p_success` — байесовская апостериорная вероятность успеха (или калиброванный приор `p₀(fit, threshold)` при отсутствии истории), а эскалация — сильнейший по `fit` финалист.
-При `learning.expected_cost: active` в `log_cost` подставляется `exp_cost` вместо `cost`.
-Модели с `fallback_only: true` (Claude через Antigravity) участвуют, только если основной маршрут
-того же семейства недоступен (лимит Claude Pro исчерпан, rate limit, исключён провайдер).
-Из одного семейства в выдаче остаётся один вариант.
-Остаток пулов с `usage_source` перед выбором перечитывается, если данные старше `quota_sync.max_age_minutes`: Claude Pro и ChatGPT Plus из локальных логинов Claude Code и Codex CLI, а при сбое из снимка T3 Code; пулы Antigravity — из локального хаба Antigravity 2.0 (`antigravity_hub`, модели пула по `usage_models`), а без него из снимка T3 Code; пулы дополнительных аккаунтов — из снимка T3 Code (`t3_snapshot`, окна выбираются по `usage_windows`, см. [DATA_SOURCES.md](DATA_SOURCES.md#остаток-лимитов)). Остаток считается по самому заполненному окну (5 часов или неделя), которое ещё не сбросилось. Пулы без данных (например, Antigravity, пока он выключен в T3 Code и вы не вызывали `update_quota`) считаются заполненными на `unknown_quota_assumption` (0.6).
+For each candidate the expected cost of the task including escalation is also computed:
+`exp_cost = cost + (1 − p_success) × cost(escalation)`, where `p_success` is the Bayesian posterior probability of success (or the calibrated prior `p₀(fit, threshold)` when there is no history), and the escalation is the finalist with the highest `fit`.
+With `learning.expected_cost: active`, `exp_cost` replaces `cost` in `log_cost`.
+Models with `fallback_only: true` (Claude via Antigravity) take part only if the primary route
+of the same family is unavailable (the Claude Pro quota is exhausted, rate limit, provider excluded).
+Only one option per family remains in the output.
+Before the choice, the remainder of pools with a `usage_source` is re-read if the data is older than `quota_sync.max_age_minutes`: Claude Pro and ChatGPT Plus from the local Claude Code and Codex CLI logins, falling back to the T3 Code snapshot on failure; Antigravity pools from the local Antigravity 2.0 hub (`antigravity_hub`, pool models by `usage_models`), and without it from the T3 Code snapshot; pools of additional accounts from the T3 Code snapshot (`t3_snapshot`, windows chosen by `usage_windows`, see [DATA_SOURCES.md](DATA_SOURCES.md#quota-remainder)). The remainder is computed from the fullest window (5 hours or a week) that has not reset yet. Pools with no data (for example Antigravity while it is off in T3 Code and you have not called `update_quota`) are assumed filled to `unknown_quota_assumption` (0.6).
 
-## 5. Если никто не прошёл порог
-Возвращается один сильнейший вариант с `below_threshold: true` и предупреждением — нужна явная проверка.
+## 5. If nobody clears the threshold
+One strongest option is returned with `below_threshold: true` and a warning — an explicit review is needed.
 
-## 6. Теневой режим, очистка и walk-forward eval
-`routeTask` (`src/router.ts`) строит реальную рекомендацию по настройкам `learning` и параллельно
-альтернативные: `learning` — с учётом байесовской статистики (если `learning.mode: shadow`),
-`expected_cost` — с ранжированием по ожидаемой стоимости (если `learning.expected_cost: shadow`).
-Они пишутся в `decisions.shadow` вместе с флагом `changed` (изменился ли первый кандидат: модель или effort),
-карточку не меняют.
+### Approval card language
+`recommend_executor` accepts an optional `language` parameter (`en | ru | auto`), and `config/router.yaml` defines `language` (`en | ru | auto`, default `en`). Resolution (`resolveLanguage` in `src/card.ts`):
+- if the call passes `ru` or `en`, that language is used for the card, candidate reasons and localised warnings;
+- if the call passes `auto` or omits `language`, the value from `config/router.yaml` is used;
+- if `config/router.yaml` is `auto` and no explicit language was passed, it falls back to `en`.
 
-- **Очистка технических `failure`** (`cleanupTechnicalFailures` в `src/learning.ts`, CLI `npm run cleanup-failures [-- --apply]`): распознаёт старые сбои, записанные как `failure` до появления исхода `blocked` (повторная маршрутизация дочернего агента, недоступный `delegate_task`, исчерпание квоты, внешняя остановка, ограничения прав/окружения, отсутствие предусловий), и атомарно переводит их в `blocked` с сохранением стоимости. Настоящие сбои модели остаются `failure`.
-- **Walk-forward eval и критерий активации** (`evaluateHistory` / `evaluateReadiness` в `src/eval.ts`, CLI `npm run eval-learning`, также выводится в `get_stats.learning_eval`): строго причинный хронологический прогон по `dispatch.db` (на решении `d` видны только попытки, завершившиеся до `d.created_at`). Считает калибровку `p_success` (Brier score, log-loss, смещение для `legacy_fit`, `calibrated_prior`, `bayesian_cell`, `bayesian_hierarchical`), сравнивает политики с базовой по совпадению с выбором пользователя, доле вредных сдвигов и отношению стоимости, и проверяет 7 ворот готовности (`learning.activation`) отдельно для `learning.mode` и `learning.expected_cost`.
+## 6. Shadow mode, cleanup and walk-forward eval
+`routeTask` (`src/router.ts`) builds the real recommendation using the `learning` settings and, in parallel,
+alternative ones: `learning` — with Bayesian statistics applied (if `learning.mode: shadow`),
+`expected_cost` — ranked by expected cost (if `learning.expected_cost: shadow`).
+They are written to `decisions.shadow` with a `changed` flag (whether the first candidate changed: model or effort)
+and do not alter the card.
 
-## 7. Свежесть данных
-Предупреждение об устаревших данных строится по дате каждой оценки, которая повлияла на кандидатов
-в карточке (`evidence.stale`), а не по общей `as_of` файла. Устаревшей считается оценка старше
-`data_stale_after_days` или без даты; в предупреждении называются модель, бенчмарк и дата.
+- **Cleanup of technical `failure`s** (`cleanupTechnicalFailures` in `src/learning.ts`, CLI `npm run cleanup-failures [-- --apply]`): recognises old failures recorded as `failure` before the `blocked` outcome existed (a child agent re-running routing, an unavailable `delegate_task`, quota exhaustion, an external stop, permission/environment restrictions, missing prerequisites) and atomically turns them into `blocked`, keeping the cost. Real model failures stay `failure`. The recognition patterns match notes in both English and Russian.
+- **Walk-forward eval and the activation criterion** (`evaluateHistory` / `evaluateReadiness` in `src/eval.ts`, CLI `npm run eval-learning`, also shown in `get_stats.learning_eval`): a strictly causal chronological run over `dispatch.db` (at decision `d` only attempts finished before `d.created_at` are visible). It computes `p_success` calibration (Brier score, log-loss, bias for `legacy_fit`, `calibrated_prior`, `bayesian_cell`, `bayesian_hierarchical`), compares policies with the baseline by agreement with the user's choice, share of harmful shifts and cost ratio, and checks 7 readiness gates (`learning.activation`) separately for `learning.mode` and `learning.expected_cost`.
 
-## 8. Каталог-оверлей
-Объективные данные о моделях (цены API, уровни effort, названия) могут приходить не из YAML, а из каталога
-`~/.dispatch-t3/catalog.json` (путь меняется через `DISPATCH_CATALOG`), код в `src/catalog.ts`. Роутер YAML сам не переписывает.
+## 7. Data freshness
+The stale-data warning is built from the date of each score that influenced the candidates
+in the card (`evidence.stale`), not from the file-wide `as_of`. A score is stale if it is older than
+`data_stale_after_days` or has no date; the warning names the model, benchmark and date.
 
-- Каждое поле хранится отдельно со значением, источником и датой: `{"value": 2, "source": "openrouter", "date": "2026-11-19"}`,
-  для акционных цен ещё `expires`. Поля: `price.input`, `price.output`, `efforts`, `label`.
-- Ключ записи — id модели (`gpt-6.2-sol`) или `providerInstanceId/модель` (`antigravity/claude-sonnet-5-5`) для значений,
-  которые зависят от провайдера. Запись с провайдером важнее общей, поле за полем.
-- Значения моделей в YAML — «семена». Каталог их заменяет, кроме трёх случаев:
-  - поле закреплено в модели (`pinned: [price, efforts, label]`) — тогда YAML важнее всегда, значение каталога видно в `shadowed`;
-  - цена отличается от YAML больше чем на `catalog_sync.max_price_change` (10 %) — не применяется, показывается в предупреждении
-    (для выключенных моделей только в `origin`);
-  - временная цена (`expires`) — никогда не заменяет цену из YAML.
-  Поля, которых в YAML нет, берутся из каталога.
-- Просроченное значение (`expires` в прошлом) не применяется и попадает в предупреждения.
-- Уровни effort из каталога, которых не знает роутер или провайдер (`effort_values`), отбрасываются с пометкой, конфиг не ломается.
-- Битый файл или запись не ломают роутер: проблемные записи пропускаются, остальное применяется, ошибки видны
-  в `router_status.catalog.warnings` и в `warnings` рекомендации.
-- `router_status` показывает у каждой модели `origin`: для каждого поля `yaml` (`pinned: true`, если закреплено),
-  `catalog:<источник>` (с датой, заменённое семя в `seed`) или `default`. Неприменённое значение каталога и причина — в `shadowed` и `note`.
+## 8. Catalog overlay
+Objective model data (API prices, effort levels, names) can come not from the YAML but from the catalog
+`~/.dispatch-t3/catalog.json` (the path is changed via `DISPATCH_CATALOG`), code in `src/catalog.ts`. The router never rewrites the YAML itself.
 
-### Обновление каталога
-Инструмент `refresh_catalog` или `npm run refresh-catalog` (код в `src/refresh.ts`). YAML не меняется.
+- Each field is stored separately with a value, a source and a date: `{"value": 2, "source": "openrouter", "date": "2026-11-19"}`,
+  with `expires` added for promotional prices. Fields: `price.input`, `price.output`, `efforts`, `label`.
+- An entry's key is a model id (`gpt-6.2-sol`) or `providerInstanceId/model` (`antigravity/claude-sonnet-5-5`) for values
+  that depend on the provider. A provider-specific entry beats a general one, field by field.
+- Model values in the YAML are "seeds". The catalog replaces them, except in three cases:
+  - the field is pinned in the model (`pinned: [price, efforts, label]`) — then the YAML always wins, and the catalog value is visible in `shadowed`;
+  - the price differs from the YAML by more than `catalog_sync.max_price_change` (10 %) — it is not applied and is shown in a warning
+    (for disabled models, only in `origin`);
+  - a temporary price (`expires`) never replaces the YAML price.
+  Fields that the YAML lacks are taken from the catalog.
+- An expired value (`expires` in the past) is not applied and goes into the warnings.
+- Effort levels from the catalog that the router or provider does not know (`effort_values`) are dropped with a note; the config does not break.
+- A broken file or entry does not break the router: problem entries are skipped, the rest is applied, and the errors are visible
+  in `router_status.catalog.warnings` and in the recommendation's `warnings`.
+- `router_status` shows each model's `origin`: for every field either `yaml` (`pinned: true` if pinned),
+  `catalog:<source>` (with the date, the replaced seed in `seed`) or `default`. A catalog value that was not applied and the reason are in `shadowed` and `note`.
 
-- **Цены API** (Д2): LiteLLM `model_prices_and_context_window.json` и OpenRouter `GET /api/v1/models`, оба без ключа.
-  Варианты `:batch` и `-pro` OpenRouter пропускаются. Соответствие id по префиксу:
+### Catalog refresh
+The `refresh_catalog` tool or `npm run refresh-catalog` (code in `src/refresh.ts`). The YAML is not changed.
+
+- **API prices** (D2): LiteLLM `model_prices_and_context_window.json` and OpenRouter `GET /api/v1/models`, both keyless.
+  OpenRouter's `:batch` and `-pro` variants are skipped. Ids are matched by prefix:
   `claude-opus-5-5` ↔ `anthropic/claude-opus-5.5` / `claude-opus-5-5`, `gpt-6.2-sol` ↔ `openai/gpt-6.2-sol` / `gpt-6.2-sol`,
-  `gemini-4-argon` ↔ `google/gemini-4-argon` / `gemini/gemini-4-argon`; переопределяется в модели через `source_ids`.
-  Приоритет — порядок `catalog_sync.price_sources` (по умолчанию LiteLLM, затем OpenRouter: LiteLLM повторяет прайсы вендоров,
-  OpenRouter бывает с наценкой, как у Gemini 3.8 Flash 0.825 против 0.75). Значение второго источника пишется в `note`,
-  расхождение больше `max_price_change` попадает в `disagreements` отчёта.
-- **Акции**: если у модели задан `promo: { price, until }` и источник даёт эту цену, запись сохраняется с `expires: until`.
-  Пока акция идёт, цена не применяется и не шумит; после даты окончания запись просрочена (предупреждение),
-  а та же цена без акции — это изменение больше 10 % (тоже предупреждение). Молча постоянной она не становится.
-- **Модели и effort Codex** (Д3): `~/.codex/models_cache.json` (или `$CODEX_HOME`, или `catalog_sync.codex_models_cache`).
-  Для каждого экземпляра с `driver_kind: codex` пишутся записи `<экземпляр>/<slug>` с уровнями effort и датой `fetched_at` кэша;
-  скрытые модели (`visibility: hide`) пропускаются. Уровень `ultra` (максимум рассуждений с автоматическим делегированием)
-  есть в `EFFORTS`, но выше `policy.max_effort: max`, поэтому по умолчанию не рекомендуется.
-- **Снимки провайдеров T3 Code** (Д8, основной источник моделей и effort, код в `src/t3snapshot.ts`):
-  `<t3 home>/caches/<instanceId>.json`, где `<t3 home>` — `catalog_sync.t3_home`, `$T3CODE_HOME` или `~/.t3`.
-  Читаются только снимки драйверов, для которых в YAML есть провайдер; формат внутренний для T3 Code, поэтому форма
-  проверяется (`instanceId`, `driver`, `checkedAt`, `models[]`), а непонятный снимок своего экземпляра — ошибка источника.
-  - Для каждой модели пишутся `<instanceId>/<slug>`: `label`, `efforts` и источник `t3-snapshot` с датой `checkedAt`.
-    Опция effort — `effort_option_id` провайдера, иначе select-опция с `effort` / `reasoning` / `thinking` в id.
-    Значения переводятся в канонические через обратное `effort_values`. Значения из `promptInjectedValues`
-    (Claude `ultrathink` — ключевое слово в промпте, а не уровень effort) явно отклоняются и записываются в `note`.
-  - Модели без опции effort со slug вида `<base>-low|medium|high|…` (Antigravity `gemini-3.8-flash-high`) сворачиваются
-    в `<base>` с уровнями effort и полем `effort_slugs` (effort → slug). Для такой модели `target.model` — slug уровня,
-    а `options` пустые; `resolveInstance` принимает любой из этих slug в `available`.
-  - В каталог пишется и сам экземпляр (`instances.<id>`: драйвер, название, статус, группа продолжения, список slug,
-    id опций effort и их значения). При загрузке конфига `effort_option_id` и `effort_values` провайдера сверяются
-    с ним, расхождения идут в `warnings`.
-  - Снимок со `status: disabled` (или выключенный в настройках) и снимок старше `catalog_sync.t3_snapshot_max_age_days`
-    (7 дней) не применяются, только попадают в `warnings` отчёта.
-  - Codex: снимок важнее `~/.codex/models_cache.json`; кэш заполняет только модели, которых нет в свежем снимке.
-  - Названия Codex из снимка (`GPT-6.2-Sol`) в карточку не попадают: у моделей Codex в YAML `pinned: [label]`.
-- **Экземпляры из снимков** (`catalog_sync.auto_instances`, по умолчанию включено). Экземпляр, который есть в снимках,
-  но не в `providers` (второй аккаунт `claude-work`), добавляется копией YAML-провайдера того же `driver_kind`
-  (`auto_instance: true`, название — `displayName` снимка) вместе с моделями этого провайдера, которые есть в снимке
-  (ключ `<модель>@<экземпляр>`). Пул: если группа продолжения (`continuation.groupKey`, домашний каталог аккаунта) совпадает
-  с YAML-экземпляром, то тот же пул; иначе свой пул `<пул>@<экземпляр>` с `usage_source: t3_snapshot` и `usage_instance`
-  этого экземпляра, потому что локальный логин Claude Code / Codex принадлежит основному аккаунту. Отбор по драйверу в `resolveInstance` не берёт экземпляры,
-  принадлежащие другим провайдерам конфига, чтобы расход не записывался не в тот пул.
-  `router_status.catalog.instances` показывает все экземпляры из снимков и какой провайдер им соответствует.
-- Ошибка одного источника не ломает обновление: она есть в `sources`, старые записи этого источника остаются.
+  `gemini-4-argon` ↔ `google/gemini-4-argon` / `gemini/gemini-4-argon`; overridable per model via `source_ids`.
+  Priority follows the order of `catalog_sync.price_sources` (LiteLLM first, then OpenRouter by default: LiteLLM repeats vendor price lists,
+  OpenRouter sometimes carries a markup, like Gemini 3.8 Flash 0.825 vs 0.75). The second source's value is written to `note`,
+  and a discrepancy above `max_price_change` lands in the report's `disagreements`.
+- **Promotions**: if a model has `promo: { price, until }` and a source reports that price, the entry is saved with `expires: until`.
+  While the promotion runs, the price is not applied and makes no noise; after the end date the entry is expired (a warning),
+  and the same price without a promotion is a change above 10 % (also a warning). It never silently becomes permanent.
+- **Codex models and effort** (D3): `~/.codex/models_cache.json` (or `$CODEX_HOME`, or `catalog_sync.codex_models_cache`).
+  For every instance with `driver_kind: codex`, `<instance>/<slug>` entries are written with effort levels and the cache's `fetched_at` date;
+  hidden models (`visibility: hide`) are skipped. The `ultra` level (maximum reasoning with automatic delegation)
+  is in `EFFORTS` but above `policy.max_effort: max`, so it is not recommended by default.
+- **T3 Code provider snapshots** (D8, the main source of models and effort, code in `src/t3snapshot.ts`):
+  `<t3 home>/caches/<instanceId>.json`, where `<t3 home>` is `catalog_sync.t3_home`, `$T3CODE_HOME` or `~/.t3`.
+  Only snapshots of drivers that have a provider in the YAML are read; the format is internal to T3 Code, so its shape
+  is checked (`instanceId`, `driver`, `checkedAt`, `models[]`), and an unintelligible snapshot of one's own instance is a source error.
+  - For each model `<instanceId>/<slug>` is written: `label`, `efforts` and the source `t3-snapshot` with the `checkedAt` date.
+    The effort option is the provider's `effort_option_id`, otherwise a select option with `effort` / `reasoning` / `thinking` in its id.
+    Values are converted to canonical ones through the inverse of `effort_values`. Values from `promptInjectedValues`
+    (Claude `ultrathink` is a keyword in the prompt, not an effort level) are explicitly rejected and recorded in `note`.
+  - Models with no effort option and slugs like `<base>-low|medium|high|…` (Antigravity `gemini-3.8-flash-high`) are folded
+    into `<base>` with effort levels and an `effort_slugs` field (effort → slug). For such a model `target.model` is the level's slug
+    and `options` are empty; `resolveInstance` accepts any of these slugs in `available`.
+  - The instance itself is also written to the catalog (`instances.<id>`: driver, name, status, continuation group, slug list,
+    effort option ids and their values). When the config loads, the provider's `effort_option_id` and `effort_values` are checked
+    against it, and discrepancies go to `warnings`.
+  - A snapshot with `status: disabled` (or disabled in settings) and a snapshot older than `catalog_sync.t3_snapshot_max_age_days`
+    (7 days) are not applied and only go into the report's `warnings`.
+  - Codex: the snapshot beats `~/.codex/models_cache.json`; the cache fills in only models absent from the fresh snapshot.
+  - Codex names from the snapshot (`GPT-6.2-Sol`) do not reach the card: Codex models have `pinned: [label]` in the YAML.
+- **Instances from snapshots** (`catalog_sync.auto_instances`, on by default). An instance that is in the snapshots
+  but not in `providers` (a second account `claude-work`) is added as a copy of the YAML provider with the same `driver_kind`
+  (`auto_instance: true`, name — the snapshot's `displayName`) together with those of that provider's models that are in the snapshot
+  (key `<model>@<instance>`). Pool: if the continuation group (`continuation.groupKey`, the account's home directory) matches
+  a YAML instance, it is the same pool; otherwise its own pool `<pool>@<instance>` with `usage_source: t3_snapshot` and that instance's `usage_instance`,
+  because the local Claude Code / Codex login belongs to the main account. Driver-based matching in `resolveInstance` does not take instances
+  that belong to other config providers, so spend is not recorded to the wrong pool.
+  `router_status.catalog.instances` shows all instances from snapshots and which provider each corresponds to.
+- One source failing does not break the refresh: it appears in `sources`, and that source's old entries stay.
 
-### Фоновое обновление (Д5)
-Код в `src/autorefresh.ts`, настройки в блоке `catalog_refresh`.
+### Background refresh (D5)
+Code in `src/autorefresh.ts`, settings in the `catalog_refresh` block.
 
-- `recommend_executor` и `router_status` запускают `refresh_catalog` в фоне, если последнее обновление старше
-  `interval_hours` (24 часа). Вызов инструмента сеть не ждёт; результат применяется со следующего вызова, потому что
-  конфиг перечитывается на каждом вызове.
-- Состояние лежит рядом с каталогом в `catalog.refresh.json`: начало и конец последнего запуска, `ok_at`, статус, ошибки
-  источников, кто запустил (`auto` или `manual`). Ручной `refresh_catalog` и `npm run refresh-catalog` тоже его пишут.
-- Статус `partial` (часть источников с ошибкой) считается обновлением: постоянно отсутствующий источник (нет кэша Codex)
-  не вызывает лишних запусков. Если не сработал ни один источник или запуск упал (`error`), следующая попытка через
-  `retry_after_error_hours` (6 часов).
-- Начало запуска записывается до сетевых запросов, поэтому несколько MCP-процессов с общим каталогом состояния не запускают
-  обновление одновременно; незавершённый запуск считается мёртвым через 10 минут. В одном процессе одновременно идёт не больше одного запуска.
-- Если за `stale_after_days` (7 дней) ни один запуск ничего не обновил, в `warnings` появляется предупреждение с последними ошибками.
-- `router_status.catalog.refresh` показывает состояние и `next` (`fresh` / `due` / `running` / `backoff` / `disabled` и время следующего запуска).
-- Выключить: `catalog_refresh.enabled: false`; тогда каталог обновляется только вручную.
+- `recommend_executor` and `router_status` start `refresh_catalog` in the background if the last refresh is older than
+  `interval_hours` (24 hours). The tool call does not wait for the network; the result applies from the next call, because
+  the config is re-read on every call.
+- State lives next to the catalog in `catalog.refresh.json`: start and end of the last run, `ok_at`, status, source
+  errors, who started it (`auto` or `manual`). A manual `refresh_catalog` and `npm run refresh-catalog` write it too.
+- The `partial` status (some sources failed) counts as a refresh: a permanently absent source (no Codex cache)
+  does not trigger needless runs. If no source worked or the run crashed (`error`), the next attempt comes after
+  `retry_after_error_hours` (6 hours).
+- The start of a run is recorded before network requests, so several MCP processes sharing a state directory do not start
+  a refresh simultaneously; an unfinished run is considered dead after 10 minutes. Within one process at most one run goes at a time.
+- If no run has updated anything within `stale_after_days` (7 days), a warning with the latest errors appears in `warnings`.
+- `router_status.catalog.refresh` shows the state and `next` (`fresh` / `due` / `running` / `backoff` / `disabled` and the next run time).
+- Turn off: `catalog_refresh.enabled: false`; the catalog is then refreshed only manually.
 
-### Еженедельный PR с данными (Д6)
-`npm run update-data` (`src/updatedata.ts`, парсеры лидербордов в `src/benchdata.ts`) — единственное место, где проект меняет
-`config/*.yaml`, и только как предложение: GitHub Action открывает PR, сливает его человек. Правки вносятся по позициям узлов
-из парсера `yaml` (замена значения или вставка строки), поэтому diff содержит только изменённые числа, а комментарии и выравнивание
-остаются. Перед записью итоговый конфиг проходит `validateConfig`; если нет — скрипт падает и PR не открывается.
-Подробности источников — в [DATA_SOURCES.md](DATA_SOURCES.md#автоматическое-обновление-npm-run-update-data-д6).
+### Weekly data PR (D6)
+`npm run update-data` (`src/updatedata.ts`, leaderboard parsers in `src/benchdata.ts`) is the only place where the project changes
+`config/*.yaml`, and only as a proposal: a GitHub Action opens a PR and a human merges it. Edits are made by the node positions
+from the `yaml` parser (replacing a value or inserting a line), so the diff contains only changed numbers, while comments and alignment
+stay. Before writing, the resulting config goes through `validateConfig`; if it fails, the script exits with an error and no PR is opened.
+Source details: [DATA_SOURCES.md](DATA_SOURCES.md#automatic-updates-npm-run-update-data-d6).
 
-### Новые и пропавшие модели (Д4)
-Код в `src/changes.ts`, расчёт при каждой загрузке конфига, результат в `router_status.catalog.model_changes`.
+### New and missing models (D4)
+Code in `src/changes.ts`, computed on every config load, the result in `router_status.catalog.model_changes`.
 
-- **Списки моделей.** `refresh_catalog` сохраняет, какие модели перечисляет каждый источник: снимки T3 Code (`instances.<id>.models`),
-  кэш Codex (`listings["codex-models-cache/<экземпляр>"]`) и OpenRouter (`listings.openrouter`, только `anthropic/claude-*`,
-  `openai/gpt-*`, `google/gemini-*`). Для каждой модели пишется дата первого появления (`first_seen`).
-- **Точка отсчёта.** Модели, которые были в источнике при первом его чтении, помечаются `baseline`: это не новости,
-  иначе первое обновление засыпало бы предупреждениями о старых моделях (10 старых Claude и 6 Codex на этой машине).
-  Они всё равно видны в `model_changes.new` с черновиками, кроме старых моделей OpenRouter.
-- **Новые модели** — те, что есть в источнике, но не в конфиге и не подходят под `catalog_sync.ignore_models`.
-  Появившиеся после точки отсчёта в течение `catalog_sync.new_model_days` (14 дней) попадают в `warnings` одной строкой.
-  У каждой есть `draft` — запись для `config/router.yaml` с провайдером, самым частым пулом провайдера, названием и уровнями effort
-  из снимка, ценой из LiteLLM / OpenRouter (её `refresh_catalog` теперь запрашивает и для моделей из снимков, которых нет
-  в конфиге) и `enabled: false`; `prior` и `capabilities` помечены TODO. Модели OpenRouter, которые уже есть в снимке,
-  не дублируются; их провайдер определяется по вендору (`anthropic` → `claudeAgent`, `openai` → `codex`, `google` → `antigravity`).
-  В выбор новые модели не попадают, пока их не добавят в YAML.
-- **Пропавшие модели** — модели конфига, которых нет в списке свежего снимка своего экземпляра или кэша Codex (с учётом `effort_slugs`).
-  Для включённых — предупреждение, выключенные только перечисляются. Ценовые источники для этого не используются:
-  отсутствие модели в LiteLLM не значит, что её нельзя запустить.
-- **`available`.** `recommend_executor` предупреждает о моделях из `orchestrator_capabilities` на экземплярах конфига,
-  которых не знают ни конфиг, ни каталог, и предлагает запустить `refresh_catalog`.
+- **Model lists.** `refresh_catalog` stores which models each source lists: T3 Code snapshots (`instances.<id>.models`),
+  the Codex cache (`listings["codex-models-cache/<instance>"]`) and OpenRouter (`listings.openrouter`, only `anthropic/claude-*`,
+  `openai/gpt-*`, `google/gemini-*`). For each model the date of first appearance (`first_seen`) is written.
+- **Baseline.** Models that were in a source when it was first read are marked `baseline`: they are not news,
+  otherwise the first refresh would flood you with warnings about old models (10 old Claude and 6 Codex models on this machine).
+  They are still visible in `model_changes.new` with drafts, except old OpenRouter models.
+- **New models** are those that are in a source but not in the config and do not match `catalog_sync.ignore_models`.
+  Those that appeared after the baseline within `catalog_sync.new_model_days` (14 days) land in `warnings` as a single line.
+  Each has a `draft` — an entry for `config/router.yaml` with the provider, the provider's most frequent pool, the name and effort levels
+  from the snapshot, the price from LiteLLM / OpenRouter (which `refresh_catalog` now also requests for snapshot models absent
+  from the config) and `enabled: false`; `prior` and `capabilities` are marked TODO. OpenRouter models that are already in a snapshot
+  are not duplicated; their provider is determined by vendor (`anthropic` → `claudeAgent`, `openai` → `codex`, `google` → `antigravity`).
+  New models do not enter the selection until they are added to the YAML.
+- **Missing models** are config models absent from the list of the fresh snapshot of their instance or the Codex cache (taking `effort_slugs` into account).
+  For enabled ones there is a warning; disabled ones are only listed. Price sources are not used for this:
+  a model's absence from LiteLLM does not mean it cannot be run.
+- **`available`.** `recommend_executor` warns about models from `orchestrator_capabilities` on config instances
+  that neither the config nor the catalog knows, and suggests running `refresh_catalog`.
 
-## Состояние
-Всё хранится в SQLite-базе `~/.dispatch-t3/dispatch.db` (встроенный `node:sqlite`, режим WAL), код в `src/store.ts`:
+## State
+Everything is stored in the SQLite database `~/.dispatch-t3/dispatch.db` (built-in `node:sqlite`, WAL mode), code in `src/store.ts`:
 
-- `pools` — состояние пулов (остаток, окна лимитов, источник, сброс, rate limit, локальный расход, последняя ошибка синхронизации);
-- `decisions` — каждая рекомендация: классификация задачи, кандидаты с рангами и `target` (в полной точности), исключённые модели, предупреждения, `benchmarks_as_of`, теневые рекомендации (`shadow`), версия данных (`data_version`, Д7);
-- `approvals` — ответ пользователя на карточку: `choice` (`first` / `alternative` / `custom` / `declined`), ранг, модель, экземпляр, effort, `target`;
-- `attempts` — попытки выполнения: `attempt_id` = `<decision_id>#<номер>`, фактические экземпляр, модель и effort, риск, роль, исход, `api_usd`.
-  Снимки остатка пула при планировании и при `log_outcome` (`quota_before`, `quota_after`, по последнему отчёту `sync_quota` / `update_quota`, без локального расхода);
-  `quota_delta` заполняется, только если квота была перечитана между ними и окно не сбросилось. Оно включает и любое другое использование подписки за это время,
-  поэтому показывается рядом с API-эквивалентом, а не вместо него. Расход треда-оркестратора — строка с номером 0 и ролью `orchestrator` (`log_outcome(orchestrator_tokens)`).
+- `pools` — pool state (remainder, limit windows, source, reset, rate limit, local spend, last sync error);
+- `decisions` — every recommendation: the task classification, candidates with ranks and `target` (at full precision), excluded models, warnings, `benchmarks_as_of`, shadow recommendations (`shadow`), the data version (`data_version`, D7);
+- `approvals` — the user's answer to the card: `choice` (`first` / `alternative` / `custom` / `declined`), rank, model, instance, effort, `target`;
+- `attempts` — execution attempts: `attempt_id` = `<decision_id>#<number>`, actual instance, model and effort, risk, role, outcome, `api_usd`.
+  Snapshots of the pool remainder at planning and at `log_outcome` (`quota_before`, `quota_after`, from the latest `sync_quota` / `update_quota` report, without local spend);
+  `quota_delta` is filled only if the quota was re-read between them and the window did not reset. It also includes any other subscription use in that time,
+  so it is shown alongside the API equivalent, not instead of it. The orchestrator thread's spend is a row with number 0 and role `orchestrator` (`log_outcome(orchestrator_tokens)`).
 
-Версия данных (Д7, схема v3): короткие хеши `config/router.yaml` и `config/benchmarks.yaml` в разобранном виде (форматирование
-и комментарии не в счёт), каталога (только то, что влияет на выбор: значения моделей и экземпляры; служебные списки, даты
-первого появления и `updated_at` не в счёт), их общий `id`, а также `benchmarks_as_of` и `catalog_updated_at`. Текущая версия —
-`router_status.data_version`. `get_stats` отдаёт `data_versions` (версии по порядку, число решений, какие части изменились) и
-`recommendation_changes`: соседние решения одного класса задачи (тип, размер, риск, needs, профиль) с разным первым кандидатом
-и причиной: `data_changed` (данные изменились между решениями, с перечнем частей), `same_data` (данные те же — значит,
-повлияли остаток квоты, доступность, своя статистика или сам роутер), `unknown` (решения до схемы v3).
-Состояние квот, `available` и статистика исходов в версию не входят: они меняются постоянно и записаны в самом решении.
+Data version (D7, schema v3): short hashes of `config/router.yaml` and `config/benchmarks.yaml` in parsed form (formatting
+and comments do not count), of the catalog (only what affects the choice: model values and instances; service lists, first-seen dates
+and `updated_at` do not count), their combined `id`, plus `benchmarks_as_of` and `catalog_updated_at`. The current version is
+`router_status.data_version`. `get_stats` returns `data_versions` (versions in order, number of decisions, which parts changed) and
+`recommendation_changes`: adjacent decisions of the same task class (type, size, risk, needs, profile) with a different first candidate
+and a cause: `data_changed` (data changed between the decisions, with the list of parts), `same_data` (the data is the same — so
+the quota remainder, availability, your own statistics or the router itself had an effect), `unknown` (decisions before schema v3).
+Quota state, `available` and outcome statistics are not part of the version: they change constantly and are recorded in the decision itself.
 
-Стоимость задачи (`get_stats`) — сумма по `decision_id`: все попытки исполнителя, включая эскалации, плюс оркестратор.
-Группировка по риску × размеру: число задач, принятых результатов, успехов с первой попытки, эскалаций, API-эквивалент и его доля на принятый результат, наблюдаемое изменение квоты по пулам.
+Task cost (`get_stats`) is the sum by `decision_id`: all executor attempts, including escalations, plus the orchestrator.
+Grouped by risk × size: number of tasks, accepted results, first-attempt successes, escalations, API equivalent and its share per accepted result, observed quota change by pool.
 
-Жизненный цикл: `recommend_executor` пишет решение → `approve_executor` пишет одобрение и планирует попытку 1 → `log_outcome` закрывает попытку и списывает расход с пула в одной транзакции (`BEGIN IMMEDIATE`), повтор возвращает сохранённую запись → для эскалации `approve_executor` вызывается снова и планирует попытку 2, исходное одобрение не меняется.
-Несколько MCP-процессов с общим каталогом состояния безопасно пишут в одну базу. При первом открытии старые `state.json` и `log.jsonl` импортируются и переименовываются в `*.migrated`.
+Lifecycle: `recommend_executor` writes the decision → `approve_executor` writes the approval and plans attempt 1 → `log_outcome` closes the attempt and charges the pool's spend in one transaction (`BEGIN IMMEDIATE`), a repeat returns the saved record → for an escalation `approve_executor` is called again and plans attempt 2, the original approval is unchanged.
+Several MCP processes sharing a state directory write to one database safely. On first open the old `state.json` and `log.jsonl` are imported and renamed to `*.migrated`.

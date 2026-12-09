@@ -1,4 +1,10 @@
-import type { Candidate, Recommendation, RouterConfig } from "./types.ts";
+import type { Candidate, CardLanguage, LanguageSetting, Recommendation, RouterConfig } from "./types.ts";
+
+export function resolveLanguage(cfgLanguage: LanguageSetting, taskLanguage?: LanguageSetting): CardLanguage {
+  if (taskLanguage === "ru" || taskLanguage === "en") return taskLanguage;
+  if (cfgLanguage === "ru" || cfgLanguage === "en") return cfgLanguage;
+  return "en";
+}
 
 const fmtTokens = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -90,8 +96,8 @@ function altRow(c: Candidate, t: (typeof T)["ru"]): string {
   return `| **${c.rank}** | ${c.label} *(${c.provider}${currentTag})* | \`${c.effort}\` | ${fitCell} | ${usd(c.est_api_usd)} | ${quota} |`;
 }
 
-export function renderCard(cfg: RouterConfig, rec: Recommendation): string {
-  const t = T[cfg.language];
+export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLanguage): string {
+  const t = T[lang ?? resolveLanguage(cfg.language, rec.task.language)];
   const sections: string[] = [];
   const task = rec.task;
   sections.push(`#### 🎯 \`${task.task_type}\` · \`${task.size}\` · ${t.risk} \`${task.risk}\` (${t.threshold} \`${rec.threshold}\`)`);

@@ -35,7 +35,7 @@ const attempt = (overrides: Partial<ForecastAttemptRow>): ForecastAttemptRow => 
   ...overrides,
 });
 
-describe("Phase 6 Л2: automatic window_budget_usd calibration", () => {
+describe("Phase 6 L2: automatic window_budget_usd calibration", () => {
   it("keeps config budget below min_budget_samples and ignores tiny delta noise", () => {
     const cfg = makeCfg();
     const rows = [
@@ -68,7 +68,7 @@ describe("Phase 6 Л2: automatic window_budget_usd calibration", () => {
   });
 });
 
-describe("Phase 6 Л1 + Л3: burn-rate forecast and dynamic reserve release", () => {
+describe("Phase 6 L1 + L3: burn-rate forecast and dynamic reserve release", () => {
   it("flags pools projected to exhaust before reset and warns in the card", () => {
     const cfg = makeCfg();
     const rawPools = poolStatuses(
@@ -172,7 +172,7 @@ describe("Phase 6 Л1 + Л3: burn-rate forecast and dynamic reserve release", ()
   });
 });
 
-describe("Phase 6 Л4: observed token history", () => {
+describe("Phase 6 L4: observed token history", () => {
   it("blends est_tokens with median actual_tokens once n >= 5", () => {
     const cfg = makeCfg();
     const model = cfg.models.find((m) => m.key === "claude-sonnet-5-5")!;

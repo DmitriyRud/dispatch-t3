@@ -1,147 +1,150 @@
 # Dispatch for T3 Code
 
-*Ранее `t3-executor-router`. Неофициальный проект, не связан с командой T3 Code.*
+**English | [Русский](README.ru.md)**
+
+*Formerly `t3-executor-router`. An unofficial project, not affiliated with the T3 Code team.*
 
 > **Dispatch for T3 Code** (`dispatch-t3`) is an MCP server for [T3 Code](https://github.com/pingdotgg/t3code) that recommends **which provider, model and minimal reasoning effort** should handle a task, based on benchmarks, cost and remaining subscription quota, and asks the user to approve the choice.
 
-В начале каждой новой задачи агент описывает её (тип, размер, риск, что нужно), вызывает `recommend_executor` и показывает карточку. Вы отвечаете «ок», выбираете альтернативу или называете свой вариант. После одобрения задача уходит через `delegate_task` с явными `providerInstanceId`, `model` и effort.
+At the start of every new task the agent describes it (type, size, risk, needs), calls `recommend_executor` and shows a card. You reply "ok", pick an alternative, or name your own option. Once approved, the task goes out through `delegate_task` with an explicit `providerInstanceId`, `model` and effort.
 
 ```
-**Задача:** bugfix · small · риск normal (порог 0.75)
-**Рекомендую:** Claude Code · **Claude Opus 5.5** · effort **low** — fit 0.84 · ~24k токенов (~$0.15 API-экв.) · лимит Claude Pro: 62% → ~59%
-Почему: минимальный effort, проходящий порог 0.75: low (fit 0.84); лучший fit среди кандидатов.
-**Альтернативы:**
-1. Claude Code · **Claude Sonnet 5.5** · effort **low** — fit 0.78 · ~24k токенов (~$0.08 API-экв.) · лимит Claude Pro: 62% → ~60%
-2. Codex · **GPT-6.2 Sol** · effort **medium** — fit 0.8 · ~40k токенов (~$0.13 API-экв.) · лимит ChatGPT Plus: неизвестен
-Ответьте «ок», номер альтернативы или свой вариант (модель + effort).
+**Task:** bugfix · small · risk normal (threshold 0.75)
+**Recommended:** Claude Code · **Claude Opus 5.5** · effort **low** — fit 0.84 · ~24k tokens (~$0.15 API-equiv.) · Claude Pro quota: 62% → ~59%
+Why: minimal effort that clears threshold 0.75: low (fit 0.84); best fit among candidates.
+**Alternatives:**
+1. Claude Code · **Claude Sonnet 5.5** · effort **low** — fit 0.78 · ~24k tokens (~$0.08 API-equiv.) · Claude Pro quota: 62% → ~60%
+2. Codex · **GPT-6.2 Sol** · effort **medium** — fit 0.8 · ~40k tokens (~$0.13 API-equiv.) · ChatGPT Plus quota: unknown
+Reply "ok", an alternative's number, or your own option (model + effort).
 ```
 
-> **Статус: 0.1, рекомендатель.** Роутер только советует. Вызовет ли агент инструмент, зависит от инструкций и модели. Принудительный роутинг внутри T3 Code — в [ROADMAP](docs/ROADMAP.md).
+> **Status: 0.1, advisor.** The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
 
-## Что учитывается
+## What it takes into account
 
-| Фактор | Откуда |
+| Factor | Source |
 |---|---|
-| Сильные стороны модели под тип задачи | `config/benchmarks.yaml` (SWE-bench Pro, Terminal-Bench 4.1, DeepSWE, WebDev Arena и др.) с весами по типам задач |
-| Достоверность данных | независимые лидерборды весят больше vendor-цифр; нет данных → приор модели со штрафом |
-| Минимальный достаточный effort | effort-кривая: выбирается самый низкий effort, при котором модель проходит порог качества |
-| Риск и размер задачи | пороги: `low 0.70 / normal 0.80 / high 0.90`, сдвиги по размеру и типу |
-| Стоимость | цена API как прокси скорости расхода подписки |
-| Остаток лимитов | пулы подписок: остаток, резерв под критичные задачи (проверяется по остатку *после* задачи с запасом на неточность оценки), rate limit до сброса. Claude Pro и ChatGPT Plus читаются автоматически из локальных логинов Claude Code и Codex CLI |
-| Ваш опыт | `log_outcome` → иерархическое байесовское обновление `p_успех` (бета-биномиальная модель по ячейке и `модель × тип задачи`) и остаточный сдвиг `fit`. По умолчанию в теневом режиме (`learning.mode: shadow`); готовность к `active` проверяется через `npm run eval-learning` и `get_stats.learning_eval` |
+| Model strengths for the task type | `config/benchmarks.yaml` (SWE-bench Pro, Terminal-Bench 4.1, DeepSWE, WebDev Arena, etc.) with per-task-type weights |
+| Data reliability | independent leaderboards weigh more than vendor-reported numbers; no data → the model's prior with a penalty |
+| Minimal sufficient effort | effort curve: the lowest effort at which the model clears the quality threshold is chosen |
+| Task risk and size | thresholds: `low 0.70 / normal 0.80 / high 0.90`, shifted by size and type |
+| Cost | API price as a proxy for how fast the subscription is spent |
+| Remaining quota | subscription pools: remaining share, a reserve for critical tasks (checked against the remainder *after* the task, with a margin for estimation error), rate limits until reset. Claude Pro and ChatGPT Plus are read automatically from the local Claude Code and Codex CLI logins |
+| Your history | `log_outcome` → hierarchical Bayesian update of `p_success` (a beta-binomial model per cell and per `model × task type`) and a residual shift of `fit`. Shadow mode by default (`learning.mode: shadow`); readiness for `active` is checked with `npm run eval-learning` and `get_stats.learning_eval` |
 
-Подробно: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Модели из коробки (на 19.11.2026)
+## Models out of the box (as of 2026-11-19)
 
-| T3-провайдер | Подписка | Модели |
+| T3 provider | Subscription | Models |
 |---|---|---|
 | Codex | ChatGPT Plus | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
 | Claude Code | Claude Pro | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 |
-| Antigravity | Google AI Pro (платный) | Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (как запасной путь, расходует лимит Google) |
+| Antigravity | Google AI Pro (paid) | Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (a fallback route that spends the Google quota) |
 
-Выключены, но описаны: GPT-6.1 Sol (заменён 6.2 Sol), Claude Fable 5.2 (на Pro только за credits), Gemini 4 Carbon (нужен Ultra). Источники и оговорки: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+Disabled but described: GPT-6.1 Sol (replaced by 6.2 Sol), Claude Fable 5.2 (credits only on Pro), Gemini 4 Carbon (needs Ultra). Sources and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
-## Установка
+## Installation
 
-Нужен Node.js **≥ 22.18**: TypeScript запускается напрямую, сборка не нужна.
+Requires Node.js **≥ 22.18**: TypeScript runs directly, no build step.
 
 ```bash
 git clone https://github.com/DmitriyRud/dispatch-t3.git
 cd dispatch-t3
 npm install
-npm run check   # typecheck + валидация конфига + тесты
-npm run demo    # рекомендации для нескольких типовых задач
+npm run check   # typecheck + config validation + tests
+npm run demo    # recommendations for a few typical tasks
 ```
 
-## Подключение к T3 Code
+## Connecting to T3 Code
 
-T3 Code запускает агентов через их родные харнессы, поэтому MCP-сервер регистрируется **в каждом провайдере**, из треда которого вы будете оркестрировать. Везде замените `/ABSOLUTE/PATH/TO` на путь к репозиторию.
+T3 Code runs agents through their native harnesses, so the MCP server is registered **in every provider** whose threads you will orchestrate from. Replace `/ABSOLUTE/PATH/TO` with the path to the repository everywhere.
 
-**Antigravity внутри T3 Code** работает со своим профилем (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), а не с `~/.gemini`. Поэтому MCP-серверы из `~/.gemini/config/mcp_config.json` в Antigravity-тредах T3 Code не видны: регистрация выше нужна только для `agy` вне T3 Code. Оркестрировать из Antigravity-тредов и так не рекомендуется (см. ниже). Лимиты Antigravity T3 Code читает по токену `antigravity-acp/acp_token.json` в том же профиле. Токен должен появляться после входа через Google в настройках T3 Code, но agy 1.5.12 сохраняет его в Keychain, а не в файл, и тогда в снимке «Sign in with Google to see Antigravity limits» (проверено 2026-11-19). Поэтому роутер читает лимиты Antigravity сам, из локального хаба `agy --hub` (см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)); если Antigravity не запущен — `update_quota`.
+**Antigravity inside T3 Code** uses its own profile (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), not `~/.gemini`. So MCP servers from `~/.gemini/config/mcp_config.json` are not visible in T3 Code's Antigravity threads: the registration above is only needed for `agy` outside T3 Code. Orchestrating from Antigravity threads is not recommended anyway (see below). T3 Code reads Antigravity limits from the `antigravity-acp/acp_token.json` token in that same profile. The token should appear after signing in with Google in T3 Code settings, but agy 1.5.12 stores it in the Keychain rather than a file, and the snapshot then says "Sign in with Google to see Antigravity limits" (checked 2026-11-19). So the router reads Antigravity limits itself, from the local `agy --hub` (see [Where quota data comes from](#where-quota-data-comes-from)); if Antigravity is not running, use `update_quota`.
 
-**Node в `command`.** T3 Code запускает агентов со своим окружением, и `node` в его `PATH` может быть старше 22.18 (например, nvm по умолчанию на Node 20): тогда сервер не стартует и инструменты `dispatch` просто не появятся. Укажите в `command` абсолютный путь к Node ≥ 22.18 (`nvm which 22.18` или `which node` в нужном окружении). Для Claude Code удобнее подключить сервер для всех проектов: `claude mcp add -s user dispatch -- /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts`.
+**Node in `command`.** T3 Code starts agents with its own environment, and `node` on its `PATH` may be older than 22.18 (for example, nvm defaulting to Node 20): the server then fails to start and the `dispatch` tools simply do not appear. Put an absolute path to Node ≥ 22.18 in `command` (`nvm which 22.18`, or `which node` in the right environment). For Claude Code it is easier to register the server for all projects: `claude mcp add -s user dispatch -- /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts`.
 
-| Провайдер | Файл | Шаблон |
+| Provider | File | Template |
 |---|---|---|
-| Claude Code | `.mcp.json` в корне проекта | [templates/claude/.mcp.json](templates/claude/.mcp.json) |
-| Codex | `~/.codex/config.toml` или `.codex/config.toml` проекта | [templates/codex/config.toml](templates/codex/config.toml) |
-| Antigravity | `agy mcp add dispatch /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts` (пишет `~/.gemini/config/mcp_config.json`, agy 1.5) | [templates/antigravity/mcp_config.json](templates/antigravity/mcp_config.json) |
+| Claude Code | `.mcp.json` in the project root | [templates/claude/.mcp.json](templates/claude/.mcp.json) |
+| Codex | `~/.codex/config.toml` or the project's `.codex/config.toml` | [templates/codex/config.toml](templates/codex/config.toml) |
+| Antigravity | `agy mcp add dispatch /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts` (writes `~/.gemini/config/mcp_config.json`, agy 1.5) | [templates/antigravity/mcp_config.json](templates/antigravity/mcp_config.json) |
 
-Затем:
+Then:
 
-1. **Инструкция агенту.** Вставьте [templates/AGENTS.md](templates/AGENTS.md) в `AGENTS.md` и/или `CLAUDE.md` проекта. Для Claude можно вместо этого скопировать скилл [skills/dispatch](skills/dispatch/SKILL.md) в `.claude/skills/`.
-2. **Опционально: хуки для Claude Code.** [templates/claude/settings.json](templates/claude/settings.json) → `.claude/settings.json` (или глобально в `~/.claude/settings.json`):
-   - `UserPromptSubmit` (`hooks/user-prompt-submit.mjs`) — напоминает агенту о роутинге и дописывает обезличенный счётчик (без текста промпта, с хешами сессии и каталога; отключается через `DISPATCH_HOOK_LOG=0`) в `prompt-events.jsonl` для метрики охвата в `get_stats`.
-   - `PreToolUse` (`hooks/pre-delegate-guard.mjs`, матчер `mcp__t3-code__delegate_task`, требует Node ≥ 22.18) — принудительно проверяет, что `target` (`providerInstanceId`, `model`, `options`) совпадает со свежей одобренной попыткой в `dispatch.db`, блокируя несогласованное делегирование и скрытую эскалацию. Режимы через `DISPATCH_GUARD_MODE`: `enforce` (по умолчанию) | `warn` | `off`. T3 Code выполняет проектные и пользовательские хуки Claude.
-3. **Сверьте идентификаторы.** Попросите агента вызвать `orchestrator_capabilities` и сравните `providerInstanceId`, id моделей и опции effort с `config/router.yaml` (`providers.*`, `models.*.model`). Если у вас несколько аккаунтов (`claude-work` и т. п.), роутер сопоставит их по `driverKind`, когда агент передаст `available`.
-4. **Лимиты.** Остаток Claude Pro и ChatGPT Plus роутер читает сам: нужно только, чтобы на этой машине был выполнен вход в Claude Code и Codex CLI по подписке (см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)). Остаток Antigravity роутер читает из локального хаба Antigravity 2.0, пока запущен Antigravity или `agy`, а без него — из снимка T3 Code. Иначе его можно сообщить самим: например, «остаток Google AI Pro 60%, сброс через 2 часа», и агент вызовет `update_quota`. Без этого лимит считается неизвестным, и карточка об этом предупредит.
+1. **Agent instructions.** Paste [templates/AGENTS.md](templates/AGENTS.md) into the project's `AGENTS.md` and/or `CLAUDE.md`. For Claude you can instead copy the [skills/dispatch](skills/dispatch/SKILL.md) skill into `.claude/skills/`.
+2. **Optional: Claude Code hooks.** [templates/claude/settings.json](templates/claude/settings.json) → `.claude/settings.json` (or globally in `~/.claude/settings.json`):
+   - `UserPromptSubmit` (`hooks/user-prompt-submit.mjs`) reminds the agent about routing and appends an anonymised counter (no prompt text, with hashed session and directory; disable with `DISPATCH_HOOK_LOG=0`) to `prompt-events.jsonl` for the coverage metric in `get_stats`. It recognises short replies in both English and Russian ("ok"/"ок", "yes"/"да", …).
+   - `PreToolUse` (`hooks/pre-delegate-guard.mjs`, matcher `mcp__t3-code__delegate_task`, requires Node ≥ 22.18) enforces that `target` (`providerInstanceId`, `model`, `options`) matches a fresh approved attempt in `dispatch.db`, blocking inconsistent delegation and hidden escalation. Modes via `DISPATCH_GUARD_MODE`: `enforce` (default) | `warn` | `off`. T3 Code runs project and user Claude hooks.
+3. **Check the identifiers.** Ask the agent to call `orchestrator_capabilities` and compare `providerInstanceId`, model ids and effort options with `config/router.yaml` (`providers.*`, `models.*.model`). If you have several accounts (`claude-work` etc.), the router maps them by `driverKind` when the agent passes `available`.
+4. **Quota.** The router reads the Claude Pro and ChatGPT Plus remainder itself: you only need to be signed in to Claude Code and Codex CLI with the subscription on this machine (see [Where quota data comes from](#where-quota-data-comes-from)). It reads the Antigravity remainder from the local Antigravity 2.0 hub while Antigravity or `agy` is running, and otherwise from the T3 Code snapshot. Otherwise you can report it yourself, e.g. "Google AI Pro 60% left, resets in 2 hours", and the agent will call `update_quota`. Without it the quota counts as unknown, and the card warns about that.
 
-**Оркестрируйте из дешёвого треда.** Тред, который классифицирует задачу и делегирует, держите на быстрой модели с низким effort (например, Sonnet 5.5 low или GPT-6.2 Sol low). Иначе экономия уйдёт на сам роутинг. **Не оркестрируйте из Antigravity**: в некоторых версиях T3 Code `delegate_task` в Antigravity-тредах недоступен (t3code#37911).
+**Orchestrate from a cheap thread.** Keep the thread that classifies the task and delegates on a fast model with low effort (for example Sonnet 5.5 low or GPT-6.2 Sol low). Otherwise the savings go to routing itself. **Do not orchestrate from Antigravity**: in some T3 Code versions `delegate_task` is unavailable in Antigravity threads (t3code#37911).
 
-## Инструменты MCP
+## MCP tools
 
-| Инструмент | Назначение |
+| Tool | Purpose |
 |---|---|
-| `recommend_executor` | Топ-3 исполнителя, готовый `target` для `delegate_task`, `card_markdown` для показа |
-| `approve_executor` | Записывает ответ пользователя на карточку (номер варианта, своя модель + effort или отказ) и возвращает `target` для запуска; повторный вызов после неудачной попытки планирует эскалацию |
-| `log_outcome` | Исход попытки (`success / corrected / escalated / failure / blocked`); обновляет статистику и локальный расход лимита, записывает наблюдаемое изменение квоты (`blocked` учитывается в стоимости, но не снижает оценку качества модели). Необязательный `orchestrator_tokens` добавляет к задаче расход треда-оркестратора. Повторный вызов для той же попытки ничего не списывает |
-| `update_quota` | Остаток пула в % и время до сброса (вручную; нужен, если источник лимитов недоступен, например Antigravity не запущен) |
-| `sync_quota` | Сразу перечитать лимиты Claude Pro и ChatGPT Plus из локальных логинов |
-| `mark_rate_limited` | Исключить пул до сброса после ошибки лимита |
-| `router_status` | Пулы, модели, свежесть данных, пути к файлам, каталог-оверлей и источник каждой цены и списка effort |
-| `refresh_catalog` | Перечитать цены API (LiteLLM, OpenRouter), модели и уровни effort всех экземпляров из снимков T3 Code (`~/.t3/caches`) и модели Codex (`~/.codex/models_cache.json`, запасной источник) в каталог-оверлей; YAML не меняется. Экземпляры из снимков, которых нет в YAML (второй аккаунт), добавляются автоматически. Новые модели, которых нет в конфиге, и пропавшие модели конфига показываются в `warnings` и `router_status.catalog.model_changes` с черновиком записи для YAML. То же из терминала: `npm run refresh-catalog`. Обычно вызывать не нужно: каталог обновляется в фоне раз в сутки (`catalog_refresh`) |
-| `get_stats` | Решения, одобрения по видам выбора, попытки, эскалации, оценка охвата по счётчику Claude-хука (`coverage`), стоимость задач (все попытки и оркестратор, по риску × размеру; наблюдаемое изменение квоты отдельно), сравнение с теневыми рекомендациями, байесовские оценки `p_успех` по моделям × типам задач (`bayesian_p_success`), walk-forward eval и вердикт готовности `learning.mode` (`learning_eval`), статистика успехов, версии данных и смены рекомендаций с причиной (новые данные или нет). С `decision_id` — полная раскладка одной задачи |
+| `recommend_executor` | Top-3 executors, a ready `target` for `delegate_task`, and `card_markdown` to show |
+| `approve_executor` | Records the user's answer to the card (an alternative's number, own model + effort, or a refusal) and returns the `target` to launch; calling it again after a failed attempt plans an escalation |
+| `log_outcome` | Outcome of an attempt (`success / corrected / escalated / failure / blocked`); updates statistics and local quota spend, records the observed quota change (`blocked` counts toward cost but does not lower the model's quality estimate). The optional `orchestrator_tokens` adds the orchestrator thread's spend to the task. Repeating the call for the same attempt charges nothing |
+| `update_quota` | Pool remainder in % and time until reset (manual; needed when the quota source is unavailable, e.g. Antigravity is not running) |
+| `sync_quota` | Re-read Claude Pro and ChatGPT Plus limits from the local logins right now |
+| `mark_rate_limited` | Exclude a pool until reset after a rate-limit error |
+| `router_status` | Pools, models, data freshness, file paths, the catalog overlay and the source of every price and effort list |
+| `refresh_catalog` | Re-read API prices (LiteLLM, OpenRouter), models and effort levels of all instances from T3 Code snapshots (`~/.t3/caches`) and Codex models (`~/.codex/models_cache.json`, fallback) into the catalog overlay; the YAML is not changed. Instances from snapshots that are not in the YAML (a second account) are added automatically. New models missing from the config, and config models that disappeared, are shown in `warnings` and `router_status.catalog.model_changes` with a YAML draft. Same from the terminal: `npm run refresh-catalog`. Normally you do not need to call it: the catalog refreshes in the background once a day (`catalog_refresh`) |
+| `get_stats` | Decisions, approvals by kind of choice, attempts, escalations, a coverage estimate from the Claude hook counter (`coverage`), task cost (all attempts and the orchestrator, by risk × size; observed quota change separately), comparison with shadow recommendations, Bayesian `p_success` estimates per model × task type (`bayesian_p_success`), walk-forward eval and the `learning.mode` readiness verdict (`learning_eval`), success statistics, data versions, and recommendation changes with the cause (new data or not). With `decision_id`, the full breakdown of one task |
 
-## Настройка
+## Configuration
 
-Всё в `config/router.yaml` и `config/benchmarks.yaml`. Изменения подхватываются без перезапуска.
+Everything lives in `config/router.yaml` and `config/benchmarks.yaml`. Changes are picked up without a restart.
 
-- `profile`: `economy | balanced | quality`. Задаёт баланс между запасом качества, ценой и давлением на лимит.
-- `thresholds`, `size_threshold_shift`, `task_threshold_shift`: насколько хорошим должен быть исполнитель.
-- `task_benchmarks`: какие бенчмарки важны для какого типа задачи.
-- `pools.*.window_budget_usd`: грубая оценка того, сколько «API-долларов» помещается в одно окно подписки. **Откалибруйте за неделю**: сравните остаток в `router_status` до и после нескольких задач.
+- `language`: `en | ru | auto`, the language of the approval card (default `en`). `recommend_executor` also accepts an optional `language` parameter (`en | ru | auto`): an explicit `en` or `ru` overrides the config, while `auto` or an omitted parameter uses `config/router.yaml` (falling back to `en` when the config is `auto`). Agents pass `language` based on the user's latest message (`ru` for Russian, `en` otherwise).
+- `profile`: `economy | balanced | quality`. Sets the balance between quality headroom, cost and quota pressure.
+- `thresholds`, `size_threshold_shift`, `task_threshold_shift`: how good an executor must be.
+- `task_benchmarks`: which benchmarks matter for which task type.
+- `pools.*.window_budget_usd`: a rough estimate of how many "API dollars" fit into one subscription window. **Calibrate it over a week**: compare the remainder in `router_status` before and after a few tasks.
 - `models.*`: `enabled`, `prior`, `efforts`, `effort_curve`, `price`, `capabilities`.
-- `policy.quota_margin`: запас к резерву пула на неточность оценки остатка (`auto`, `manual`, `per_hour`, `max`).
-- `learning.mode`: `shadow | active` — влияет ли ваша статистика на выбор; `learning.expected_cost`: `off | shadow | active` — ранжировать ли по ожидаемой стоимости с учётом возможной эскалации; `learning.bayesian` — параметры калиброванного приора, пулинга по `модель × тип задачи`, масштаба остаточного сдвига `fit` и полураспада по давности (`decay_half_life_days`); `learning.activation` — пороги готовности для перевода `learning.mode` в `active` (проверяются командой `npm run eval-learning`; очистка старых технических `failure` → `blocked` — `npm run cleanup-failures -- --apply`).
-- `quota_forecast`: прогноз исчерпания окна по текущему темпу расхода (`lookback_hours`, `burn_pressure_multiplier`), постепенное освобождение резерва перед сбросом окна (`reserve_release_hours`) и автокалибровка `window_budget_usd` по реальным `quota_delta` (`auto_budget`, `min_budget_samples`).
-- `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` или список (первое свежее показание); для `t3_snapshot` — `usage_instance` и шаблоны окон `usage_windows`, для `antigravity_hub` — шаблоны меток моделей `usage_models` (каталог хаба меняется в `quota_sync.antigravity_daemon_dir`).
-- `options_format`: `array` (`[{id, value}]`) или `object` (`{id: value}`), в зависимости от того, что принимает `delegate_task` в вашей версии T3 Code.
+- `policy.quota_margin`: a margin added to the pool reserve for quota-estimate inaccuracy (`auto`, `manual`, `per_hour`, `max`).
+- `learning.mode`: `shadow | active` — whether your statistics affect the choice; `learning.expected_cost`: `off | shadow | active` — whether to rank by expected cost including possible escalation; `learning.bayesian` — parameters of the calibrated prior, pooling by `model × task type`, the scale of the residual `fit` shift and the recency half-life (`decay_half_life_days`); `learning.activation` — readiness thresholds for switching `learning.mode` to `active` (checked with `npm run eval-learning`; cleaning up old technical `failure` → `blocked`: `npm run cleanup-failures -- --apply`).
+- `quota_forecast`: a forecast of window exhaustion at the current burn rate (`lookback_hours`, `burn_pressure_multiplier`), gradual release of the reserve before the window resets (`reserve_release_hours`) and automatic calibration of `window_budget_usd` from real `quota_delta` values (`auto_budget`, `min_budget_samples`).
+- `quota_sync`: automatic quota reading (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` or a list (the first fresh reading wins); for `t3_snapshot`, `usage_instance` and the `usage_windows` window patterns; for `antigravity_hub`, the `usage_models` model-label patterns (the hub directory can be changed in `quota_sync.antigravity_daemon_dir`).
+- `options_format`: `array` (`[{id, value}]`) or `object` (`{id: value}`), depending on what `delegate_task` accepts in your T3 Code version.
 
-Переменные окружения: `DISPATCH_CONFIG`, `DISPATCH_BENCHMARKS`, `DISPATCH_CATALOG` (каталог-оверлей, по умолчанию `catalog.json` в каталоге состояния, см. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-каталог-оверлей)), `DISPATCH_STATE_DIR` (по умолчанию `~/.dispatch-t3`, там лежит база `dispatch.db`; старые `state.json` и `log.jsonl` при первом запуске переносятся в неё и переименовываются в `*.migrated`). Старые имена `ROUTER_*` по-прежнему принимаются. Если `~/.dispatch-t3` ещё нет, а `~/.t3-executor-router` есть, используется старый каталог, так что накопленные данные не теряются.
+Environment variables: `DISPATCH_CONFIG`, `DISPATCH_BENCHMARKS`, `DISPATCH_CATALOG` (the catalog overlay, `catalog.json` in the state directory by default, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-catalog-overlay)), `DISPATCH_STATE_DIR` (`~/.dispatch-t3` by default, where the `dispatch.db` database lives; old `state.json` and `log.jsonl` are migrated into it on first run and renamed to `*.migrated`). The old `ROUTER_*` names are still accepted. If `~/.dispatch-t3` does not exist yet but `~/.t3-executor-router` does, the old directory is used, so accumulated data is not lost.
 
-## Откуда берутся данные о лимитах
+## Where quota data comes from
 
-| Агент | Учётные данные (только чтение) | Лимиты |
+| Agent | Credentials (read-only) | Quota |
 |---|---|---|
-| Claude Code | Keychain «Claude Code-credentials» через `/usr/bin/security`, запасной вариант — `~/.claude/.credentials.json` (или `$CLAUDE_CONFIG_DIR/.credentials.json`) | `GET https://api.anthropic.com/api/oauth/usage` |
-| Codex CLI | `~/.codex/auth.json` (`tokens.access_token`, `tokens.account_id`; учитывается `$CODEX_HOME`) | `GET https://chatgpt.com/backend-api/wham/usage`; если запрос не удался — последние данные из журналов `~/.codex/sessions` |
-| Antigravity 2.0 | `~/.gemini/antigravity/daemon/hub_<port>.json` (CSRF-токен локального хаба `agy --hub`) | `POST http://127.0.0.1:<port>/…/GetUserStatus`: остаток по каждой модели; только пока Antigravity или `agy` запущен |
-| T3 Code | ничего не читает, кроме снимков `~/.t3/caches/<instanceId>.json` (учитывается `$T3CODE_HOME`) | окна `usageLimits`, которые T3 Code сам получил от провайдера: Antigravity, дополнительные аккаунты и запасной источник для Claude и Codex |
+| Claude Code | Keychain "Claude Code-credentials" via `/usr/bin/security`, fallback `~/.claude/.credentials.json` (or `$CLAUDE_CONFIG_DIR/.credentials.json`) | `GET https://api.anthropic.com/api/oauth/usage` |
+| Codex CLI | `~/.codex/auth.json` (`tokens.access_token`, `tokens.account_id`; `$CODEX_HOME` is honoured) | `GET https://chatgpt.com/backend-api/wham/usage`; if the request fails, the latest data from the `~/.codex/sessions` logs |
+| Antigravity 2.0 | `~/.gemini/antigravity/daemon/hub_<port>.json` (the CSRF token of the local `agy --hub`) | `POST http://127.0.0.1:<port>/…/GetUserStatus`: the remainder per model; only while Antigravity or `agy` is running |
+| T3 Code | reads nothing except the snapshots `~/.t3/caches/<instanceId>.json` (`$T3CODE_HOME` is honoured) | `usageLimits` windows that T3 Code itself got from the provider: Antigravity, extra accounts, and a fallback for Claude and Codex |
 
-- Значения обновляются перед `recommend_executor` и `router_status`, если они старше `quota_sync.max_age_minutes` (5 минут). После ошибки источник тоже не опрашивается повторно раньше этого срока. `sync_quota` обновляет сразу.
-- У подписок два окна: 5 часов и неделя. Остаток пула считается по самому заполненному окну, которое ещё не сбросилось. Когда окно сбрасывается, его использование считается нулевым. Если лимит исчерпан, пул исключается до сброса окна.
-- Токены не обновляются и не записываются, а отправляются только своему провайдеру. В базу состояния попадают лишь проценты и время сброса. Если токен Claude Code истёк, откройте Claude Code: он обновит токен сам.
-- При первом чтении Keychain macOS может спросить разрешение для `security`.
-- Это внутренние эндпоинты, на которых работают `/usage` в Claude Code и `/status` в Codex. Они могут измениться без предупреждения. Тогда роутер покажет ошибку синхронизации в `warnings` и `router_status`, а лимит можно сообщить вручную через `update_quota`. Отключить автоматическое чтение: `quota_sync.enabled: false` или `usage_source: none` у пула.
-- Прямой запрос читает аккаунт, под которым выполнен вход в CLI на этой машине. Дополнительные аккаунты T3 Code получают свои пулы, которые читаются из их снимков.
+- Values are refreshed before `recommend_executor` and `router_status` if they are older than `quota_sync.max_age_minutes` (5 minutes). After an error a source is not polled again before that time either. `sync_quota` refreshes immediately.
+- Subscriptions have two windows: 5 hours and a week. A pool's remainder is computed from the fullest window that has not reset yet. When a window resets, its usage counts as zero. If the limit is exhausted, the pool is excluded until the window resets.
+- Tokens are not refreshed or stored, and are sent only to their own provider. Only percentages and reset times reach the state database. If the Claude Code token has expired, open Claude Code: it refreshes the token itself.
+- On the first Keychain read, macOS may ask for permission for `security`.
+- These are internal endpoints behind `/usage` in Claude Code and `/status` in Codex. They may change without notice. The router then shows a sync error in `warnings` and `router_status`, and you can report the quota manually via `update_quota`. To turn automatic reading off: `quota_sync.enabled: false` or `usage_source: none` on a pool.
+- A direct request reads the account signed in to the CLI on this machine. Additional T3 Code accounts get their own pools, read from their snapshots.
 
-## Ограничения
+## Limitations
 
-- **Бенчмарки — только приор.** Часть цифр vendor-reported, у части моделей нужных бенчмарков нет. Effort-кривые — экспертная оценка. Точность придёт из `log_outcome`.
-- **Классификацию задачи делает агент.** Ошибки классификации ведут к ошибкам выбора.
-- **Остаток лимитов** читается автоматически (см. выше) и между обновлениями уточняется по локальному расходу. Antigravity — из локального хаба, пока запущен Antigravity 2.0 или `agy`; иначе из снимка T3 Code (при agy 1.5.12 T3 Code лимитов не получает) или через `update_quota`.
-- **Без `delegate_task`** (Orchestrator V2 выключен или тред в Antigravity) рекомендацию применяете вы: переключите модель и effort треда вручную.
-- Модели и тарифы меняются быстро. Цены, модели и уровни effort обновляются в каталоге сами; бенчмарки и цены в `config/*.yaml` еженедельно предлагает PR (см. «Обновление данных»). Роутер предупредит, когда какая-либо оценка, повлиявшая на выбор, старше `data_stale_after_days`, и назовёт её.
+- **Benchmarks are only a prior.** Some numbers are vendor-reported, and some models lack the needed benchmarks. Effort curves are an expert estimate. Accuracy comes from `log_outcome`.
+- **The agent classifies the task.** Classification mistakes lead to selection mistakes.
+- **The quota remainder** is read automatically (see above) and refined between refreshes from local spend. Antigravity comes from the local hub while Antigravity 2.0 or `agy` is running; otherwise from the T3 Code snapshot (with agy 1.5.12 T3 Code gets no limits) or via `update_quota`.
+- **Without `delegate_task`** (Orchestrator V2 off, or a thread in Antigravity) you apply the recommendation yourself: switch the thread's model and effort manually.
+- Models and plans change fast. Prices, models and effort levels update in the catalog on their own; benchmarks and prices in `config/*.yaml` are proposed weekly as a PR (see "Updating data"). The router warns when any score that influenced the choice is older than `data_stale_after_days`, and names it.
 
-## Обновление данных
+## Updating data
 
-- **Каталог** (цены, модели, effort) обновляется в фоне раз в сутки, YAML не трогает. См. `refresh_catalog`.
-- **`npm run update-data`** предлагает изменения самих `config/router.yaml` (цены-семена из LiteLLM / OpenRouter) и `config/benchmarks.yaml` (оценки из лидербордов: SWE-bench Pro с llm-stats.com, Terminal-Bench с tbench.ai, Code Arena WebDev из датасета Arena на Hugging Face) и печатает отчёт: каждое изменённое число с источником и `kind`. `--dry-run` — только отчёт, `--report файл` — сохранить отчёт. Правки точечные: в diff попадают только изменённые числа, комментарии сохраняются.
-- **GitHub Action** `.github/workflows/update-data.yml` запускает его по понедельникам (и вручную) и открывает или обновляет PR из ветки `data/weekly-update` с отчётом в описании. Сливает PR человек. Один раз нужно включить Settings → Actions → General → «Allow GitHub Actions to create and approve pull requests».
-- Ошибка одного источника не ломает PR: она в разделе «Sources that failed». Смена версии лидерборда (Terminal-Bench 4.0 → 4.1) не смешивается со старыми цифрами, а попадает в «Needs a decision» вместе с новыми значениями. Независимая оценка не заменяется vendor-цифрой, закреплённые цены (`pinned`) только упоминаются. `prior`, кривые effort и веса `task_benchmarks` остаются ручными.
+- **The catalog** (prices, models, effort) refreshes in the background once a day and does not touch the YAML. See `refresh_catalog`.
+- **`npm run update-data`** proposes changes to `config/router.yaml` itself (price seeds from LiteLLM / OpenRouter) and `config/benchmarks.yaml` (scores from leaderboards: SWE-bench Pro from llm-stats.com, Terminal-Bench from tbench.ai, Code Arena WebDev from the Arena dataset on Hugging Face), and prints a report: every changed number with its source and `kind`. `--dry-run` prints the report only, `--report file` saves it. Edits are surgical: only changed numbers land in the diff, and comments are preserved.
+- **The GitHub Action** `.github/workflows/update-data.yml` runs it on Mondays (and manually) and opens or refreshes a PR from the `data/weekly-update` branch with the report in the description. A human merges the PR. You need to enable Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests" once.
+- One source failing does not break the PR: it is listed under "Sources that failed". A leaderboard version change (Terminal-Bench 4.0 → 4.1) is not mixed with old numbers but goes under "Needs a decision" with the new values. An independent score is not replaced by a vendor number, and pinned prices (`pinned`) are only mentioned. `prior`, effort curves and `task_benchmarks` weights stay manual.
 
-## Разработка
+## Development
 
 ```bash
 npm run typecheck
@@ -149,4 +152,4 @@ npm test
 npm run validate
 ```
 
-См. [CONTRIBUTING.md](CONTRIBUTING.md). Лицензия: [MIT](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md). License: [MIT](LICENSE).

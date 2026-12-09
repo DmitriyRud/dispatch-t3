@@ -1,8 +1,8 @@
 // Catalog refresh: reads objective model data from external sources and writes it into the catalog overlay.
-//   Д2 — API prices: LiteLLM (model_prices_and_context_window.json) and OpenRouter (/api/v1/models), no key needed.
-//   Д3 — Codex models and effort levels: Codex CLI's local models cache (~/.codex/models_cache.json), fallback after Д8.
-//   Д8 — models, labels and effort levels of every T3 Code provider instance: ~/.t3/caches/<instanceId>.json.
-//   Д4 — model lists (snapshots, Codex cache, OpenRouter) with the date each model was first seen; prices of models
+//   D2 — API prices: LiteLLM (model_prices_and_context_window.json) and OpenRouter (/api/v1/models), no key needed.
+//   D3 — Codex models and effort levels: Codex CLI's local models cache (~/.codex/models_cache.json), fallback after D8.
+//   D8 — models, labels and effort levels of every T3 Code provider instance: ~/.t3/caches/<instanceId>.json.
+//   D4 — model lists (snapshots, Codex cache, OpenRouter) with the date each model was first seen; prices of models
 //        the snapshots list but the config does not, so a YAML draft can carry them.
 // A failing source never fails the whole refresh: its error is reported and its old catalog entries stay.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -149,12 +149,12 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
     setCatalogField(catalog, id, field, entry);
   };
 
-  // ---- Д8: T3 Code provider snapshots ----
+  // ---- D8: T3 Code provider snapshots ----
   // Catalog ids written from a fresh snapshot in this run; the Codex models cache does not override them.
   const fromSnapshot = new Set<string>();
   if (cfg.catalog_sync.t3_snapshots) refreshFromSnapshots(cfg, deps, catalog, report, set, fromSnapshot);
 
-  // ---- Д2: API prices ----
+  // ---- D2: API prices ----
   const fetched: Partial<Record<PriceSource, Map<string, Price>>> = {};
   const urls: Record<PriceSource, [string, (b: any) => Map<string, Price>]> = {
     litellm: [LITELLM_URL, parseLiteLLM],
@@ -177,7 +177,7 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
   // One entry per model id: several config models (Claude via Claude Code and via Antigravity) share a price.
   const byModel = new Map<string, ModelConfig[]>();
   for (const m of cfg.models) byModel.set(m.model, [...(byModel.get(m.model) ?? []), m]);
-  // Д4: models a T3 Code instance lists but the config does not; priced for the YAML draft, never reported as missing.
+  // D4: models a T3 Code instance lists but the config does not; priced for the YAML draft, never reported as missing.
   const extras = new Set<string>();
   for (const [id, inst] of Object.entries(catalog.instances ?? {}))
     if (inst.status !== "disabled" && Object.values(cfg.providers).some((p) => !p.auto_instance && p.providerInstanceId === id))
@@ -220,13 +220,13 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
     }
   }
 
-  // ---- Д4: OpenRouter model list (vendors of the configured drivers only) ----
+  // ---- D4: OpenRouter model list (vendors of the configured drivers only) ----
   if (fetched.openrouter) {
     const ids = [...fetched.openrouter.keys()].filter((id) => fromOpenRouterId(id)).sort();
     catalog.listings = { ...catalog.listings, openrouter: { date: today, models: ids } };
   }
 
-  // ---- Д3: Codex models and effort levels (fallback for what the snapshots do not cover) ----
+  // ---- D3: Codex models and effort levels (fallback for what the snapshots do not cover) ----
   const codexInstances = Object.values(cfg.providers).filter((p) => p.driver_kind === "codex").map((p) => p.providerInstanceId);
   if (codexInstances.length) {
     const path = codexModelsCachePath(cfg, deps);
@@ -357,7 +357,7 @@ export function fromOpenRouterId(id: string): { vendor: "anthropic" | "openai" |
 const seenGroup = (key: string) => key.slice(0, key.indexOf("/"));
 
 /**
- * Д4: records when each listed model was first seen. A source read for the first time (no key of its group yet)
+ * D4: records when each listed model was first seen. A source read for the first time (no key of its group yet)
  * is a baseline: its models are known, not new, so the first refresh does not flood warnings with old models.
  */
 export function markFirstSeen(catalog: Catalog, now: Date): void {

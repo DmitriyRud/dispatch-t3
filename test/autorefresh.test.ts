@@ -1,4 +1,4 @@
-// Д5: background catalog refresh.
+// D5: background catalog refresh.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +36,7 @@ function deps(now: () => Date, network: "ok" | "down"): RefreshDeps & { home: st
   };
 }
 
-describe("Д5: when a refresh is due", () => {
+describe("D5: when a refresh is due", () => {
   it("follows the interval after a run that refreshed something", () => {
     assert.equal(refreshDue(cfg, {}, T0).status, "due");
     const done = { attempt_at: iso(T0), finished_at: iso(T0), ok_at: iso(T0), status: "partial" as const };
@@ -61,7 +61,7 @@ describe("Д5: when a refresh is due", () => {
   });
 });
 
-describe("Д5: background run", () => {
+describe("D5: background run", () => {
   it("starts once, records the outcome next to the catalog, and is fresh afterwards", async () => {
     let now = T0;
     const d = deps(() => now, "ok");

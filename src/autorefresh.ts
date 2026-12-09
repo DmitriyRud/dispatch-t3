@@ -1,4 +1,4 @@
-// Д5: background catalog refresh, modelled on quota_sync. recommend_executor and router_status start a refresh
+// D5: background catalog refresh, modelled on quota_sync. recommend_executor and router_status start a refresh
 // when the catalog is older than catalog_refresh.interval_hours; it runs in the background (the calling tool never
 // waits for the network) and its result applies from the next call, since the config is re-read on every call.
 // A run where some source failed still counts (its other sources were refreshed; the errors are shown), so a source

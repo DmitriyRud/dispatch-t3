@@ -1,4 +1,4 @@
-// Д7: data version in the decision journal.
+// D7: data version in the decision journal.
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ const raw = () => structuredClone(RAW);
 const now = new Date("2026-11-20T12:00:00Z");
 const bugfix: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };
 
-describe("Д7: data version", () => {
+describe("D7: data version", () => {
   it("is stable for equal data and changes with the part that changed", () => {
     const a = dataVersion(RAW, BENCH, emptyCatalog());
     assert.deepEqual(dataVersion(raw(), structuredClone(BENCH), emptyCatalog()), a);
@@ -59,7 +59,7 @@ describe("Д7: data version", () => {
   });
 });
 
-describe("Д7: pilot analysis", () => {
+describe("D7: pilot analysis", () => {
   /** Three decisions for the same task class: new data in between, then a change with the same data. */
   function journal() {
     const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-dv-")));

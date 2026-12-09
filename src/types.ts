@@ -32,6 +32,12 @@ export type Need = (typeof NEEDS)[number];
 export const PROFILES = ["economy", "balanced", "quality"] as const;
 export type Profile = (typeof PROFILES)[number];
 
+export const CARD_LANGUAGES = ["en", "ru"] as const;
+export type CardLanguage = (typeof CARD_LANGUAGES)[number];
+
+export const LANGUAGES = ["en", "ru", "auto"] as const;
+export type LanguageSetting = (typeof LANGUAGES)[number];
+
 export const OUTCOMES = ["success", "corrected", "failure", "escalated", "blocked"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
@@ -88,7 +94,7 @@ export type ExpectedCostMode = (typeof EXPECTED_COST_MODES)[number];
 
 /**
  * Where a pool's remaining quota is read from automatically.
- * t3_snapshot = usage windows in T3 Code's provider snapshot (~/.t3/caches/<instanceId>.json), Д9.
+ * t3_snapshot = usage windows in T3 Code's provider snapshot (~/.t3/caches/<instanceId>.json), D9.
  * antigravity_hub = per-model quotas from the local Antigravity 2.0 hub (`agy --hub`, ~/.gemini/antigravity/daemon/hub_*.json).
  */
 export const USAGE_SOURCES = ["claude_code", "codex", "t3_snapshot", "antigravity_hub", "none"] as const;
@@ -221,13 +227,13 @@ export interface ProfileWeights {
 }
 
 export interface RouterConfig {
-  language: "ru" | "en";
+  language: LanguageSetting;
   profile: Profile;
   options_format: "array" | "object";
   data_stale_after_days: number;
   /** Automatic quota reading for pools with a usage_source. */
   quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number; antigravity_daemon_dir?: string };
-  /** Д5: background catalog refresh from recommend_executor / router_status (see src/autorefresh.ts). */
+  /** D5: background catalog refresh from recommend_executor / router_status (see src/autorefresh.ts). */
   catalog_refresh: {
     enabled: boolean;
     interval_hours: number;
@@ -244,7 +250,7 @@ export interface RouterConfig {
     codex_models_cache?: string;
     /** A catalog price that differs from the YAML seed by more than this share is not applied, only warned about. */
     max_price_change: number;
-    /** Д8: read T3 Code provider snapshots (<t3 home>/caches/<instanceId>.json). */
+    /** D8: read T3 Code provider snapshots (<t3 home>/caches/<instanceId>.json). */
     t3_snapshots: boolean;
     /** T3 Code base dir; default $T3CODE_HOME or ~/.t3. */
     t3_home?: string;
@@ -252,9 +258,9 @@ export interface RouterConfig {
     t3_snapshot_max_age_days: number;
     /** Add instances found in snapshots but missing in YAML (second accounts) as copies of the YAML provider. */
     auto_instances: boolean;
-    /** Д4: model ids (globs) never reported as new, e.g. image or audio models. */
+    /** D4: model ids (globs) never reported as new, e.g. image or audio models. */
     ignore_models: string[];
-    /** Д4: a model first seen within this many days is shown in recommendation warnings. */
+    /** D4: a model first seen within this many days is shown in recommendation warnings. */
     new_model_days: number;
   };
   profiles: Record<Profile, ProfileWeights>;
@@ -310,7 +316,7 @@ export interface RouterConfig {
   scores: Record<string, Record<string, ScoreEntry>>;
   benchmarks_as_of: string;
   /**
-   * Д7: version of the data behind every choice, stored with each decision. `id` changes when any part changes;
+   * D7: version of the data behind every choice, stored with each decision. `id` changes when any part changes;
    * the parts tell which: config/router.yaml, config/benchmarks.yaml, or the catalog overlay (prices, efforts, instances).
    */
   data_version: DataVersion;
@@ -321,7 +327,7 @@ export interface RouterConfig {
     models: number;
     /** T3 Code instances known from snapshots; `auto` = added from the snapshot, not in YAML. */
     instances: Array<{ id: string; driver: string; status: string; checked_at: string; provider: string | null; auto: boolean }>;
-    /** Д4: models in the sources but not in the config (with a YAML draft), and configured models the sources no longer list. */
+    /** D4: models in the sources but not in the config (with a YAML draft), and configured models the sources no longer list. */
     model_changes: import("./changes.ts").ModelChanges;
     warnings: string[];
   };
@@ -360,6 +366,8 @@ export interface TaskInput {
   /** Models the orchestrator can actually run (from orchestrator_capabilities). Optional. */
   available?: AvailableModel[];
   exclude_providers?: string[];
+  /** Card language override ('ru' | 'en' | 'auto'); 'auto' or omitted uses config/router.yaml (fallback 'en'). */
+  language?: LanguageSetting;
   /** Provider instance, model and effort of the current thread, if known. */
   current?: { providerInstanceId?: string; model?: string; effort?: Effort };
 }

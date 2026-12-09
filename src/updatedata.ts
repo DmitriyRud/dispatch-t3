@@ -1,5 +1,5 @@
-// Д6: `npm run update-data` — proposes changes to config/router.yaml (API price seeds) and config/benchmarks.yaml
-// (leaderboard scores, references) for a reviewed PR. Unlike the catalog (Д1–Д5), this edits the YAML, but only as
+// D6: `npm run update-data` — proposes changes to config/router.yaml (API price seeds) and config/benchmarks.yaml
+// (leaderboard scores, references) for a reviewed PR. Unlike the catalog (D1–D5), this edits the YAML, but only as
 // a proposal: the weekly GitHub Action opens a PR and a person merges it.
 // Edits are made in place by node position, so the diff shows only the changed numbers and comments survive.
 // A failing source is reported in the PR body and never stops the others.

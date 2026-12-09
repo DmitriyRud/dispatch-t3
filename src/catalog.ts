@@ -75,14 +75,14 @@ const instanceSchema = z.object({
   date: isoDate,
 });
 
-/** A model list read from a source (Д4): Codex models cache per instance, OpenRouter. */
+/** A model list read from a source (D4): Codex models cache per instance, OpenRouter. */
 export interface CatalogListing {
   date: string;
   models: string[];
 }
 
 /**
- * When a model id was first seen in a model list (Д4). Key `<instanceId>/<slug>` (T3 Code snapshot, Codex cache)
+ * When a model id was first seen in a model list (D4). Key `<instanceId>/<slug>` (T3 Code snapshot, Codex cache)
  * or `openrouter/<id>`. `baseline` = it was already there the first time its source was read, so it is not "new".
  */
 export interface FirstSeen {
@@ -99,7 +99,7 @@ export interface Catalog {
   /** Model lists of sources other than the snapshots: `codex-models-cache/<instanceId>`, `openrouter`. */
   listings?: Record<string, CatalogListing>;
   first_seen?: Record<string, FirstSeen>;
-  /** T3 Code provider instances from snapshots (Д8), keyed by instanceId. */
+  /** T3 Code provider instances from snapshots (D8), keyed by instanceId. */
   instances?: Record<string, CatalogInstance>;
   /**
    * Keyed by model id as providers report it (`gpt-6.2-sol`), or by `providerInstanceId/model`
@@ -326,7 +326,7 @@ export function applyCatalog(
 }
 
 /**
- * Д8: provider instances from T3 Code snapshots.
+ * D8: provider instances from T3 Code snapshots.
  * - For every configured provider whose instance has a snapshot, checks `effort_option_id` / `effort_values` against it.
  * - With `autoInstances`, an instance that is in the snapshots but not in YAML (a second account, `claude-work`) is added
  *   as a copy of the YAML provider with the same driver, together with the models of that provider the snapshot lists.

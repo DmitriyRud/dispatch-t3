@@ -1,4 +1,4 @@
-// Д8: T3 Code provider snapshots (~/.t3/caches/<instanceId>.json) as the main source of models and effort levels.
+// D8: T3 Code provider snapshots (~/.t3/caches/<instanceId>.json) as the main source of models and effort levels.
 // T3 Code writes one snapshot per provider instance: status, checkedAt, models with their option descriptors
 // (the effort option and its values) and usage limits. The format is internal to T3 Code and carries no
 // compatibility guarantee, so parseT3Snapshot() checks the shape and rejects what it does not understand.

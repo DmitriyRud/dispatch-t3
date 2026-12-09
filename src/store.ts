@@ -69,7 +69,7 @@ export interface DecisionRecord {
   benchmarks_as_of: string;
   /** Rankings computed in shadow mode (own history, expected cost) and whether they would change the choice. */
   shadow?: ShadowInfo;
-  /** Д7: data behind the choice (config, benchmarks, catalog); absent for decisions made before schema v3. */
+  /** D7: data behind the choice (config, benchmarks, catalog); absent for decisions made before schema v3. */
   data_version?: DataVersion;
 }
 
@@ -231,7 +231,7 @@ const ADDED_COLUMNS: Array<[table: string, column: string, type: string]> = [
   ["attempts", "quota_before_at", "TEXT"],
   ["attempts", "quota_after", "REAL"],
   ["attempts", "quota_after_at", "TEXT"],
-  // v3 (Д7): data version behind the decision
+  // v3 (D7): data version behind the decision
   ["decisions", "data_version", "TEXT"],
 ];
 
@@ -626,7 +626,7 @@ export class Store {
     };
   }
 
-  /** Д7: data versions seen in the journal, oldest first, with the parts that changed against the previous one. */
+  /** D7: data versions seen in the journal, oldest first, with the parts that changed against the previous one. */
   dataVersions(): Array<DataVersion & { decisions: number; first_at: string; last_at: string; changed: string[] }> {
     const out: Array<DataVersion & { decisions: number; first_at: string; last_at: string; changed: string[] }> = [];
     let prev: DataVersion | undefined;
@@ -646,7 +646,7 @@ export class Store {
   }
 
   /**
-   * Д7: for pilot analysis — consecutive decisions for the same task class (type, size, risk, needs, profile) whose
+   * D7: for pilot analysis — consecutive decisions for the same task class (type, size, risk, needs, profile) whose
    * first candidate differs, and whether the data changed in between. `data_changed` points at new data;
    * `same_data` means the change came from elsewhere: quota, availability, own history — or the router itself.
    */

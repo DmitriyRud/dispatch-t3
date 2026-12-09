@@ -28,7 +28,7 @@ function median(values: number[]): number {
 }
 
 /**
- * Phase 6 (Л2): calibrates each pool's `window_budget_usd` from observed `quota_delta > 0` samples.
+ * Phase 6 (L2): calibrates each pool's `window_budget_usd` from observed `quota_delta > 0` samples.
  * When `quota_forecast.auto_budget` is true and a pool has at least `min_budget_samples`, blends
  * the YAML seed with the observed ratio-of-sums using `budget_prior_weight` (clamped to 0.2×..5× seed).
  */
@@ -88,7 +88,7 @@ export function calibratePoolBudgets(
 }
 
 /**
- * Phase 6 (Л1 + Л3): computes rolling burn rate, projected hours until exhaustion vs. reset,
+ * Phase 6 (L1 + L3): computes rolling burn rate, projected hours until exhaustion vs. reset,
  * dynamic high-risk reserve release near window reset, and burn-rate pressure multiplier per pool.
  */
 export function computePoolForecasts(
@@ -136,7 +136,7 @@ export function computePoolForecasts(
     const willExhaustBeforeReset =
       hoursToExhaustion !== null && hoursToReset !== null && hoursToExhaustion < hoursToReset;
 
-    // Л3: linearly release the high-risk reserve during the final `reserve_release_hours` before reset
+    // L3: linearly release the high-risk reserve during the final `reserve_release_hours` before reset
     // so unused quota is not wasted right before the window refreshes.
     const baseReserve = p.reserve;
     const effectiveReserve =
@@ -173,10 +173,10 @@ export function attachForecasts(
   return out;
 }
 
-/** Key for observed token history (Л4). */
+/** Key for observed token history (L4). */
 export const tokenHistoryKey = (size: Size | string, effort: Effort | string) => `${size}|${effort}`;
 
-/** Phase 6 (Л4): builds median observed token counts per `size|effort` from finished attempts with `actual_tokens`. */
+/** Phase 6 (L4): builds median observed token counts per `size|effort` from finished attempts with `actual_tokens`. */
 export function buildTokenHistory(attempts: ForecastAttemptRow[]): Record<string, TokenHistoryCell> {
   const buckets = new Map<string, number[]>();
   for (const a of attempts) {

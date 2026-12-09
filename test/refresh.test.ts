@@ -69,7 +69,7 @@ function home(withCodex = true): string {
   return h;
 }
 
-describe("Д2: price sources", () => {
+describe("D2: price sources", () => {
   it("maps config ids to OpenRouter and LiteLLM ids; source_ids overrides", () => {
     assert.deepEqual(sourceIds({ model: "claude-opus-5-5" }), { openrouter: "anthropic/claude-opus-5.5", litellm: "claude-opus-5-5" });
     assert.deepEqual(sourceIds({ model: "gpt-6.2-sol" }), { openrouter: "openai/gpt-6.2-sol", litellm: "gpt-6.2-sol" });
@@ -116,7 +116,7 @@ describe("Д2: price sources", () => {
     const bench = (await import("yaml")).parse(readFileSync(join(import.meta.dirname, "..", "config", "benchmarks.yaml"), "utf8"));
     const during = buildConfig(raw, bench, readCatalog(path), now);
     assert.equal(during.models.find((m) => m.key === "gemini-4-argon")!.price.input, 4);
-    // Only price warnings matter here; the small Codex cache fixture makes other Codex models "no longer listed" (Д4).
+    // Only price warnings matter here; the small Codex cache fixture makes other Codex models "no longer listed" (D4).
     assert.deepEqual(during.catalog.warnings.filter((w) => !/no longer listed/.test(w)), []);
     // After the promo ends the entry is expired: still not applied, and now it is a warning.
     const afterEnd = buildConfig(raw, bench, readCatalog(path), new Date("2026-12-02T00:00:00Z"));
@@ -157,7 +157,7 @@ describe("Д2: price sources", () => {
   });
 });
 
-describe("Д3: Codex models cache", () => {
+describe("D3: Codex models cache", () => {
   it("parses listed models and their reasoning levels", () => {
     const { date, models } = parseCodexModelsCache(CODEX_CACHE);
     assert.equal(date, "2026-11-18T09:00:00Z");

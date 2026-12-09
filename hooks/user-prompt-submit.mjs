@@ -66,7 +66,7 @@ process.stdin.on("end", () => {
   if (isShortReply) process.exit(0);
   process.stdout.write(
     "[dispatch] If this message starts a NEW task (code, UI/design, planning, research, docs, or choosing a model), " +
-      "call recommend_executor first, show card_markdown and wait for approval. Never recommend a model from memory. " +
+      "call recommend_executor first (pass language: 'ru' for Russian user messages, 'en' otherwise), show card_markdown and wait for approval. Never recommend a model from memory. " +
       "Skip only for follow-ups or if the user already named a specific model.\n",
   );
   process.exit(0);

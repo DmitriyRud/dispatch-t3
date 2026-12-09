@@ -1,115 +1,115 @@
-# Источники данных (seed на 2026-11-19)
+# Data sources (seed as of 2026-11-19)
 
-Всё ниже — стартовые значения. Модели, цены, лимиты и бенчмарки меняются часто:
-перед использованием сверяйтесь с официальными страницами и обновляйте `config/*.yaml`
-(поле `as_of` в `benchmarks.yaml` → роутер предупреждает, если данные старше `data_stale_after_days`).
+Everything below is a starting value. Models, prices, limits and benchmarks change often:
+check the official pages before relying on them and update `config/*.yaml`
+(the `as_of` field in `benchmarks.yaml` → the router warns if the data is older than `data_stale_after_days`).
 
-## Предположения о подписках
+## Subscription assumptions
 
-| Провайдер в T3 Code | Подписка | Что включено (по состоянию на 2026-11-19) |
+| Provider in T3 Code | Subscription | What is included (as of 2026-11-19) |
 |---|---|---|
-| Codex | ChatGPT **Plus** | GPT-6.2 Astra, GPT-6.2 Sol (с 17.11.2026), GPT-6 Luna; лимит — 5-часовое окно + недельный |
-| Claude Code | Claude **Pro** | Opus 5.5, Sonnet 5.5, Haiku 5.5; Fable 5.2 — только через платные usage credits (выключен) |
-| Antigravity | Google AI **Pro** (платный, не trial) | Gemini 3.8 Flash, Gemini 4 Hydrogen, Gemini 4 Argon (отдельная недельная квота), Claude Sonnet/Opus 5.5; Gemini 4 Carbon — только Ultra (выключен) |
+| Codex | ChatGPT **Plus** | GPT-6.2 Astra, GPT-6.2 Sol (since 2026-11-17), GPT-6 Luna; limit — a 5-hour window + a weekly one |
+| Claude Code | Claude **Pro** | Opus 5.5, Sonnet 5.5, Haiku 5.5; Fable 5.2 — only via paid usage credits (disabled) |
+| Antigravity | Google AI **Pro** (paid, not a trial) | Gemini 3.8 Flash, Gemini 4 Hydrogen, Gemini 4 Argon (separate weekly quota), Claude Sonnet/Opus 5.5; Gemini 4 Carbon — Ultra only (disabled) |
 
-Если у вас другие планы — поменяйте `enabled`, `pool` и `pools.*.window_budget_usd`.
+If you have different plans, change `enabled`, `pool` and `pools.*.window_budget_usd`.
 
-## Остаток лимитов
+## Quota remainder
 
-| Пул | `usage_source` | Источник |
+| Pool | `usage_source` | Source |
 |---|---|---|
-| ChatGPT Plus | `[codex, t3_snapshot]` | `~/.codex/auth.json` → `GET https://chatgpt.com/backend-api/wham/usage` (заголовки `Authorization: Bearer`, `ChatGPT-Account-Id`); запасной вариант — последнее событие `token_count.rate_limits` в `~/.codex/sessions/ГГГГ/ММ/ДД/*.jsonl` |
-| Claude Pro | `[claude_code, t3_snapshot]` | Keychain «Claude Code-credentials» (`claudeAiOauth.accessToken`), иначе `~/.claude/.credentials.json` → `GET https://api.anthropic.com/api/oauth/usage` (заголовок `anthropic-beta: oauth-2025-04-20`) |
-| Google AI Pro, Gemini 4 Argon, Claude & GPT через Antigravity | `[antigravity_hub, t3_snapshot]` | локальный хаб Antigravity 2.0 (`agy --hub`): `~/.gemini/antigravity/daemon/hub_<port>.json` (`csrfToken`, `httpPort`) → `POST http://127.0.0.1:<httpPort>/exa.language_server_pb.LanguageServerService/GetUserStatus` с заголовком `X-Codeium-Csrf-Token`; модели пула по `usage_models` (метки: `Gemini*` без Argon и Carbon, `Gemini 4 Argon*`, `Claude*` / `GPT*`). Запасной вариант — снимок `~/.t3/caches/antigravity.json`, бакеты по `usage_windows` |
+| ChatGPT Plus | `[codex, t3_snapshot]` | `~/.codex/auth.json` → `GET https://chatgpt.com/backend-api/wham/usage` (headers `Authorization: Bearer`, `ChatGPT-Account-Id`); fallback — the latest `token_count.rate_limits` event in `~/.codex/sessions/YYYY/MM/DD/*.jsonl` |
+| Claude Pro | `[claude_code, t3_snapshot]` | Keychain "Claude Code-credentials" (`claudeAiOauth.accessToken`), otherwise `~/.claude/.credentials.json` → `GET https://api.anthropic.com/api/oauth/usage` (header `anthropic-beta: oauth-2025-04-20`) |
+| Google AI Pro, Gemini 4 Argon, Claude & GPT via Antigravity | `[antigravity_hub, t3_snapshot]` | the local Antigravity 2.0 hub (`agy --hub`): `~/.gemini/antigravity/daemon/hub_<port>.json` (`csrfToken`, `httpPort`) → `POST http://127.0.0.1:<httpPort>/exa.language_server_pb.LanguageServerService/GetUserStatus` with the header `X-Codeium-Csrf-Token`; pool models by `usage_models` (labels: `Gemini*` without Argon and Carbon, `Gemini 4 Argon*`, `Claude*` / `GPT*`). Fallback — the snapshot `~/.t3/caches/antigravity.json`, buckets by `usage_windows` |
 
-`antigravity_hub` — квоты по моделям из `userStatus.cascadeModelConfigData.clientModelConfigs[].quotaInfo` (`remainingFraction`, `resetTime`). Модели одного бакета делят остаток и время сброса, поэтому пул получает одно окно на каждую пару (остаток, сброс). `quotaInfo: {}` (модель без квоты, Gemini 4 Carbon) пропускается; `resetTime` без `remainingFraction` — квота исчерпана (protobuf не пишет 0.0 в JSON); `resetTime` в прошлом — окно уже сброшено. Работает, только пока запущен Antigravity 2.0 или `agy`: без хаба источник «недоступен», и берётся снимок T3 Code. Читаются только метки и квоты; email, имя и фото из ответа не используются и не сохраняются. Нужен потому, что T3 Code при agy 1.5.12 лимиты Antigravity не получает (токен agy хранит в Keychain, а T3 Code ждёт файл). Бакеты на 2026-11-19 (Google AI Pro): 5 часов — Gemini 4 Neon, Hydrogen, 3.8 Flash и Orchestrator (Neon); 5 часов — Claude Opus / Sonnet 5.5 и GPT-OSS 120B; неделя — Gemini 4 Argon и Orchestrator (Argon).
+`antigravity_hub` — per-model quotas from `userStatus.cascadeModelConfigData.clientModelConfigs[].quotaInfo` (`remainingFraction`, `resetTime`). Models in one bucket share the remainder and reset time, so the pool gets one window per (remainder, reset) pair. `quotaInfo: {}` (a model without a quota, Gemini 4 Carbon) is skipped; a `resetTime` without `remainingFraction` means the quota is exhausted (protobuf does not write 0.0 in JSON); a `resetTime` in the past means the window has already reset. It works only while Antigravity 2.0 or `agy` is running: without the hub the source is "unavailable" and the T3 Code snapshot is used. Only labels and quotas are read; the email, name and photo in the response are neither used nor stored. It is needed because T3 Code gets no Antigravity limits with agy 1.5.12 (agy keeps its token in the Keychain, while T3 Code expects a file). Buckets as of 2026-11-19 (Google AI Pro): 5 hours — Gemini 4 Neon, Hydrogen, 3.8 Flash and Orchestrator (Neon); 5 hours — Claude Opus / Sonnet 5.5 and GPT-OSS 120B; a week — Gemini 4 Argon and Orchestrator (Argon).
 
-`t3_snapshot` — окна `usageLimits` из снимка экземпляра T3 Code (`usedPercent`, `resetsAt`, `windowDurationMins`, время — `usageLimits.checkedAt`).
-T3 Code сам опрашивает провайдеров (`claudeUsageLimits.ts`, `codexUsageLimits.ts`, `antigravityUsageLimits.ts`), поэтому данные свежи настолько,
-насколько недавно T3 Code их перечитал. Для Claude и Codex главный источник — прямой запрос к API (он всегда «сейчас»),
-снимок — запасной. Из списка источников берётся первое показание не старше `quota_sync.max_age_minutes`, иначе самое свежее
-(например, снимок свежее журналов `~/.codex/sessions`). Окна, ограниченные отдельными моделями (`modelIds`, `providerIds`), по умолчанию
-не учитываются. Antigravity считает Gemini, Argon, Carbon и партнёрские модели (Claude, GPT) отдельными бакетами (id окна = id бакета),
-поэтому у его пулов окна выбираются шаблонами `usage_windows`, а Claude и GPT через Antigravity вынесены в отдельный пул `google-ai-pro-partner`.
-Выключенный в T3 Code экземпляр — статус `unavailable`, без предупреждения в рекомендации.
+`t3_snapshot` — the `usageLimits` windows from a T3 Code instance snapshot (`usedPercent`, `resetsAt`, `windowDurationMins`, time — `usageLimits.checkedAt`).
+T3 Code polls providers itself (`claudeUsageLimits.ts`, `codexUsageLimits.ts`, `antigravityUsageLimits.ts`), so the data is as fresh
+as T3 Code's latest re-read. For Claude and Codex the main source is a direct API request (always "now"),
+and the snapshot is the fallback. From the source list the first reading not older than `quota_sync.max_age_minutes` is taken, otherwise the freshest
+(for example, a snapshot fresher than the `~/.codex/sessions` logs). Windows limited to particular models (`modelIds`, `providerIds`) are by default
+ignored. Antigravity counts Gemini, Argon, Carbon and partner models (Claude, GPT) as separate buckets (window id = bucket id),
+so for its pools windows are selected with `usage_windows` patterns, and Claude and GPT via Antigravity are moved to a separate pool `google-ai-pro-partner`.
+An instance disabled in T3 Code has the status `unavailable`, with no warning in the recommendation.
 
-Расхождение 2026-11-19 (недельное окно Claude 97 % по API днём и 3 % в снимке вечером) объяснилось сбросом недели по промо-акции,
-а не ошибкой источника: вечером API и снимок совпали.
+The 2026-11-19 discrepancy (Claude's weekly window 97 % by API in the daytime and 3 % in the snapshot in the evening) was explained by the week being reset by a promotion,
+not by a source error: in the evening the API and the snapshot matched.
 
-Используемые поля: у Claude `five_hour` и `seven_day` (`utilization` в %, `resets_at`). Лимиты на отдельные модели (`seven_day_opus` и т. п.) не учитываются, потому что относятся не ко всему пулу. У Codex — `rate_limit.primary_window` и `secondary_window` (`used_percent`, `limit_window_seconds`, `reset_at` в секундах Unix), а также `limit_reached`. Форматы сверены с ответами реальных эндпоинтов 2026-11-19. Эндпоинты внутренние и могут измениться.
+Fields used: for Claude `five_hour` and `seven_day` (`utilization` in %, `resets_at`). Per-model limits (`seven_day_opus` and the like) are ignored, because they do not apply to the whole pool. For Codex — `rate_limit.primary_window` and `secondary_window` (`used_percent`, `limit_window_seconds`, `reset_at` in Unix seconds), and `limit_reached`. Formats were checked against the real endpoints' responses on 2026-11-19. The endpoints are internal and may change.
 
-## Модели и параметры
+## Models and parameters
 
-| Модель | ID | Effort / thinking | Цена API, $/1M (in/out) | Источник |
+| Model | ID | Effort / thinking | API price, $/1M (in/out) | Source |
 |---|---|---|---|---|
-| GPT-6.2 Astra | `gpt-6.2-astra` | low…max (`none` отклоняется) | 8 / 40 | openai.com/index/introducing-gpt-6-2-astra-sol, developers.openai.com/api/docs/guides/reasoning |
-| GPT-6.2 Sol | `gpt-6.2-sol` | low, medium, high, xhigh, max | 2 / 10 | там же |
-| GPT-6 Luna | `gpt-6-luna` | low…max | 0.10 / 0.50 | learn.chatgpt.com/docs/models; прайс OpenAI API |
-| Claude Opus 5.5 | `claude-opus-5-5` | low, medium, high, xhigh, max | 4 / 20 | docs Anthropic (models overview), Claude Code model config |
-| Claude Sonnet 5.5 | `claude-sonnet-5-5` | low…max | 2 / 10 | там же |
-| Claude Haiku 5.5 | `claude-haiku-5-5` | low…max | 0.10 / 0.50 (≤100K prompt) | там же |
-| Gemini 4 Argon | `gemini-4-argon` | low, medium, high | 4 / 20 (2 / 10 до 30.11.2026) | ai.google.dev/gemini-api/docs/latest-model |
-| Gemini 4 Hydrogen | `gemini-4-hydrogen` | low…xhigh («Extra» в UI) | 1.5 / 7.5 | antigravity.google/docs/models, Gemini API pricing |
-| Gemini 3.8 Flash | `gemini-3.8-flash` | low, medium, high | 0.75 / 3.75 (1.5 / 7.5 с 2027) | Gemini API pricing |
+| GPT-6.2 Astra | `gpt-6.2-astra` | low…max (`none` is rejected) | 8 / 40 | openai.com/index/introducing-gpt-6-2-astra-sol, developers.openai.com/api/docs/guides/reasoning |
+| GPT-6.2 Sol | `gpt-6.2-sol` | low, medium, high, xhigh, max | 2 / 10 | same |
+| GPT-6 Luna | `gpt-6-luna` | low…max | 0.10 / 0.50 | learn.chatgpt.com/docs/models; OpenAI API pricing |
+| Claude Opus 5.5 | `claude-opus-5-5` | low, medium, high, xhigh, max | 4 / 20 | Anthropic docs (models overview), Claude Code model config |
+| Claude Sonnet 5.5 | `claude-sonnet-5-5` | low…max | 2 / 10 | same |
+| Claude Haiku 5.5 | `claude-haiku-5-5` | low…max | 0.10 / 0.50 (≤100K prompt) | same |
+| Gemini 4 Argon | `gemini-4-argon` | low, medium, high | 4 / 20 (2 / 10 until 2026-11-30) | ai.google.dev/gemini-api/docs/latest-model |
+| Gemini 4 Hydrogen | `gemini-4-hydrogen` | low…xhigh ("Extra" in the UI) | 1.5 / 7.5 | antigravity.google/docs/models, Gemini API pricing |
+| Gemini 3.8 Flash | `gemini-3.8-flash` | low, medium, high | 0.75 / 3.75 (1.5 / 7.5 from 2027) | Gemini API pricing |
 
-Цены API используются только как **прокси скорости расхода лимита подписки** (`est_api_usd`).
+API prices are used only as a **proxy for how fast the subscription limit is spent** (`est_api_usd`).
 
-Цены и списки effort в YAML — начальные значения. `refresh_catalog` (или `npm run refresh-catalog`) обновляет их в каталоге-оверлее
-`~/.dispatch-t3/catalog.json` из LiteLLM, OpenRouter, снимков провайдеров T3 Code (`~/.t3/caches/<instanceId>.json`: модели,
-названия, уровни effort каждого экземпляра) и `~/.codex/models_cache.json` (запасной источник для Codex), с источником и датой каждого значения
-(см. [ARCHITECTURE.md](ARCHITECTURE.md#8-каталог-оверлей)). Цена, изменившаяся больше чем на 10 %, сама не применяется;
-закреплённые поля (`pinned`) каталог не трогает. Модели из этих источников, которых нет в конфиге, и модели конфига,
-пропавшие из списков, видны в `router_status.catalog.model_changes` с черновиком записи для YAML (см. [ARCHITECTURE.md](ARCHITECTURE.md#новые-и-пропавшие-модели-д4)). Акционная цена Argon описана в `promo` и постоянной не становится.
+Prices and effort lists in the YAML are starting values. `refresh_catalog` (or `npm run refresh-catalog`) updates them in the catalog overlay
+`~/.dispatch-t3/catalog.json` from LiteLLM, OpenRouter, T3 Code provider snapshots (`~/.t3/caches/<instanceId>.json`: models,
+names, effort levels of every instance) and `~/.codex/models_cache.json` (a fallback for Codex), with the source and date of each value
+(see [ARCHITECTURE.md](ARCHITECTURE.md#8-catalog-overlay)). A price that changed by more than 10 % is not applied on its own;
+pinned fields (`pinned`) are not touched by the catalog. Models from these sources that are not in the config, and config models
+that disappeared from the lists, are visible in `router_status.catalog.model_changes` with a YAML draft (see [ARCHITECTURE.md](ARCHITECTURE.md#new-and-missing-models-d4)). Argon's promotional price is described in `promo` and does not become permanent.
 
-## Ключи опций effort в T3 Code
+## Effort option keys in T3 Code
 
-| Провайдер | `effort_option_id` | Основание |
+| Provider | `effort_option_id` | Basis |
 |---|---|---|
 | Codex | `reasoningEffort` | pingdotgg/t3code#32850, #31344 |
 | Claude | `effort` | pingdotgg/t3code#32850 |
-| Antigravity | `thought_level` (`Extra` = `xhigh`) | снимок T3 Code `~/.t3/caches/antigravity.json`, agy 1.5.12, проверено 2026-11-19 |
+| Antigravity | `thought_level` (`Extra` = `xhigh`) | T3 Code snapshot `~/.t3/caches/antigravity.json`, agy 1.5.12, checked 2026-11-19 |
 
-Ключи и значения сверяются со снимками T3 Code при каждой загрузке конфига (после `refresh_catalog`): расхождение
-показывается в `warnings`. Claude `ultrathink` — ключевое слово в промпте (`promptInjectedValues`), а не уровень effort;
-роутер его не предлагает. У Antigravity Gemini 3.8 Flash effort задаётся slug модели (`gemini-3.8-flash-high`), это
-учитывается автоматически, когда снимок Antigravity появится.
+Keys and values are checked against T3 Code snapshots on every config load (after `refresh_catalog`): a discrepancy
+is shown in `warnings`. Claude `ultrathink` is a keyword in the prompt (`promptInjectedValues`), not an effort level;
+the router does not offer it. For Antigravity's Gemini 3.8 Flash, effort is set by the model slug (`gemini-3.8-flash-high`); this is
+handled automatically once the Antigravity snapshot appears.
 
-Формат `options` в `delegate_task` — массив `[{id, value}]` (как в `modelSelection`). Если ваша
-версия T3 Code ожидает объект — `options_format: object`.
+The `options` format in `delegate_task` is an array `[{id, value}]` (as in `modelSelection`). If your
+T3 Code version expects an object — `options_format: object`.
 
-## Бенчмарки (benchmarks.yaml)
+## Benchmarks (benchmarks.yaml)
 
-| Бенчмарк | Тип | Reference | Ссылка |
+| Benchmark | Type | Reference | Link |
 |---|---|---|---|
-| SWE-bench Pro | агрегат vendor-отчётов | 89.9 (Opus 5.5) | llm-stats.com/benchmarks/swe-bench-pro |
-| Terminal-Bench 4.1 | независимый лидерборд | 65.76 (Opus 5.5, Fable 5.2; лучшая модель конфига) | tbench.ai/leaderboard |
-| DeepSWE v1.1 | в основном vendor | 77.9 (Argon) | ai.google.dev (Gemini 4 Argon) |
-| Code Arena WebDev | независимый (Elo, голоса) | 1824 | arena.ai/leaderboard/code/webdev |
-| Terminal-Bench-Science 0.1 | vendor | 77.1 (GPT-6.2 Astra) | openai.com (анонс GPT-6.2) |
+| SWE-bench Pro | aggregate of vendor reports | 89.9 (Opus 5.5) | llm-stats.com/benchmarks/swe-bench-pro |
+| Terminal-Bench 4.1 | independent leaderboard | 65.76 (Opus 5.5, Fable 5.2; the best model in the config) | tbench.ai/leaderboard |
+| DeepSWE v1.1 | mostly vendor | 77.9 (Argon) | ai.google.dev (Gemini 4 Argon) |
+| Code Arena WebDev | independent (Elo, votes) | 1824 | arena.ai/leaderboard/code/webdev |
+| Terminal-Bench-Science 0.1 | vendor | 77.1 (GPT-6.2 Astra) | openai.com (GPT-6.2 announcement) |
 
-### Автоматическое обновление (`npm run update-data`, Д6)
+### Automatic updates (`npm run update-data`, D6)
 
-Бенчмарк с блоком `sync` в `config/benchmarks.yaml` обновляется еженедельным PR:
+A benchmark with a `sync` block in `config/benchmarks.yaml` is updated by the weekly PR:
 
-| Бенчмарк | `sync` | Откуда | `kind` |
+| Benchmark | `sync` | From | `kind` |
 |---|---|---|---|
-| SWE-bench Pro | `{ source: llm-stats, page: swe-bench-pro }` | JSON в странице llm-stats.com (`model_id` = семейство) | `vendor` для self-reported, `independent` для verified |
-| Terminal-Bench | `{ source: tbench, board: Terminal-Bench 4.1, reference: configured }` | JSON в странице tbench.ai (текущая версия лидерборда) | `independent` |
-| Code Arena WebDev | `{ source: arena, category: webdev }` | датасет `lmarena-ai/leaderboard-dataset` через datasets-server Hugging Face (сайт arena.ai закрыт Cloudflare), строки `category: overall` | `independent` |
+| SWE-bench Pro | `{ source: llm-stats, page: swe-bench-pro }` | JSON in the llm-stats.com page (`model_id` = family) | `vendor` for self-reported, `independent` for verified |
+| Terminal-Bench | `{ source: tbench, board: Terminal-Bench 4.1, reference: configured }` | JSON in the tbench.ai page (the current leaderboard version) | `independent` |
+| Code Arena WebDev | `{ source: arena, category: webdev }` | the `lmarena-ai/leaderboard-dataset` dataset through the Hugging Face datasets-server (the arena.ai site is behind Cloudflare), rows with `category: overall` | `independent` |
 
-- Для каждого семейства из `config/router.yaml` берётся лучший результат среди его вариантов effort и обвязок; effort и обвязка пишутся в `note`, дата — дата результата. Имя на лидерборде сопоставляется с семейством по нормализованному имени (`Opus 5.5` от Anthropic → `claude-opus-5-5`).
-- `reference` — по умолчанию лидер лидерборда, в том числе модели, которых нет в конфиге (см. `sync.reference` ниже). `as_of` бенчмарка и файла меняется, только если что-то изменилось.
-- tbench.ai показывает только текущую версию Terminal-Bench. Когда она сменится (сейчас 4.1), цифры не обновляются, а в PR попадает предложение завести бенчмарк новой версии со значениями нового лидерборда.
-- `sync.reference`: `leader` (по умолчанию) — эталон по первой строке борда, `configured` — по лучшей модели конфига (для бордов, где лидирует то, что нельзя выбрать).
-- DeepSWE и Terminal-Bench-Science синхронизации не имеют (цифры из анонсов вендоров).
+- For each family from `config/router.yaml` the best result among its effort variants and harnesses is taken; the effort and harness are written to `note`, and the date is the result's date. A leaderboard name is matched to a family by normalised name (`Opus 5.5` from Anthropic → `claude-opus-5-5`).
+- `reference` is the leaderboard leader by default, including models that are not in the config (see `sync.reference` below). The `as_of` of the benchmark and the file changes only if something changed.
+- tbench.ai shows only the current Terminal-Bench version. When it changes (currently 4.1), the numbers are not updated, and the PR gets a proposal to add a benchmark of the new version with the new leaderboard's values.
+- `sync.reference`: `leader` (default) — the reference is the board's first row, `configured` — the best model in the config (for boards led by something that cannot be selected).
+- DeepSWE and Terminal-Bench-Science have no sync (the numbers come from vendor announcements).
 
-### Известные оговорки
-- Vendor-цифры систематически выше независимых (пример: Sonnet 5.5 на Terminal-Bench 4.0 — 70.6% у вендора и 61.8% на официальном борде). Поэтому `policy.source_weight.vendor = 0.6`.
-- Для GPT-6.2 Astra/Sol на SWE-bench Pro числовых значений на дату сборки не найдено (только места в рейтинге) — используется `prior`.
-- **Terminal-Bench 4.0 → 4.1 (2026-11-19).** tbench.ai показывает только текущую версию, поэтому бенчмарк заменён на `terminal_bench_4_1`
-  с теми же весами в `task_benchmarks`. Все оценки — с официального борда 4.1 (`independent`, лучший запуск модели, обвязка и effort в `note`);
-  прежние vendor-цифра Argon (57.4) и выведенная оценка Hydrogen (55.1) больше не нужны. Новые оценки есть у Haiku 5.5 (40),
-  GPT-6.2 Astra/Sol, GPT-6 Luna (15.2) и Gemini 3.8 Flash (18.2, обвязка mini-SWE-agent, а не Antigravity CLI — вероятно, занижена).
-  `reference` — лучшая модель конфига (65.76), а не лидер борда Copilot Fusion (71.2): это мультимодельная система GitHub, к ней
-  нельзя направить задачу, и эталон по ней занизил бы `fit` всех моделей на ~8 % и поднял бы effort.
-- Effort-кривые (`default_effort_curve`) — экспертная оценка, не измерение. Калибруйте через `log_outcome`.
+### Known caveats
+- Vendor numbers are systematically higher than independent ones (for example, Sonnet 5.5 on Terminal-Bench 4.0 — 70.6% from the vendor and 61.8% on the official board). Hence `policy.source_weight.vendor = 0.6`.
+- For GPT-6.2 Astra/Sol on SWE-bench Pro no numeric values were found at build time (only ranking positions) — the `prior` is used.
+- **Terminal-Bench 4.0 → 4.1 (2026-11-19).** tbench.ai shows only the current version, so the benchmark was replaced with `terminal_bench_4_1`
+  with the same weights in `task_benchmarks`. All scores come from the official 4.1 board (`independent`, the model's best run, harness and effort in `note`);
+  the earlier vendor figure for Argon (57.4) and the derived estimate for Hydrogen (55.1) are no longer needed. New scores exist for Haiku 5.5 (40),
+  GPT-6.2 Astra/Sol, GPT-6 Luna (15.2) and Gemini 3.8 Flash (18.2, harness mini-SWE-agent rather than Antigravity CLI — probably understated).
+  `reference` is the best model in the config (65.76), not the board leader Copilot Fusion (71.2): that is GitHub's multi-model system, to which
+  a task cannot be directed, and a reference based on it would understate the `fit` of all models by ~8 % and raise effort.
+- Effort curves (`default_effort_curve`) are an expert estimate, not a measurement. Calibrate through `log_outcome`.

@@ -3,7 +3,7 @@
 # Model line-up checked against official vendor pages on 2026-11-19 — see docs/DATA_SOURCES.md.
 # Edits are picked up on the next tool call; no restart needed.
 
-language: ru            # ru | en — language of the approval card
+language: en            # en | ru | auto — language of the approval card (auto uses the call's language, fallback en)
 profile: balanced       # economy | balanced | quality
 options_format: array   # array -> [{id, value}] (T3 Code modelSelection format); object -> {id: value}
 data_stale_after_days: 90

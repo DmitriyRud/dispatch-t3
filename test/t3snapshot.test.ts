@@ -1,4 +1,4 @@
-// Д8: T3 Code provider snapshots. Fixtures in test/fixtures/t3-caches are real snapshots from 2026-11-19
+// D8: T3 Code provider snapshots. Fixtures in test/fixtures/t3-caches are real snapshots from 2026-11-19
 // (account data, slash commands and skills removed). Antigravity was disabled there; its enabled snapshot below is
 // built from the model list of T3 Code's model manifest (gemini-3.8-flash-high/-medium/-low slugs).
 import assert from "node:assert/strict";
@@ -62,7 +62,7 @@ const deps = (home: string, t3: string, at = now): RefreshDeps => ({
   fetch: (async () => new Response("", { status: 404 })) as typeof fetch,
 });
 
-describe("Д8: parsing T3 Code snapshots", () => {
+describe("D8: parsing T3 Code snapshots", () => {
   it("reads instance, driver, group, checkedAt and the option descriptors", () => {
     const s = parseT3Snapshot(fixture("claudeAgent"));
     assert.equal(s.instanceId, "claudeAgent");
@@ -146,7 +146,7 @@ describe("Д8: parsing T3 Code snapshots", () => {
   });
 });
 
-describe("Д8: refresh from snapshots", () => {
+describe("D8: refresh from snapshots", () => {
   it("writes <instanceId>/<slug> efforts and labels with source t3-snapshot and the checkedAt date", async () => {
     const { home, t3 } = t3home({ claudeAgent: fixture("claudeAgent"), codex: fixture("codex"), antigravity: fixture("antigravity"), cursor: { instanceId: "cursor", driver: "cursor", checkedAt: "2026-11-19T00:00:00Z", models: [] } });
     const path = join(home, "catalog.json");
@@ -252,7 +252,7 @@ describe("Д8: refresh from snapshots", () => {
   });
 });
 
-describe("Д8: instances from snapshots", () => {
+describe("D8: instances from snapshots", () => {
   const work = (groupKey: string) => ({ ...fixture("claudeAgent"), instanceId: "claude-work", displayName: "Claude (work)", continuation: { groupKey } });
 
   async function withWork(groupKey: string, autoInstances = true) {
@@ -309,7 +309,7 @@ describe("Д8: instances from snapshots", () => {
   });
 });
 
-describe("Д8: effort by model slug", () => {
+describe("D8: effort by model slug", () => {
   it("Antigravity Flash gets effort through the slug and no effort option", async () => {
     const { home, t3 } = t3home({ antigravity: ANTIGRAVITY_ENABLED });
     const path = join(home, "catalog.json");
