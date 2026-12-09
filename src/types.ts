@@ -243,6 +243,16 @@ export interface RouterConfig {
   };
   /** How own outcome history and expected cost take part in the choice (shadow = computed and logged only). */
   learning: { mode: LearningMode; expected_cost: ExpectedCostMode };
+  /** Phase 6: burn-rate forecast, dynamic reserve release, and automatic window_budget_usd calibration. */
+  quota_forecast: {
+    lookback_hours: number;
+    min_span_hours: number;
+    burn_pressure_multiplier: number;
+    reserve_release_hours: number;
+    auto_budget: boolean;
+    min_budget_samples: number;
+    budget_prior_weight: number;
+  };
   task_benchmarks: Record<TaskType, Record<string, number>>;
   providers: Record<string, ProviderConfig>;
   pools: Record<string, PoolConfig>;
@@ -318,6 +328,32 @@ export interface PoolStatus {
   source?: string;
   reported_at?: string;
   sync_error?: string;
+  /** Phase 6: burn-rate forecast and dynamic reserve for this pool. */
+  forecast?: PoolForecast;
+}
+
+export interface BudgetCalibration {
+  pool: string;
+  config_usd: number;
+  observed_usd: number | null;
+  median_usd: number | null;
+  effective_usd: number;
+  samples: number;
+  applied: boolean;
+}
+
+export interface PoolForecast {
+  effective_budget_usd: number;
+  recent_attempts: number;
+  recent_usd: number;
+  usd_per_hour: number;
+  share_per_hour: number;
+  hours_to_exhaustion: number | null;
+  hours_to_reset: number | null;
+  will_exhaust_before_reset: boolean;
+  base_reserve: number;
+  effective_reserve: number;
+  pressure_multiplier: number;
 }
 
 export interface DelegateTarget {

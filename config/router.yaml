@@ -109,6 +109,16 @@ learning:
   mode: shadow            # shadow | active — own outcome history (min_outcomes_for_learning per cell) adjusts fit
   expected_cost: shadow   # off | shadow | active — rank by est + (1 − p_success) × escalation cost
 
+# Phase 6: burn-rate forecast, dynamic high-risk reserve release near reset, and auto-calibrated window budgets.
+quota_forecast:
+  lookback_hours: 4                 # rolling window used to compute current burn rate per pool
+  min_span_hours: 0.5               # floor on activity span so one recent task does not spike burn rate
+  burn_pressure_multiplier: 1.5     # extra pool pressure when projected to exhaust before window reset
+  reserve_release_hours: 0.5        # linearly release high-risk reserve during the final 30m before reset
+  auto_budget: true                 # blend window_budget_usd with observed quota_delta samples
+  min_budget_samples: 5             # minimum quota_delta samples before blending starts
+  budget_prior_weight: 5            # pseudo-count weight of the YAML window_budget_usd seed
+
 # Which benchmarks matter for which task type (weights are normalised per row).
 task_benchmarks:
   bugfix:       { swe_bench_pro: 0.6, terminal_bench_4_1: 0.2, deepswe: 0.2 }

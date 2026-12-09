@@ -12,6 +12,7 @@ import { readCatalog } from "./catalog.ts";
 import { unknownAvailable } from "./changes.ts";
 import { augmentAvailable } from "./availability.ts";
 import { readPromptCoverage } from "./coverage.ts";
+import { attachForecasts, buildTokenHistory, calibratePoolBudgets, computePoolForecasts } from "./forecast.ts";
 import type { DecisionRecord } from "./store.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
@@ -79,12 +80,16 @@ server.registerTool(
       const synced = await autoSync(c);
       maybeRefreshCatalog(c, paths.catalog); // Д5: background, applies from the next call
       const now = new Date();
-      const pools = poolStatuses(c, store.readState(), now);
+      const forecastAttempts = store.forecastAttempts();
+      const rawPools = poolStatuses(c, store.readState(), now);
+      const budgets = calibratePoolBudgets(c, forecastAttempts);
+      const pools = attachForecasts(rawPools, computePoolForecasts(c, rawPools, forecastAttempts, budgets, now));
       const augmented = augmentAvailable(c, input.available, { pools, now });
       const rec = routeTask(c, { ...input, available: augmented.available }, {
         now,
         pools,
         stats: buildStats(store.outcomeRows()),
+        tokenHistory: buildTokenHistory(forecastAttempts),
       });
       rec.warnings.push(...augmented.warnings, ...syncWarnings(synced), ...c.catalog.warnings, ...refreshStatus(c, paths.catalog, now).warnings);
       // Д4: a model T3 Code can run that neither the config nor the last refresh_catalog knows.
@@ -380,15 +385,21 @@ server.registerTool(
       const auto = maybeRefreshCatalog(c, paths.catalog);
       const now = new Date();
       const { warnings: refreshWarnings, ...refresh } = refreshStatus(c, paths.catalog, now);
+      const forecastAttempts = store.forecastAttempts();
+      const rawPools = poolStatuses(c, store.readState(), now);
+      const budgets = calibratePoolBudgets(c, forecastAttempts);
+      const pools = attachForecasts(rawPools, computePoolForecasts(c, rawPools, forecastAttempts, budgets, now));
       return text({
         version: VERSION,
         data_version: c.data_version,
         profile: c.profile,
         benchmarks_as_of: c.benchmarks_as_of,
         learning: c.learning,
+        quota_forecast: c.quota_forecast,
         paths,
         catalog: { ...c.catalog, warnings: [...c.catalog.warnings, ...refreshWarnings], refresh: { ...refresh, ...(auto.status === "started" ? { started_now: true } : {}) } },
-        pools: poolStatuses(c, store.readState(), now),
+        pools,
+        budget_calibration: budgets,
         models: c.models.map((m) => ({
           key: m.key,
           enabled: m.enabled,
@@ -461,10 +472,18 @@ server.registerTool(
       }
       const summary = store.summary();
       const a = summary.approvals;
+      const c = await cfg();
+      const now = new Date();
+      const forecastAttempts = store.forecastAttempts();
+      const budgets = calibratePoolBudgets(c, forecastAttempts);
+      const forecasts = computePoolForecasts(c, poolStatuses(c, store.readState(), now), forecastAttempts, budgets, now);
       return text({
         ...summary,
         user_overrides: a.alternative + a.custom + a.declined,
         coverage: readPromptCoverage(paths.stateDir, summary.decisions),
+        budget_calibration: budgets,
+        quota_forecast: forecasts,
+        token_history: buildTokenHistory(forecastAttempts),
         task_cost_by_risk_and_size: aggregateTaskCosts(store.taskCosts()),
         shadow: store.shadowSummary(),
         data_versions: store.dataVersions(),
