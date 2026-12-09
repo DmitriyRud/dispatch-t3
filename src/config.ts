@@ -244,6 +244,22 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
     learning: {
       mode: raw.learning?.mode ?? "shadow",
       expected_cost: raw.learning?.expected_cost ?? "shadow",
+      bayesian: {
+        prior_at_threshold: raw.learning?.bayesian?.prior_at_threshold ?? 0.85,
+        prior_slope: raw.learning?.bayesian?.prior_slope ?? 8.0,
+        sibling_weight: raw.learning?.bayesian?.sibling_weight ?? 0.35,
+        sibling_max_n: raw.learning?.bayesian?.sibling_max_n ?? 5,
+        fit_adjustment_scale: raw.learning?.bayesian?.fit_adjustment_scale ?? 0.75,
+        decay_half_life_days: raw.learning?.bayesian?.decay_half_life_days ?? 60,
+      },
+      activation: {
+        min_finished_attempts: raw.learning?.activation?.min_finished_attempts ?? 100,
+        min_learned_cells: raw.learning?.activation?.min_learned_cells ?? 5,
+        max_agreement_drop: raw.learning?.activation?.max_agreement_drop ?? 0.02,
+        max_harmful_shift_rate: raw.learning?.activation?.max_harmful_shift_rate ?? 0.25,
+        max_cost_ratio: raw.learning?.activation?.max_cost_ratio ?? 1.1,
+        require_clean_failures: raw.learning?.activation?.require_clean_failures !== false,
+      },
     },
     quota_forecast: {
       lookback_hours: raw.quota_forecast?.lookback_hours ?? 4,
@@ -300,6 +316,23 @@ export function validateConfig(cfg: RouterConfig): string[] {
   if (!(LEARNING_MODES as readonly string[]).includes(cfg.learning.mode)) errors.push(`learning.mode must be ${LEARNING_MODES.join(" | ")}`);
   if (!(EXPECTED_COST_MODES as readonly string[]).includes(cfg.learning.expected_cost))
     errors.push(`learning.expected_cost must be ${EXPECTED_COST_MODES.join(" | ")}`);
+  if (cfg.learning.bayesian) {
+    const b = cfg.learning.bayesian;
+    if (!(b.prior_at_threshold > 0 && b.prior_at_threshold < 1)) errors.push(`learning.bayesian.prior_at_threshold must be in (0, 1)`);
+    if (!(b.prior_slope >= 0)) errors.push(`learning.bayesian.prior_slope must be >= 0`);
+    if (!(b.sibling_weight >= 0 && b.sibling_weight <= 1)) errors.push(`learning.bayesian.sibling_weight must be within 0..1`);
+    if (!(b.sibling_max_n >= 0)) errors.push(`learning.bayesian.sibling_max_n must be >= 0`);
+    if (!(b.fit_adjustment_scale >= 0 && b.fit_adjustment_scale <= 2)) errors.push(`learning.bayesian.fit_adjustment_scale must be within 0..2`);
+    if (!(b.decay_half_life_days >= 0)) errors.push(`learning.bayesian.decay_half_life_days must be >= 0`);
+  }
+  if (cfg.learning.activation) {
+    const a = cfg.learning.activation;
+    if (!(a.min_finished_attempts >= 0)) errors.push(`learning.activation.min_finished_attempts must be >= 0`);
+    if (!(a.min_learned_cells >= 0)) errors.push(`learning.activation.min_learned_cells must be >= 0`);
+    if (!(a.max_agreement_drop >= 0 && a.max_agreement_drop <= 1)) errors.push(`learning.activation.max_agreement_drop must be within 0..1`);
+    if (!(a.max_harmful_shift_rate >= 0 && a.max_harmful_shift_rate <= 1)) errors.push(`learning.activation.max_harmful_shift_rate must be within 0..1`);
+    if (!(a.max_cost_ratio >= 0.5)) errors.push(`learning.activation.max_cost_ratio must be >= 0.5`);
+  }
   if (!(cfg.quota_sync.max_age_minutes >= 0)) errors.push(`quota_sync.max_age_minutes must be >= 0`);
   if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.timeout_ms > 0)) errors.push(`catalog_sync.timeout_ms must be > 0`);

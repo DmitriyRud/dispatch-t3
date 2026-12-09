@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { renderCard } from "./card.ts";
 import { tokenHistoryKey, type TokenHistoryCell } from "./forecast.ts";
+import {
+  bayesianCandidateUpdate,
+  bayesianStatsFromCells,
+  modelTaskKey,
+  type BayesianStats,
+} from "./learning.ts";
 import type { StatsCell } from "./store.ts";
 import {
   EFFORTS,
@@ -22,6 +28,8 @@ export interface RouteContext {
   pools: Record<string, PoolStatus>;
   /** Own outcome statistics keyed by `statsKey`; empty = no learning. */
   stats: Record<string, StatsCell>;
+  /** Phase 8: hierarchical Bayesian outcome buckets (exact cell + model×task_type); derived from `stats` if omitted. */
+  bayesian?: BayesianStats;
   /** Phase 6 (Л4): observed median tokens per `size|effort` from finished attempts with `actual_tokens`. */
   tokenHistory?: Record<string, TokenHistoryCell>;
   decisionId?: string;
@@ -83,13 +91,6 @@ export function staleScores(dated: Array<{ benchmark: string; date: string }>, n
       return Number.isNaN(t) || (now.getTime() - t) / 86_400_000 > maxAgeDays;
     })
     .map(({ benchmark, date }) => `${benchmark} (${date || "?"})`);
-}
-
-/** Blends the prior fit at one effort with own outcomes at exactly that instance, model, effort, task type and risk. */
-function blendWithStats(cfg: RouterConfig, fit: number, cell: StatsCell | undefined) {
-  if (!cell || cell.n < cfg.policy.min_outcomes_for_learning) return { fit, learned: undefined };
-  const k = cfg.policy.learning_prior_weight;
-  return { fit: (k * fit + cell.n * cell.score) / (k + cell.n), learned: { n: cell.n, score: cell.score } };
 }
 
 /**
@@ -202,6 +203,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   const excluded: Recommendation["excluded"] = [];
   const warnings: string[] = [];
   const maxEffortIdx = effortIndex(cfg.policy.max_effort);
+  const bayesian = ctx.bayesian ?? bayesianStatsFromCells(ctx.stats);
 
   type Draft = Omit<Candidate, "rank" | "utility" | "reasons"> & { pressure: number; imputedShare: number; share: number };
   const drafts: Draft[] = [];
@@ -253,15 +255,22 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       continue;
     }
 
-    // Fit at one effort: benchmark prior × effort curve, blended with own outcomes for exactly this cell.
+    // Fit and p_success at one effort: Bayesian Beta-Binomial update over calibrated prior + exact cell
+    // (with leave-cell-out model×task_type sibling pooling for p_success only; fit stays strictly cell-isolated).
+    const mtCell = bayesian.by_model_task[modelTaskKey(instanceId, m.model, task.task_type)];
     const fitAt = (e: Effort) =>
-      blendWithStats(cfg, base.quality * (curve[e] ?? 1), ctx.stats[statsKey(instanceId, m.model, e, task.task_type, task.risk)]);
+      bayesianCandidateUpdate(cfg, {
+        fitPrior: base.quality * (curve[e] ?? 1),
+        threshold,
+        exactCell: bayesian.cells[statsKey(instanceId, m.model, e, task.task_type, task.risk)],
+        modelTaskCell: mtCell,
+      });
 
     const make = (effort: Effort, below: boolean): Draft => {
       const { tokens, usd } = estimateCost(cfg, m, task.size, effort, ctx.tokenHistory);
       const share = usd / Math.max(effectiveBudget, 0.01);
       const pressure = Math.min(1, (share / Math.max(pool.remaining, 0.05)) * pressureMult);
-      const { fit, learned } = fitAt(effort);
+      const { fit, p_success, learned, bayesian: bayesEst } = fitAt(effort);
       return {
         model_key: m.key,
         label: m.label,
@@ -275,9 +284,9 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
         est_tokens: tokens,
         est_api_usd: usd,
         exp_api_usd: usd,
-        p_success: learned ? learned.score : Math.min(1, Math.max(0, fit)),
+        p_success,
         pool: { key: m.pool, label: pool.label, remaining: pool.remaining, known: pool.known, remaining_after: Math.max(0, pool.remaining - share), margin },
-        evidence: { measured: base.measured, imputed: base.imputed, stale, learned },
+        evidence: { measured: base.measured, imputed: base.imputed, stale, learned, bayesian: bayesEst },
         same_as_current: sameAsCurrent(task.current, instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
         availability: resolveAvailability(m, p, task, instanceId),
         pressure,
@@ -363,7 +372,10 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
     if (d.fit === bestFit && i === 0) reasons.push(ru ? "лучший fit среди кандидатов" : "best fit among candidates");
     if (d.pool.known && d.pool.remaining < 0.35) reasons.push(ru ? `мало лимита в ${d.pool.label}` : `low quota left in ${d.pool.label}`);
     if (d.evidence.imputed.length) reasons.push(ru ? `нет данных по: ${d.evidence.imputed.join(", ")} — использован приор` : `no data for: ${d.evidence.imputed.join(", ")} — prior used`);
-    if (d.evidence.learned) reasons.push(ru ? `учтена ваша статистика: n=${d.evidence.learned.n}, score=${round(d.evidence.learned.score)}` : `your history applied: n=${d.evidence.learned.n}, score=${round(d.evidence.learned.score)}`);
+    if (d.evidence.learned)
+      reasons.push(ru
+        ? `учтена ваша статистика: n=${d.evidence.learned.n}, p_успех=${round(d.p_success)} (score=${round(d.evidence.learned.score)})`
+        : `your history applied: n=${d.evidence.learned.n}, p_success=${round(d.p_success)} (score=${round(d.evidence.learned.score)})`);
     const { pressure: _p, imputedShare: _i, share: _s, ...rest } = d;
     return { ...rest, rank: i + 1, reasons };
   });
@@ -450,11 +462,14 @@ export function routeTask(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   const learnActive = cfg.learning.mode === "active";
   const costActive = cfg.learning.expected_cost === "active";
   const stats = learnActive ? ctx.stats : {};
+  const bayesian = learnActive ? ctx.bayesian : undefined;
   const decisionId = ctx.decisionId ?? randomUUID();
-  const real = recommend(cfg, task, { ...ctx, decisionId, stats, expectedCost: costActive });
+  const real = recommend(cfg, task, { ...ctx, decisionId, stats, bayesian, expectedCost: costActive });
   const shadow: ShadowInfo = { learning_mode: cfg.learning.mode, expected_cost_mode: cfg.learning.expected_cost, variants: {} };
-  if (!learnActive) shadow.variants.learning = variant(recommend(cfg, task, { ...ctx, decisionId, stats: ctx.stats, expectedCost: costActive }), real);
-  if (cfg.learning.expected_cost === "shadow") shadow.variants.expected_cost = variant(recommend(cfg, task, { ...ctx, decisionId, stats, expectedCost: true }), real);
+  if (!learnActive)
+    shadow.variants.learning = variant(recommend(cfg, task, { ...ctx, decisionId, stats: ctx.stats, bayesian: ctx.bayesian, expectedCost: costActive }), real);
+  if (cfg.learning.expected_cost === "shadow")
+    shadow.variants.expected_cost = variant(recommend(cfg, task, { ...ctx, decisionId, stats, bayesian, expectedCost: true }), real);
   real.shadow = shadow;
   return real;
 }

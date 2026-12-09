@@ -37,6 +37,49 @@ export type Outcome = (typeof OUTCOMES)[number];
 
 export type ScoreKind = "independent" | "vendor" | "derived";
 
+export interface BayesianConfig {
+  /** Prior probability of clean success when fit == threshold (default 0.85). */
+  prior_at_threshold: number;
+  /** Logistic slope mapping (fit - threshold) to prior p_success (default 8.0). */
+  prior_slope: number;
+  /** Weight of leave-cell-out sibling outcomes in the same (instance, model, task_type) for p_success (default 0.35). */
+  sibling_weight: number;
+  /** Cap on sibling pseudo-count so model×task_type refines the prior without overriding exact-cell evidence (default 5). */
+  sibling_max_n: number;
+  /** Scale translating Bayesian p_success residual (posterior - prior) into a fit adjustment in active mode (default 0.75). */
+  fit_adjustment_scale: number;
+  /** Exponential recency half-life in days for outcome weighting; 0 disables decay (default 60). */
+  decay_half_life_days: number;
+}
+
+export interface ActivationCriteria {
+  /** Minimum non-blocked finished executor attempts required before activating learning (default 100). */
+  min_finished_attempts: number;
+  /** Minimum distinct exact cells reaching min_outcomes_for_learning (default 5). */
+  min_learned_cells: number;
+  /** Maximum allowed drop in user-choice agreement rate vs baseline (default 0.02). */
+  max_agreement_drop: number;
+  /** Maximum allowed share of harmful shifts among all shifts (default 0.25). */
+  max_harmful_shift_rate: number;
+  /** Maximum allowed ratio of learning top-1 estimated cost to baseline (default 1.10). */
+  max_cost_ratio: number;
+  /** Require zero uncleaned technical failures in dispatch.db before activation (default true). */
+  require_clean_failures: boolean;
+}
+
+export interface BayesianEstimate {
+  prior_p: number;
+  posterior_p: number;
+  alpha: number;
+  beta: number;
+  sd: number;
+  ci_low: number;
+  ci_high: number;
+  cell_n: number;
+  cell_eff_n: number;
+  sibling_n: number;
+}
+
 export const LEARNING_MODES = ["shadow", "active"] as const;
 export type LearningMode = (typeof LEARNING_MODES)[number];
 
@@ -242,7 +285,12 @@ export interface RouterConfig {
     quota_margin: { auto: number; manual: number; per_hour: number; max: number };
   };
   /** How own outcome history and expected cost take part in the choice (shadow = computed and logged only). */
-  learning: { mode: LearningMode; expected_cost: ExpectedCostMode };
+  learning: {
+    mode: LearningMode;
+    expected_cost: ExpectedCostMode;
+    bayesian?: BayesianConfig;
+    activation?: ActivationCriteria;
+  };
   /** Phase 6: burn-rate forecast, dynamic reserve release, and automatic window_budget_usd calibration. */
   quota_forecast: {
     lookback_hours: number;
@@ -377,7 +425,7 @@ export interface Candidate {
   est_api_usd: number;
   /** Expected API-equivalent USD including a possible escalation: est + (1 − p_success) × escalation cost. */
   exp_api_usd: number;
-  /** Rough success probability: own success rate if learned, otherwise fit as a proxy. */
+  /** Bayesian posterior probability of success (Beta-Binomial over exact cell + model×task_type prior). */
   p_success: number;
   utility: number;
   /** `margin` is the safety margin used in the reserve check (0 for unknown pools). */
@@ -388,6 +436,7 @@ export interface Candidate {
     /** Measured scores older than data_stale_after_days (or undated), as "benchmark (date)". */
     stale: string[];
     learned?: { n: number; score: number };
+    bayesian?: BayesianEstimate;
   };
   reasons: string[];
   /** True only when instance, model and effort of the current thread are all known and match. */

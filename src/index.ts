@@ -12,7 +12,9 @@ import { readCatalog } from "./catalog.ts";
 import { unknownAvailable } from "./changes.ts";
 import { augmentAvailable } from "./availability.ts";
 import { readPromptCoverage } from "./coverage.ts";
+import { evaluateHistory } from "./eval.ts";
 import { attachForecasts, buildTokenHistory, calibratePoolBudgets, computePoolForecasts } from "./forecast.ts";
+import { bayesianConfig, buildBayesianStats } from "./learning.ts";
 import type { DecisionRecord } from "./store.ts";
 import { EFFORTS, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
@@ -85,10 +87,12 @@ server.registerTool(
       const budgets = calibratePoolBudgets(c, forecastAttempts);
       const pools = attachForecasts(rawPools, computePoolForecasts(c, rawPools, forecastAttempts, budgets, now));
       const augmented = augmentAvailable(c, input.available, { pools, now });
+      const bcfg = bayesianConfig(c);
       const rec = routeTask(c, { ...input, available: augmented.available }, {
         now,
         pools,
         stats: buildStats(store.outcomeRows()),
+        bayesian: buildBayesianStats(store.outcomeRowsDetailed(), { now, halfLifeDays: bcfg.decay_half_life_days }),
         tokenHistory: buildTokenHistory(forecastAttempts),
       });
       rec.warnings.push(...augmented.warnings, ...syncWarnings(synced), ...c.catalog.warnings, ...refreshStatus(c, paths.catalog, now).warnings);
@@ -107,6 +111,7 @@ server.registerTool(
           effort: x.effort,
           target: x.target,
           fit: round(x.fit),
+          p_success: round(x.p_success),
           est_api_usd: round(x.est_api_usd),
           below_threshold: x.below_threshold,
           same_as_current: x.same_as_current,
@@ -451,7 +456,8 @@ server.registerTool(
       "Decision, approval and attempt counts, user overrides (approvals whose choice is not the first candidate), outcomes, " +
       "pilot coverage counts from the Claude Code hook, " +
       "total API-equivalent spend, cost per task (all attempts + orchestrator, grouped by risk × size, observed quota change separately), " +
-      "shadow-mode comparisons and success statistics per instance × model × effort × task type × risk. " +
+      "shadow-mode comparisons, Bayesian p_success posteriors by model × task type, historical walk-forward eval with learning.mode activation readiness, " +
+      "and success statistics per instance × model × effort × task type × risk. " +
       "With decision_id: the full cost breakdown of that one task.",
     inputSchema: {
       decision_id: z.string().optional().describe("Show the cost breakdown of this task only"),
@@ -477,6 +483,7 @@ server.registerTool(
       const forecastAttempts = store.forecastAttempts();
       const budgets = calibratePoolBudgets(c, forecastAttempts);
       const forecasts = computePoolForecasts(c, poolStatuses(c, store.readState(), now), forecastAttempts, budgets, now);
+      const evalReport = evaluateHistory(c, store, { now, maxExamples: 5 });
       return text({
         ...summary,
         user_overrides: a.alternative + a.custom + a.declined,
@@ -486,6 +493,14 @@ server.registerTool(
         token_history: buildTokenHistory(forecastAttempts),
         task_cost_by_risk_and_size: aggregateTaskCosts(store.taskCosts()),
         shadow: store.shadowSummary(),
+        bayesian_p_success: evalReport.bayesian_by_model_task,
+        learning_eval: {
+          evaluated_at: evalReport.evaluated_at,
+          dataset: evalReport.dataset,
+          calibration: evalReport.calibration,
+          policies: evalReport.policies,
+          readiness: evalReport.readiness,
+        },
         data_versions: store.dataVersions(),
         recommendation_changes: store.recommendationChanges(20),
         by_executor_and_task: buildStats(store.outcomeRows()),
