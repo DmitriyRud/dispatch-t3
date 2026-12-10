@@ -77,7 +77,13 @@ server.registerTool(
       current: z
         .object({ providerInstanceId: z.string().optional(), model: z.string().optional(), effort: z.enum(EFFORTS).optional() })
         .optional()
-        .describe("Provider instance, model and reasoning effort of the current thread. same_as_current is true only when all three are given and match"),
+        .describe("Provider instance, model and reasoning effort of the current thread. same_as_current is true only when all three are given and match. Dispatch trusts this value only after comparing it with thread_state"),
+      thread_state: z
+        .object({ providerInstanceId: z.string().optional(), model: z.string().optional(), effort: z.enum(EFFORTS).optional() })
+        .optional()
+        .describe(
+          "Instance, model and effort of this thread as reported by t3_thread_read (this server cannot call it). Pass it whenever `current` is passed: on a mismatch same_as_current is disabled and the card warns; without it the card warns that `current` is not verified",
+        ),
     },
   },
   async (input) => {
@@ -122,11 +128,12 @@ server.registerTool(
           availability: x.availability,
         })),
         warnings: rec.warnings,
+        ...(rec.task.current_check ? { current_check: rec.task.current_check } : {}),
         next_steps: rec.candidates.length
           ? "1) Show card_markdown to the user verbatim and wait. " +
             "2) Call approve_executor with this decision_id and the user's answer: \"ok\" = rank 1, a number = that rank, " +
             "own choice = model_key + effort, refusal = declined. " +
-            "3) Run the returned target: same_as_current=true → work in this thread; otherwise delegate_task with `target` exactly as returned. " +
+            "3) Run the returned target: same_as_current=true → work in this thread (if current_check is not verified, check the thread with t3_thread_read first); otherwise delegate_task with `target` exactly as returned. " +
             "4) After the task, call log_outcome with this decision_id."
           : "Show card_markdown verbatim. If the user names a model and effort, call approve_executor with model_key + effort; otherwise approve_executor with declined=true.",
       });

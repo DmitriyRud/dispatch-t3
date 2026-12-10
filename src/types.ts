@@ -370,6 +370,18 @@ export interface TaskInput {
   language?: LanguageSetting;
   /** Provider instance, model and effort of the current thread, if known. */
   current?: { providerInstanceId?: string; model?: string; effort?: Effort };
+  /** What `t3_thread_read` reported for this thread (instance, model, effort). Used only to verify `current`. */
+  thread_state?: { providerInstanceId?: string; model?: string; effort?: Effort };
+  /** Result of checking `current` against `thread_state`; set by the router. */
+  current_check?: CurrentCheck;
+}
+
+export type CurrentField = "providerInstanceId" | "model" | "effort";
+
+/** verified: thread data matches `current`; mismatch: it differs; unverified: no thread data to compare with. */
+export interface CurrentCheck {
+  status: "verified" | "mismatch" | "unverified";
+  mismatches: Array<{ field: CurrentField; current: string; actual: string }>;
 }
 
 export interface PoolStatus {

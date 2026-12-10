@@ -1,4 +1,4 @@
-import type { Candidate, CardLanguage, LanguageSetting, Recommendation, RouterConfig } from "./types.ts";
+import type { Candidate, CardLanguage, CurrentCheck, LanguageSetting, Recommendation, RouterConfig } from "./types.ts";
 
 export function resolveLanguage(cfgLanguage: LanguageSetting, taskLanguage?: LanguageSetting): CardLanguage {
   if (taskLanguage === "ru" || taskLanguage === "en") return taskLanguage;
@@ -42,6 +42,9 @@ const T = {
     own: "своя `модель + effort`",
     askNone: "Выберите модель и effort сами или отмените задачу.",
     warnings: "Предупреждения",
+    currentUnverified: "`current` не проверен: данных треда (`t3_thread_read`) нет; «текущий тред» может не соответствовать действительности.",
+    currentMismatch: (diff: string) =>
+      `\`current\` не совпадает с данными треда (${diff}). same_as_current отключён; передайте верный \`current\` (по t3_thread_read) и повторите recommend_executor, либо делегируйте.`,
   },
   en: {
     risk: "risk",
@@ -65,8 +68,21 @@ const T = {
     own: "own `model + effort`",
     askNone: "Pick a model and effort yourself, or cancel the task.",
     warnings: "Warnings",
+    currentUnverified: "`current` not verified: no thread data (`t3_thread_read`) to compare with; the “current thread” label may be wrong.",
+    currentMismatch: (diff: string) =>
+      `\`current\` does not match the thread data (${diff}). same_as_current is disabled; pass the correct \`current\` (from t3_thread_read) and call recommend_executor again, or delegate.`,
   },
 };
+
+/** Warning text for a `current` that is unverified or contradicted by the thread data (card dictionary). */
+export function currentWarning(lang: CardLanguage, check: CurrentCheck): string {
+  const t = T[lang];
+  if (check.status === "mismatch") {
+    const diff = check.mismatches.map((m) => `${m.field}: ${m.current} ≠ ${m.actual}`).join("; ");
+    return t.currentMismatch(diff);
+  }
+  return t.currentUnverified;
+}
 
 function topBlock(c: Candidate, t: (typeof T)["ru"]): string {
   const icon = quotaIcon(c);

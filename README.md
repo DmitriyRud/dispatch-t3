@@ -85,7 +85,7 @@ Then:
 
 | Tool | Purpose |
 |---|---|
-| `recommend_executor` | Top-3 executors, a ready `target` for `delegate_task`, and `card_markdown` to show |
+| `recommend_executor` | Top-3 executors, a ready `target` for `delegate_task`, and `card_markdown` to show. `current` (the thread's instance, model, effort) is verified against `thread_state`, which the agent reads with `t3_thread_read`: on a mismatch the card warns and `same_as_current` is disabled; without `thread_state` the card warns that `current` is not verified |
 | `approve_executor` | Records the user's answer to the card (an alternative's number, own model + effort, or a refusal) and returns the `target` to launch; calling it again after a failed attempt plans an escalation |
 | `log_outcome` | Outcome of an attempt (`success / corrected / escalated / failure / blocked`); updates statistics and local quota spend, records the observed quota change (`blocked` counts toward cost but does not lower the model's quality estimate). The optional `orchestrator_tokens` adds the orchestrator thread's spend to the task. Repeating the call for the same attempt charges nothing |
 | `update_quota` | Pool remainder in % and time until reset (manual; needed when the quota source is unavailable, e.g. Antigravity is not running) |
