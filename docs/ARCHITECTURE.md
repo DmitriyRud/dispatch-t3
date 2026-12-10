@@ -66,6 +66,13 @@ One strongest option is returned with `below_threshold: true` and a warning — 
 - if the call passes `auto` or omits `language`, the value from `config/router.yaml` is used;
 - if `config/router.yaml` is `auto` and no explicit language was passed, it falls back to `en`.
 
+### Verifying `current`
+`recommend_executor` takes `current` (instance, model, effort of the calling thread) on the caller's word, and a wrong value once made `approve_executor` return `same_as_current = true` for a thread running another model, so no delegation happened. `current` is therefore checked against the optional `thread_state`, the values the agent read with `t3_thread_read` (`verifyCurrent` in `src/router.ts`). The MCP server cannot call `t3_thread_read` itself: it is a tool of the agent, not of the server, so the agent has to pass its result.
+- **verified** (every given field of `current` equals `thread_state`): nothing changes.
+- **mismatch** (any compared field differs): the card and the response carry a warning naming the differing fields, every candidate gets `same_as_current = false` (also for a custom choice in `approve_executor`), so Dispatch never answers "work here" on a contradicted `current`. To get `same_as_current = true`, call `recommend_executor` again with the correct `current`.
+- **unverified** (no `thread_state`, or it lacks a field of `current`): only a warning "`current` not verified"; `same_as_current` stays as computed. `approve_executor` repeats the warning when its answer is `same_as_current = true`.
+The result is stored in the decision (`task.current_check`) and returned as `current_check`. Warning texts live in the card dictionary (`src/card.ts`, `en` and `ru`). Limits: the check is only as good as the data the agent passes (a wrong `thread_state` passes it), and `t3_thread_read` may be unavailable or fail, which gives `unverified`.
+
 ## 6. Shadow mode, cleanup and walk-forward eval
 `routeTask` (`src/router.ts`) builds the real recommendation using the `learning` settings and, in parallel,
 alternative ones: `learning` — with Bayesian statistics applied (if `learning.mode: shadow`),

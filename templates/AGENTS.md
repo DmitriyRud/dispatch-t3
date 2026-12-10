@@ -6,7 +6,7 @@ At the start of every NEW task (coding, UI/design, architecture, planning, resea
 
 1. Classify the task: `task_type`, `size`, `risk`, `needs` (do not explore the repo for this).
 2. Call `orchestrator_capabilities` (in Claude Code: `mcp__t3-code__orchestrator_capabilities`, load via `ToolSearch` if deferred — T3 tools may load late) and pass runnable models as `available` (`[]` if none can run a child task; omit only if the tool is absent).
-3. Call `recommend_executor` (MCP server `dispatch`), passing `current` = this thread's provider instance, model and effort, and `language` matching the language of the user's latest message (`"ru"` for Russian, `"en"` otherwise).
+3. Call `recommend_executor` (MCP server `dispatch`), passing `current` = this thread's provider instance, model and effort, `thread_state` = what `t3_thread_read` returned for this thread (omit it if the tool is unavailable), and `language` matching the language of the user's latest message (`"ru"` for Russian, `"en"` otherwise).
 4. Show `card_markdown` verbatim (do not paraphrase or reformat) and WAIT for my answer ("ок"/"ok" = option 1, an option number, my own model + effort, or a refusal).
 5. Call `approve_executor` with my answer (`rank`, or `model_key` + `effort`, or `declined: true`).
 6. If it returns `same_as_current: true`, work here; otherwise call `delegate_task` (`mcp__t3-code__delegate_task` — retry `ToolSearch` even if `orchestrator_capabilities` was missing on step 2, since T3 tools may load late) with the returned `target` exactly as returned (always including `options`) and **prefix the `task` text with `[dispatch:delegated]`** so the child skips routing.

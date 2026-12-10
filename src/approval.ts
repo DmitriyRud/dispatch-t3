@@ -1,5 +1,6 @@
 // Turns the user's answer to a recommendation card into a stored approval and a planned attempt.
-import { buildTarget, estimateCost, otherInstances, resolveInstance, sameAsCurrent } from "./router.ts";
+import { currentWarning, resolveLanguage } from "./card.ts";
+import { buildTarget, estimateCost, otherInstances, resolveInstance, sameAsCurrent, trustedCurrent } from "./router.ts";
 import { attemptId, type Choice, type DecisionRecord, type Store } from "./store.ts";
 import type { DelegateTarget, Effort, RouterConfig } from "./types.ts";
 
@@ -90,9 +91,18 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
     pool: m.pool,
     effort,
     target: buildTarget(cfg, p, instanceId, m, effort),
-    same_as_current: sameAsCurrent(decision.task.current, instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
+    same_as_current: sameAsCurrent(trustedCurrent(decision.task), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
     warnings,
   };
+}
+
+/** Adds the "current not verified" / mismatch warning when the answer rests on an unchecked `current`. */
+function withCurrentWarning(cfg: RouterConfig, decision: DecisionRecord, ex: Executor): Executor {
+  const check = decision.task.current_check;
+  if (!check || check.status === "verified") return ex;
+  if (check.status === "unverified" && !ex.same_as_current) return ex;
+  const w = currentWarning(resolveLanguage(cfg.language, decision.task.language), check);
+  return { ...ex, warnings: [...ex.warnings, w] };
 }
 
 const runHint = (sameAsCurrent: boolean, n: number) =>
@@ -131,7 +141,7 @@ export function approve(cfg: RouterConfig, store: Store, decision: DecisionRecor
     });
     store.planAttempt(id, 1, plannedFrom(decision, ex), now);
   });
-  return { ...pick(ex), attempt: 1, attempt_id: attemptId(id, 1), next_steps: runHint(ex.same_as_current, 1) };
+  return { ...pick(withCurrentWarning(cfg, decision, ex)), attempt: 1, attempt_id: attemptId(id, 1), next_steps: runHint(ex.same_as_current, 1) };
 }
 
 /** Plans the next attempt (escalation) after a logged one; the original approval is kept for statistics. */
@@ -145,7 +155,7 @@ export function planEscalation(cfg: RouterConfig, store: Store, decision: Decisi
   // An unfinished planned attempt is re-planned instead of leaving a gap.
   const n = last && !last.outcome ? last.attempt_no : attempts.length + 1;
   store.planAttempt(id, n, plannedFrom(decision, ex), now);
-  return { ...pick(ex), attempt: n, attempt_id: attemptId(id, n), next_steps: runHint(ex.same_as_current, n) };
+  return { ...pick(withCurrentWarning(cfg, decision, ex)), attempt: n, attempt_id: attemptId(id, n), next_steps: runHint(ex.same_as_current, n) };
 }
 
 /** API-equivalent USD estimate of a planned attempt: the card's estimate if it was a card option, else from config. */

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { renderCard, resolveLanguage } from "./card.ts";
+import { currentWarning, renderCard, resolveLanguage } from "./card.ts";
 import { tokenHistoryKey, type TokenHistoryCell } from "./forecast.ts";
 import {
   bayesianCandidateUpdate,
@@ -11,6 +11,7 @@ import type { StatsCell } from "./store.ts";
 import {
   EFFORTS,
   type Candidate,
+  type CurrentCheck,
   type DelegateTarget,
   type Effort,
   type ModelConfig,
@@ -181,6 +182,28 @@ export function estimateCost(
   return { tokens, usd: (tokens / 1e6) * perM };
 }
 
+const CURRENT_FIELDS = ["providerInstanceId", "model", "effort"] as const;
+
+/** Compares `current` (the caller's claim) with `thread_state` (what t3_thread_read reported). Null when `current` is absent. */
+export function verifyCurrent(current: TaskInput["current"], threadState: TaskInput["thread_state"]): CurrentCheck | null {
+  const given = CURRENT_FIELDS.filter((f) => current?.[f]);
+  if (!given.length) return null;
+  const mismatches: CurrentCheck["mismatches"] = [];
+  let unknown = 0;
+  for (const f of given) {
+    const actual = threadState?.[f];
+    if (!actual) unknown++;
+    else if (actual !== current![f]) mismatches.push({ field: f, current: String(current![f]), actual });
+  }
+  if (mismatches.length) return { status: "mismatch", mismatches };
+  return { status: unknown ? "unverified" : "verified", mismatches: [] };
+}
+
+/** `current` is trusted for same_as_current unless the thread data contradicts it. */
+export function trustedCurrent(task: TaskInput): TaskInput["current"] {
+  return task.current_check?.status === "mismatch" ? undefined : task.current;
+}
+
 /** The current thread can do the work itself only if instance, model and effort are all known and equal. */
 export function sameAsCurrent(current: TaskInput["current"], instanceId: string, model: string, effort: Effort): boolean {
   return !!current?.providerInstanceId && !!current.model && !!current.effort &&
@@ -195,7 +218,9 @@ export function thresholdFor(cfg: RouterConfig, task: TaskInput): number {
   return round(Math.min(0.99, Math.max(0.3, t)), 3);
 }
 
-export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext): Recommendation {
+export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext): Recommendation {
+  const currentCheck = verifyCurrent(input.current, input.thread_state);
+  const task: TaskInput = currentCheck ? { ...input, current_check: currentCheck } : input;
   const profile = task.profile ?? cfg.profile;
   const weights = cfg.profiles[profile];
   const threshold = thresholdFor(cfg, task);
@@ -287,7 +312,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
         p_success,
         pool: { key: m.pool, label: pool.label, remaining: pool.remaining, known: pool.known, remaining_after: Math.max(0, pool.remaining - share), margin },
         evidence: { measured: base.measured, imputed: base.imputed, stale, learned, bayesian: bayesEst },
-        same_as_current: sameAsCurrent(task.current, instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
+        same_as_current: sameAsCurrent(trustedCurrent(task), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
         availability: resolveAvailability(m, p, task, instanceId),
         pressure,
         imputedShare: base.imputedShare,
@@ -411,6 +436,7 @@ export function recommend(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
       ? `Высокий темп расхода ${topPool.label}: при текущем темпе (~$${f.usd_per_hour}/ч) лимит закончится через ~${f.hours_to_exhaustion} ч, раньше сброса (~${f.hours_to_reset} ч).`
       : `High burn rate on ${topPool.label}: at ~$${f.usd_per_hour}/h quota may run out in ~${f.hours_to_exhaustion}h, before reset (~${f.hours_to_reset}h).`);
   }
+  if (currentCheck && currentCheck.status !== "verified") warnings.push(currentWarning(lang, currentCheck));
   if (task.current?.providerInstanceId) {
     const cur = Object.values(cfg.providers).find((p) => p.providerInstanceId === task.current?.providerInstanceId);
     if (cur && !cur.can_orchestrate) {
