@@ -220,6 +220,19 @@ pools:
 # price: API $/1M tokens, used as a proxy for how fast a model drains subscription quota.
 models:
   # ---------------- Codex (ChatGPT Plus) ----------------
+  # API specifications: https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  gpt-6.3-astra:
+    provider: codex
+    model: gpt-6.3-astra
+    label: GPT-6.3 Astra
+    family: gpt-6.3-astra
+    pinned: [label]
+    pool: chatgpt-plus
+    enabled: false   # Enable manually once a runnable T3 Code snapshot confirms availability.
+    prior: 0.97      # Local estimate inherited from GPT-6.2 Astra.
+    efforts: [low, medium, high, xhigh, max]
+    price: { input: 8.0, output: 40.0 }
+    capabilities: [vision, long_context, terminal]
   gpt-6.2-astra:
     provider: codex
     model: gpt-6.2-astra
