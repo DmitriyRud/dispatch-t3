@@ -34,3 +34,12 @@
 - Сервер `dispatch` подключён глобально в Claude Code (user scope), Codex (`~/.codex/config.toml`) и agy (`~/.gemini/config/mcp_config.json`) с абсолютным путём к Node 22.18: T3 Code запускает агентов с Node 20.2.
 - В тредах Antigravity внутри T3 Code сервер не виден: T3 Code запускает Antigravity с приватным `GEMINI_HOME`. Профиль T3 Code не править.
 - Лимиты Antigravity Dispatch читает сам из локального хаба `agy --hub` (`usage_source: antigravity_hub`); работает, пока запущен Antigravity. Снимок T3 Code — запасной источник (лимиты Antigravity в T3 Code появились в 0.1.11).
+
+## Delegation brief checklist
+
+Include the following in every `delegate_task` prompt:
+
+- **Done criteria:** what concrete outcome marks the task complete.
+- **Verification method:** exact command(s) or checks to run before finishing.
+- **Scope boundaries:** which files may be edited and what actions are forbidden.
+- **Blocker behavior:** stop and report the exact blocker instead of bypassing constraints.

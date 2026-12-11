@@ -48,6 +48,7 @@ benchmarks:
 
 scores:
   # Launch results: https://openai.com/index/introducing-gpt-6-3-astra/
+  # prior (0.97 in router.yaml) is inherited from GPT-6.2 Astra; no low/medium evaluations exist yet and the value needs shadow-mode verification.
   gpt-6.3-astra:
     terminal_bench_4_1:     { value: 67.3, kind: vendor, date: 2026-12-11, note: "OpenAI launch chart, max effort" }
     terminal_bench_science: { value: 78.9, kind: vendor, date: 2026-12-11, note: "OpenAI launch table" }

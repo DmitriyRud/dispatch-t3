@@ -221,6 +221,7 @@ pools:
 models:
   # ---------------- Codex (ChatGPT Plus) ----------------
   # API specifications: https://developers.openai.com/api/docs/models/gpt-6.3-astra
+  # Astra supports native audio and video input; the `needs` field does not yet include such inputs and must not be used for them until T3 Code confirms attachments reach the executor.
   gpt-6.3-astra:
     provider: codex
     model: gpt-6.3-astra
