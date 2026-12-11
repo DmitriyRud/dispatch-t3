@@ -1,6 +1,6 @@
 ---
 name: dispatch
-description: Use at the START of EVERY new task (coding, UI/design, architecture, planning, research, docs, review, or choosing a model), before reading code, editing files, or recommending a model yourself. Calls the Dispatch MCP server (dispatch-t3) to pick provider, model and minimal effort, shows the approval card and waits for the user's "ok". Not for follow-up messages inside an ongoing task.
+description: Use at the START of EVERY new task (coding, UI/design, architecture, planning, research, docs, review, or choosing a model), before reading code, editing files, or recommending a model yourself. Calls the Dispatch MCP server (dispatch-t3) to pick provider, model and minimal effort, shows the approval card and waits for the user's "ok". Route each new step outside the approved scope, even in an ongoing task.
 ---
 
 # Dispatch
@@ -9,8 +9,9 @@ description: Use at the START of EVERY new task (coding, UI/design, architecture
 - The user gives a **new** task of any kind (code, UI/design, planning, architecture, research, docs, review, or asking which model/executor to use).
 - Never recommend a model from memory — always call `recommend_executor` so real benchmarks and live subscription limits are used.
 - **NEVER route if you are a delegated child / subagent or if the prompt starts with `[dispatch:delegated]`** — execute the task directly.
-- NOT for clarifications, "continue", answers to your questions, or approvals.
-- Skip routing if the user already named a model/effort explicitly — just follow it.
+- A follow-up only clarifies or supplements the currently approved step without adding any action. Starting a process or server, performing a browser or visual check, publishing, pushing, or deploying is a separate step. Route that step before acting unless the current approval explicitly covers it. Apply the same rule to any change outside the approved card, even in the same thread or when you propose the step yourself.
+- A standalone approval, answer, or "continue" applies only to the pending choice or approved step.
+- Skip routing if the user explicitly named a model for this step — just follow it.
 
 ## Steps
 1. **Classify without exploring** (at most one quick file search):

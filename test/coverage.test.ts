@@ -79,6 +79,20 @@ describe("pilot coverage counter (hook + readPromptCoverage)", () => {
     }
   });
 
+  it("reminds agents to route new actions even in brief requests or after an acknowledgement", () => {
+    const env = { DISPATCH_HOOK_LOG: "0" };
+    for (const prompt of ["Запусти сервер", "ok, open the browser for a visual check"]) {
+      const reminder = runHook({ prompt }, env);
+      assert.match(reminder, /call recommend_executor first/);
+      assert.match(reminder, /currently approved step without adding any action/);
+      assert.match(reminder, /process or server.*browser or visual check.*publishing, pushing, or deploying/);
+      assert.match(reminder, /outside the approved card/);
+    }
+    for (const prompt of ["2", "Continue.", "Продолжай!"]) {
+      assert.equal(runHook({ prompt }, env), "");
+    }
+  });
+
   it("respects DISPATCH_HOOK_LOG=0", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-cov-"));
     try {

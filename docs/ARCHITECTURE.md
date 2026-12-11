@@ -10,6 +10,8 @@ recommend_executor ──► filters ──► fit from benchmarks ──► min
                  available/needs    + your statistics
 ```
 
+A follow-up only clarifies or supplements the currently approved step without adding any action. Starting a process or server, performing a browser or visual check, publishing, pushing, or deploying is a separate step. Route that step before acting unless the current approval explicitly covers it. Apply the same rule to any change outside the approved card, even in the same thread or when you propose the step yourself.
+
 ## 1. Filters (hard)
 - `enabled: false`, provider listed in `exclude_providers`;
 - a required capability (`needs`) is missing;
@@ -206,7 +208,7 @@ Everything is stored in the SQLite database `~/.dispatch-t3/dispatch.db` (built-
 
 - `pools` — pool state (remainder, limit windows, source, reset, rate limit, local spend, last sync error);
 - `decisions` — every recommendation: the task classification, candidates with ranks and `target` (at full precision), excluded models, warnings, `benchmarks_as_of`, shadow recommendations (`shadow`), the data version (`data_version`, D7);
-- `approvals` — the user's answer to the card: `choice` (`first` / `alternative` / `custom` / `declined`), rank, model, instance, effort, `target`;
+- `approvals` — the user's answer to the card: `choice` (`first` / `alternative` / `custom` / `declined`), rank, model, instance, effort, `target`, and `allowed_actions` (schema v5: JSON list of side-effect action classes explicitly approved for this step, empty by default);
 - `attempts` — execution attempts: `attempt_id` = `<decision_id>#<number>`, actual instance, model and effort, risk, role, outcome, `api_usd`.
   Snapshots of the pool remainder at planning and at `log_outcome` (`quota_before`, `quota_after`, from the latest `sync_quota` / `update_quota` report, without local spend);
   `quota_delta` is filled only if the quota was re-read between them and the window did not reset. It also includes any other subscription use in that time,
@@ -226,3 +228,9 @@ Grouped by risk × size: number of tasks, accepted results, first-attempt succes
 
 Lifecycle: `recommend_executor` writes the decision → `approve_executor` writes the approval and plans attempt 1 → `log_outcome` closes the attempt and charges the pool's spend in one transaction (`BEGIN IMMEDIATE`), a repeat returns the saved record → for an escalation `approve_executor` is called again and plans attempt 2, the original approval is unchanged.
 Several MCP processes sharing a state directory write to one database safely. On first open the old `state.json` and `log.jsonl` are imported and renamed to `*.migrated`.
+
+## PreToolUse guards
+`UserPromptSubmit` only runs when the user sends a message, so an agent could still delegate to the wrong model or start a server / open a browser inside a single response without routing. Two read-only Claude Code `PreToolUse` hooks enforce the approval boundary directly against `dispatch.db` (Node ≥ 22.18):
+
+- **Delegate guard** (`hooks/pre-delegate-guard.mjs`, `src/guard.ts`): intercepts `delegate_task`, checks `target` (`providerInstanceId`, `model`, `options`) against a fresh unfinished approved attempt (30 minutes by default), blocks unapproved delegation and silent escalation, and reminds about `[dispatch:delegated]`. Controlled by `DISPATCH_GUARD_MODE=enforce|warn|off` (default `enforce`).
+- **Action guard** (`hooks/pre-tool-action-guard.mjs`, `src/action-guard.ts`): intercepts `Bash` commands and browser tools (`mcp__Claude_Browser__*`, `mcp__claude-in-chrome__*`, `preview_*`, `mcp__t3-code__preview_*`, including deferred `tool_call` invocations) and classifies them into five side-effect action classes: `start_process` (dev/start/serve/preview servers such as `npm run dev`, `npm start`, `node server`, `vite`, `next dev`, `uvicorn`, `docker compose up`, etc.), `browser_check`, `publish`, `push`, and `deploy`. Ordinary commands (tests, builds, inspection, quoted strings) exit immediately without opening SQLite. When a guarded class is detected, the hook checks `approvals.allowed_actions` of the latest fresh unfinished executor attempt in `dispatch.db` (populated via `approve_executor(allow_actions: [...])`, empty by default) and denies the tool call if any required class is missing. Permissions expire automatically when `log_outcome` closes the attempt or when a newer step is approved. Controlled by `DISPATCH_ACTION_GUARD_MODE=enforce|warn|off` (default `enforce`).

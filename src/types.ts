@@ -41,6 +41,10 @@ export type LanguageSetting = (typeof LANGUAGES)[number];
 export const OUTCOMES = ["success", "corrected", "failure", "escalated", "blocked"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
+/** Side-effect action classes gated by the PreToolUse action guard until explicitly approved for the current step. */
+export const ACTION_CLASSES = ["start_process", "browser_check", "publish", "push", "deploy"] as const;
+export type ActionClass = (typeof ACTION_CLASSES)[number];
+
 export type ScoreKind = "independent" | "vendor" | "derived";
 
 export interface BayesianConfig {
