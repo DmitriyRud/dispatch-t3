@@ -10,6 +10,9 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { checkHookNode } from "./lib/node-version.mjs";
+
+checkHookNode();
 
 function resolveStateDir() {
   const fromEnv = process.env.DISPATCH_STATE_DIR ?? process.env.ROUTER_STATE_DIR;
@@ -70,7 +73,9 @@ process.stdin.on("end", () => {
       "A follow-up only clarifies or supplements the currently approved step without adding any action. " +
       "Starting a process or server, performing a browser or visual check, publishing, pushing, or deploying is a separate step. " +
       "Route that step before acting unless the current approval explicitly covers it. Apply the same rule to any change outside the approved card, " +
-      "even in the same thread or when you propose the step yourself. Skip executor selection if the user explicitly named a model for this step.\n",
+      "even in the same thread or when you propose the step yourself. " +
+      "Exception: start local services or dev servers for manual verification in the current thread without recommend_executor or delegate_task. " +
+      "Skip executor selection if the user explicitly named a model for this step.\n",
   );
   process.exit(0);
 });

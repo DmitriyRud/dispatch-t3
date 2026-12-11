@@ -606,6 +606,24 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
       assert.equal(deniedDefault.hookSpecificOutput.permissionDecision, "deny");
       assert.match(deniedDefault.hookSpecificOutput.permissionDecisionReason, /not covered by the current approved step/);
 
+      const project = join(dir, "web");
+      const allowEnv = {
+        DISPATCH_STATE_DIR: dir,
+        DISPATCH_ACTION_GUARD_MODE: "enforce",
+        DISPATCH_ACTION_GUARD_ALLOW: JSON.stringify([{ cwd: project, commands: ["npm run dev"] }]),
+      };
+      const runIn = (cwd: string, command: string) =>
+        runActionGuardHook({ cwd, tool_name: "Bash", tool_input: { command } }, allowEnv);
+      assert.equal(runIn(project, "npm run dev"), "");
+      assert.equal(runIn(join(project, "client"), " npm   run\tdev "), "");
+      for (const [cwd, command] of [
+        [project + "-other", "npm run dev"],
+        [project, "npm run dev -- --port 3000"],
+        [project, "npm run dev && npm publish"],
+      ]) {
+        assert.equal(JSON.parse(runIn(cwd, command)).hookSpecificOutput.permissionDecision, "deny");
+      }
+
       // Push is allowed even with an open step whose allow_actions is empty.
       assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
 

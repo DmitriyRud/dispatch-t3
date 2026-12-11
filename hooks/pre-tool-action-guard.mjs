@@ -11,7 +11,9 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkHookNode } from "./lib/node-version.mjs";
 
+checkHookNode();
 const mode = (process.env.DISPATCH_ACTION_GUARD_MODE ?? "enforce").toLowerCase();
 if (mode === "off") process.exit(0);
 
@@ -31,6 +33,7 @@ process.stdin.on("end", async () => {
   try {
     payload = JSON.parse(raw);
   } catch {
+    console.error("Dispatch hook: invalid PreToolUse input. Allowing the tool call.");
     process.exit(0);
   }
 
@@ -40,13 +43,17 @@ process.stdin.on("end", async () => {
 
   try {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-    const { classifyToolAction, evaluateActionGuard, readActiveApprovedActions } = await import(
+    const { classifyToolAction, evaluateActionGuard, isAllowedDevCommand, readActiveApprovedActions } = await import(
       join(root, "src", "action-guard.ts")
     );
 
     // Fast path: skip opening SQLite when the tool call triggers no guarded action class.
     const detected = classifyToolAction(toolName, toolInput);
     if (!detected.length) process.exit(0);
+    if (
+      detected.every((hit) => hit.action === "start_process") &&
+      isAllowedDevCommand(payload.cwd, toolInput.command, process.env.DISPATCH_ACTION_GUARD_ALLOW)
+    ) process.exit(0);
 
     const maxAgeRaw = process.env.DISPATCH_ACTION_GUARD_MAX_AGE_MINUTES ?? process.env.DISPATCH_GUARD_MAX_AGE_MINUTES ?? "30";
     const maxAgeMinutes = Number(maxAgeRaw);
@@ -88,7 +95,7 @@ process.stdin.on("end", async () => {
       }
     }
   } catch {
-    // Never crash or hang Claude Code if the guard itself encounters an unexpected error.
+    console.error("Dispatch hook: action guard could not complete its check. Allowing the tool call.");
   }
   process.exit(0);
 });

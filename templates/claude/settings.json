@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/user-prompt-submit.mjs"
+            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/user-prompt-submit.mjs || echo 'Dispatch hook: Node 22.18+ required (check the Node and hook paths)' >&2"
           }
         ]
       }
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/pre-delegate-guard.mjs"
+            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/pre-delegate-guard.mjs || echo 'Dispatch hook: Node 22.18+ required (check the Node and hook paths)' >&2"
           }
         ]
       },
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/pre-tool-action-guard.mjs"
+            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/pre-tool-action-guard.mjs || echo 'Dispatch hook: Node 22.18+ required (check the Node and hook paths)' >&2"
           }
         ]
       }

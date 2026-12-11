@@ -1,4 +1,4 @@
 # Add to ~/.codex/config.toml (or a trusted project's .codex/config.toml)
 [mcp_servers.dispatch]
-command = "node"
+command = "/PATH/TO/NODE22/bin/node"
 args = ["/ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts"]

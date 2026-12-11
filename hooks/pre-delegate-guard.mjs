@@ -9,7 +9,9 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkHookNode } from "./lib/node-version.mjs";
 
+checkHookNode();
 const mode = (process.env.DISPATCH_GUARD_MODE ?? "enforce").toLowerCase();
 if (mode === "off") process.exit(0);
 
@@ -80,7 +82,7 @@ process.stdin.on("end", async () => {
       );
     }
   } catch {
-    // Never crash or hang Claude Code if the guard itself encounters an unexpected error.
+    console.error("Dispatch hook: delegate guard could not complete its check. Allowing the tool call.");
   }
   process.exit(0);
 });

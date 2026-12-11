@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "dispatch": {
-      "command": "node",
+      "command": "/PATH/TO/NODE22/bin/node",
       "args": ["/ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts"]
     }
   }

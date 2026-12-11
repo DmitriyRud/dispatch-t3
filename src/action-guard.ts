@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { ACTION_CLASSES, type ActionClass } from "./types.ts";
 
 export type ActionGuardMode = "enforce" | "warn" | "off";
@@ -701,6 +701,27 @@ export function classifyToolAction(toolName: string, toolInput: Record<string, u
   }
 
   return [];
+}
+
+/** Match the full dev command and the project directory supplied by the hook host. */
+export function isAllowedDevCommand(cwd: unknown, command: unknown, raw: string | undefined): boolean {
+  if (!raw || typeof cwd !== "string" || !isAbsolute(cwd) || typeof command !== "string") return false;
+  let entries: unknown;
+  try {
+    entries = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(entries)) return false;
+  // A newline separates shell commands, so only collapse horizontal whitespace.
+  const normalize = (s: string) => s.replace(/[ \t]+/g, " ").trim();
+  const normalized = normalize(command);
+  return entries.some((entry) => {
+    if (typeof entry?.cwd !== "string" || !isAbsolute(entry.cwd) || !Array.isArray(entry.commands)) return false;
+    const subpath = relative(entry.cwd, cwd);
+    if (isAbsolute(subpath) || subpath === ".." || subpath.startsWith(".." + sep)) return false;
+    return entry.commands.some((cmd: unknown) => typeof cmd === "string" && normalize(cmd) === normalized);
+  });
 }
 
 /**

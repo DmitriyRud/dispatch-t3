@@ -87,6 +87,7 @@ describe("pilot coverage counter (hook + readPromptCoverage)", () => {
       assert.match(reminder, /currently approved step without adding any action/);
       assert.match(reminder, /process or server.*browser or visual check.*publishing, pushing, or deploying/);
       assert.match(reminder, /outside the approved card/);
+      assert.match(reminder, /start local services or dev servers for manual verification in the current thread without recommend_executor or delegate_task/);
     }
     for (const prompt of ["2", "Continue.", "Продолжай!"]) {
       assert.equal(runHook({ prompt }, env), "");
