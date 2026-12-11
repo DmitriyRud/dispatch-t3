@@ -8,6 +8,11 @@ export interface DetectedAction {
   action: ActionClass;
   /** Short human-readable match detail (tool name or matched command segment). */
   detail: string;
+  /**
+   * Ambiguous match (for example `node app.ts`: the file may or may not be a server).
+   * Soft hits never block; they only produce a warning when not covered by the approved step.
+   */
+  soft?: boolean;
 }
 
 export interface ActiveApprovedStepRow {
@@ -26,6 +31,8 @@ export interface ActionGuardDecision {
   reason: string;
   detected: DetectedAction[];
   missing_actions?: ActionClass[];
+  /** Set on an allowed call that matched an ambiguous (soft) action not covered by the approved step. */
+  warning?: string;
   matched_attempt_id?: string;
   matched_decision_id?: string;
 }
@@ -52,12 +59,48 @@ function hasDryRun(args: readonly string[]): boolean {
   return args.some((a) => a === "--dry-run" || a.startsWith("--dry-run="));
 }
 
-/** Splits a shell command line into segments on unquoted &&, ||, ;, |, newline, and standalone &. */
+const HEREDOC_RE = /^<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|<>()'"\\]+))/;
+
+interface PendingHeredoc {
+  word: string;
+  stripTabs: boolean;
+}
+
+/**
+ * Returns the index of the character after the last terminator line of the pending heredocs, starting at
+ * `from` (the first character of the body), or null if a terminator is missing (not a real heredoc body).
+ */
+function skipHeredocBodies(command: string, from: number, pending: readonly PendingHeredoc[]): number | null {
+  let pos = from;
+  for (const hd of pending) {
+    let found = false;
+    while (pos <= command.length) {
+      const nl = command.indexOf("\n", pos);
+      const lineEnd = nl === -1 ? command.length : nl;
+      const raw = command.slice(pos, lineEnd);
+      const line = (hd.stripTabs ? raw.replace(/^\t+/, "") : raw).replace(/\r$/, "");
+      pos = lineEnd + 1;
+      if (line === hd.word) {
+        found = true;
+        break;
+      }
+      if (nl === -1) break;
+    }
+    if (!found) return null;
+  }
+  return pos;
+}
+
+/**
+ * Splits a shell command line into segments on unquoted &&, ||, ;, |, newline, and standalone &.
+ * Heredoc bodies (`<<WORD`, `<<'WORD'`, `<<-WORD` up to the WORD line) are data, not commands, and are skipped.
+ */
 export function splitShellSegments(command: string): string[] {
   const segments: string[] = [];
   let cur = "";
   let quote: "'" | '"' | null = null;
   let escape = false;
+  let pending: PendingHeredoc[] = [];
 
   for (let i = 0; i < command.length; i++) {
     const ch = command[i];
@@ -81,9 +124,18 @@ export function splitShellSegments(command: string): string[] {
       cur += ch;
       continue;
     }
+    if (ch === "<" && command[i + 1] === "<" && command[i + 2] !== "<" && command[i - 1] !== "<" && !cur.includes("((")) {
+      const m = HEREDOC_RE.exec(command.slice(i));
+      if (m) pending.push({ word: m[2] ?? m[3] ?? m[4] ?? "", stripTabs: m[1] === "-" });
+    }
     if (ch === "\n" || ch === ";") {
       if (cur.trim()) segments.push(cur.trim());
       cur = "";
+      if (ch === "\n" && pending.length) {
+        const after = skipHeredocBodies(command, i + 1, pending);
+        pending = [];
+        if (after !== null) i = after - 1;
+      }
       continue;
     }
     if (ch === "|") {
@@ -273,12 +325,15 @@ function firstPositional(args: readonly string[], flagsWithValue: ReadonlySet<st
   return { rest: [] };
 }
 
-function isServerScriptPath(script: string): boolean {
+/** "hard": clearly a server entry point; "soft": ambiguous name (`app.ts`, `serve.js`, `preview.ts`); null: not a server. */
+function serverScriptKind(script: string): "hard" | "soft" | null {
   const norm = script.replace(/\\/g, "/").toLowerCase();
-  if (/(?:^|\/)(?:server|dev-?server)\/index(?:\.[mc]?[jt]s)?$/.test(norm)) return true;
+  if (/(?:^|\/)(?:server|dev-?server)\/index(?:\.[mc]?[jt]s)?$/.test(norm)) return "hard";
   const base = norm.split("/").pop() ?? norm;
   const stem = base.replace(/\.(?:[mc]?[jt]s|py|rb|php)$/, "");
-  return /^(?:server|dev-?server|http-?server|web-?server|app|serve|preview)$/.test(stem);
+  if (/^(?:server|dev-?server|http-?server|web-?server)$/.test(stem)) return "hard";
+  if (/^(?:app|serve|preview)$/.test(stem)) return "soft";
+  return null;
 }
 
 const PKG_FLAGS_WITH_VAL = new Set(["--prefix", "-C", "--dir", "--cwd", "-w", "--workspace", "--filter", "-F", "--userconfig"]);
@@ -286,6 +341,14 @@ const GIT_GLOBAL_FLAGS_WITH_VAL = new Set(["-C", "-c", "--git-dir", "--work-tree
 const NODE_FLAGS_WITH_VAL = new Set(["-r", "--require", "--import", "--loader", "--experimental-loader", "--conditions", "--env-file", "-C"]);
 const NODE_NON_SERVER_FLAGS = new Set(["-e", "--eval", "-p", "--print", "--test", "-c", "--check", "-v", "--version", "-h", "--help"]);
 const START_SCRIPT_RE = /^(?:dev|start|serve|preview|server|storybook)(?:[:_-].*)?$/i;
+const NON_SERVER_SUFFIX_RE = /(?:^|[:_-])(?:build|lint|test|check|docs)(?=$|[:_-])/i;
+
+/** `dev`, `start:prod`, `storybook` start a server; `storybook:build`, `preview-docs`, `dev:lint`, `start:test` do not. */
+function isStartScript(name: string): boolean {
+  if (!START_SCRIPT_RE.test(name)) return false;
+  const suffix = name.replace(/^[A-Za-z]+/, "");
+  return !NON_SERVER_SUFFIX_RE.test(suffix);
+}
 const DEPLOY_SCRIPT_RE = /^deploy(?:[:_-].*)?$/i;
 
 function classifySegment(segment: string, depth: number): DetectedAction[] {
@@ -323,18 +386,19 @@ function classifySegment(segment: string, depth: number): DetectedAction[] {
     if (subLower === "run" || subLower === "run-script") {
       const { value: script } = firstPositional(rest);
       if (!script) return [];
-      if (START_SCRIPT_RE.test(script)) return [{ action: "start_process", detail }];
+      if (isStartScript(script)) return [{ action: "start_process", detail }];
       if (DEPLOY_SCRIPT_RE.test(script)) return [{ action: "deploy", detail }];
       return [];
     }
     // pnpm / yarn / bun allow direct script invocation (`pnpm dev`, `yarn deploy`, `bun dev`).
     if (base !== "npm") {
-      if (START_SCRIPT_RE.test(sub)) return [{ action: "start_process", detail }];
+      if (isStartScript(sub)) return [{ action: "start_process", detail }];
       if (DEPLOY_SCRIPT_RE.test(sub)) return [{ action: "deploy", detail }];
     }
     // `bun server.ts`
-    if (base === "bun" && !args.some((a) => NODE_NON_SERVER_FLAGS.has(a)) && isServerScriptPath(sub)) {
-      return [{ action: "start_process", detail }];
+    if (base === "bun" && !args.some((a) => NODE_NON_SERVER_FLAGS.has(a))) {
+      const kind = serverScriptKind(sub);
+      if (kind) return [{ action: "start_process", detail, ...(kind === "soft" ? { soft: true } : {}) }];
     }
     return [];
   }
@@ -351,7 +415,8 @@ function classifySegment(segment: string, depth: number): DetectedAction[] {
   if (base === "node" || base === "tsx" || base === "ts-node") {
     if (args.some((a) => NODE_NON_SERVER_FLAGS.has(a))) return [];
     const { value: script } = firstPositional(args, NODE_FLAGS_WITH_VAL);
-    if (script && isServerScriptPath(script)) return [{ action: "start_process", detail }];
+    const kind = script ? serverScriptKind(script) : null;
+    if (kind) return [{ action: "start_process", detail, ...(kind === "soft" ? { soft: true } : {}) }];
     return [];
   }
 
@@ -570,6 +635,8 @@ function classifySegment(segment: string, depth: number): DetectedAction[] {
   }
   if (base === "kubectl") {
     const { value: sub, rest } = firstPositional(args, new Set(["-n", "--namespace", "--context", "--kubeconfig"]));
+    // `rollout status` / `rollout history` only read state; `rollout restart|undo|...` change the cluster.
+    if (sub === "rollout" && ["status", "history"].includes(firstPositional(rest).value ?? "")) return [];
     if ((sub === "apply" || sub === "rollout") && !hasDryRun(rest) && !isHelpOrVersion(rest)) {
       return [{ action: "deploy", detail }];
     }
@@ -650,28 +717,54 @@ export function evaluateActionGuard(
     return { allowed: true, reason: "No guarded action detected.", detected: [] };
   }
 
-  const requiredActions = [...new Set(detected.map((d) => d.action))];
+  // Hard hits block when not approved; soft (ambiguous) hits only warn.
+  const requiredActions = [...new Set(detected.filter((d) => !d.soft).map((d) => d.action))];
+  const softActions = [...new Set(detected.filter((d) => d.soft).map((d) => d.action))].filter((a) => !requiredActions.includes(a));
   const summary = detected.map((d) => `${d.action} (${d.detail})`).join(", ");
   const now = opts.now ?? new Date();
   const maxAgeMs = (opts.maxAgeMinutes ?? 30) * 60_000;
 
+  const warningFor = (actions: ActionClass[]): string | undefined => {
+    if (!actions.length) return undefined;
+    const softSummary = detected.filter((d) => d.soft && actions.includes(d.action)).map((d) => `${d.action} (${d.detail})`).join(", ");
+    return (
+      `${toolName} may trigger ${softSummary}: the script name is ambiguous, so it was not blocked. ` +
+      `If it really starts a server or long-running process, it needs an approved step with allow_actions: ${JSON.stringify(actions)}.`
+    );
+  };
+
+  // The permission lives for maxAge since the step was last updated (approval or re-approval on escalation).
+  const lastUpdate = (s: ActiveApprovedStepRow): number => {
+    const times = [Date.parse(s.approved_at), Date.parse(s.created_at)].filter((t) => !Number.isNaN(t));
+    return times.length ? Math.max(...times) : Number.NaN;
+  };
   const fresh = activeSteps
     .filter((s) => {
-      const t = Date.parse(s.created_at);
+      const t = lastUpdate(s);
       return !Number.isNaN(t) && now.getTime() - t <= maxAgeMs;
     })
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    .sort((a, b) => lastUpdate(b) - lastUpdate(a) || Date.parse(b.created_at) - Date.parse(a.created_at));
 
   if (!fresh.length) {
+    // Commit/push/merge are done in the current session without routing (AGENTS.md): with no open step, push is not guarded.
+    const blocking = requiredActions.filter((a) => a !== "push");
+    if (!blocking.length) {
+      return {
+        allowed: true,
+        detected,
+        reason: "No active approved step: push outside a routed step is allowed.",
+        ...(warningFor(softActions) ? { warning: warningFor(softActions) } : {}),
+      };
+    }
     return {
       allowed: false,
       detected,
-      missing_actions: requiredActions,
+      missing_actions: blocking,
       reason:
         `Blocked by Dispatch action guard: ${toolName} triggers ${summary}, ` +
         "but no recent active approved step was found in dispatch.db. " +
         "Route this step via recommend_executor, show card_markdown, get user approval, " +
-        `and call approve_executor with allow_actions: ${JSON.stringify(requiredActions)} first.`,
+        `and call approve_executor with allow_actions: ${JSON.stringify(blocking)} first.`,
     };
   }
 
@@ -681,12 +774,14 @@ export function evaluateActionGuard(
   const missing = requiredActions.filter((a) => !allowedSet.has(a));
 
   if (!missing.length) {
+    const warning = warningFor(softActions.filter((a) => !allowedSet.has(a)));
     return {
       allowed: true,
       detected,
       matched_attempt_id: current.attempt_id,
       matched_decision_id: current.decision_id,
       reason: `Allowed by active approved step ${current.attempt_id} (allowed_actions: [${current.allowed_actions.join(", ")}]).`,
+      ...(warning ? { warning } : {}),
     };
   }
 
