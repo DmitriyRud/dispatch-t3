@@ -2,7 +2,7 @@
 
 A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Updated:** 2026-12-10 · **Current phase:** 9 done; `current` verification added after phase 9 (translation to English and automatic card language `auto` completed)
+**Updated:** 2026-12-10 · **Current phase:** 9 done; `current` verification added after phase 9, with unverified `current` no longer trusted for `same_as_current` or orchestrator accounting
 
 > The IDs used below (P1–P4, U1–U5, D1–D9, L1–L4, O1–O3) were Cyrillic letters (П, У, Д, Л, О) in the original Russian plan. The session log at the end is kept in Russian as history and still uses the Cyrillic forms.
 
@@ -15,7 +15,7 @@ A live work plan with current status, so that work can continue in new sessions.
 - **Local documents outside git:** `autopilot.md` (problem statement, risks, MVP success criteria) and `audit.md` (the pre-pilot audit of 2026-11-19). Both exist only in the local folder and are excluded in `.gitignore`. All audit findings are carried over below.
 - **Rules for agents:** the root has `AGENTS.md` (language, git, personal data, Node). Codex and Antigravity read it; Claude Code sees the same rules through its memory.
 - **Language:** the project is now in English (phase 9). `README.ru.md` is the Russian README; the approval card is English by default with Russian (`language: ru`) as an option; the session log below stays in Russian as history. Communication with the user and `AGENTS.md` remain in Russian.
-- **Environment:** Node ≥ 22.18. The version is set in `.nvmrc`; switch like this: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Full check: `npm run check` (typecheck, validate, tests; currently 222 tests pass).
+- **Environment:** Node ≥ 22.18. The version is set in `.nvmrc`; switch like this: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Full check: `npm run check` (typecheck, validate, tests; currently 226 tests pass).
 
 ## Phases
 
@@ -253,12 +253,15 @@ Done after the pilot, when the documentation settled.
 - [x] Check: a Cyrillic search over the repository (`grep -rlP "[а-яА-ЯёЁ]"`) finds only the intentional places and `README.ru.md`.
 - [x] Automatic card language (`language: auto`): optional `language` parameter (`en | ru | auto`) in `recommend_executor`, `en | ru | auto` in `config/router.yaml` (default `en`, `auto` falls back to `en`), `resolveLanguage` in `src/card.ts` (shared by `src/router.ts` and `src/availability.ts`), agent instructions (`skills/dispatch/SKILL.md`, `templates/AGENTS.md`, `hooks/user-prompt-submit.mjs`), tests and docs.
 - [x] Post-phase 9: verify `current` against `thread_state` (`t3_thread_read`): mismatch disables `same_as_current` and warns, no thread data gives a "not verified" warning (`src/router.ts`, `src/card.ts`, `src/approval.ts`, `test/current-check.test.ts`, `docs/ARCHITECTURE.md`, both READMEs).
+- [x] Post-phase 9: close the `current` accounting gap: `same_as_current` only for a `verified` current (`unverified` → false plus a warning, `approve_executor` `confirm_current` to confirm), `orchestrator_tokens` are recorded only for `verified`, the `can_orchestrate` warning marks an unverified current (`src/router.ts`, `src/approval.ts`, `src/index.ts`, `src/card.ts`, `test/current-check.test.ts`, `docs/ARCHITECTURE.md`, both READMEs).
 
 ## Pilot readiness criterion
 
 For every pilot task, the journal makes it possible to restore the recommendation, the user's choice, the actual model and effort of each attempt, and the total cost of the accepted result. Only after that is pilot data used to tune weights and to decide on the move to a server-side autopilot (phase 7).
 
 ## Журнал сессий
+
+- **2026-12-10 (закрыта дыра в учёте `current`).** Раньше `unverified` оставлял `same_as_current` как есть, а `log_outcome` писал `orchestrator_tokens` на непроверенную модель. Теперь: `trustedCurrent` (`src/router.ts`) доверяет `current` только при `verified`; при `unverified` у всех кандидатов `same_as_current = false`, `approve_executor` для цели, совпадающей с заявленным `current`, добавляет предупреждение «current not verified: confirm the thread before working here». Подтверждение пользователя передаётся флагом `confirm_current=true` в `approve_executor` (на `mismatch` не влияет); сохранённое одобрение тогда содержит `same_as_current = true`. `logOrchestrator` при `unverified` и `mismatch` не пишет токены и добавляет `orchestrator_tokens ignored: current not verified`. Предупреждение `can_orchestrate` помечает провайдера как «per unverified `current`». Тексты `currentUnverified` в `src/card.ts` обновлены. Тесты: `test/current-check.test.ts` (verified, mismatch, unverified, confirm_current, can_orchestrate) на `test/fixtures/config`, stdio-сценарий «токены оркестратора не пишутся»; существующие P4-тесты теперь передают `thread_state`. Обновлены `docs/ARCHITECTURE.md`, `README.md`, `README.ru.md`. `npm run check` — 226 тестов. Не закоммичено.
 
 - **2026-12-09 (фаза 9 — автоматический язык карточки `auto`).** В `recommend_executor` (`src/index.ts`) добавлен необязательный параметр `language` (`en | ru | auto`). В `config/router.yaml`, `src/types.ts` и `src/config.ts` расширены допустимые значения `language` до `en | ru | auto` (по умолчанию `en`, валидация отклоняет неизвестные значения). В `src/card.ts` добавлена `resolveLanguage` (используется также в `src/router.ts` и `src/availability.ts`): явный `ru`/`en` в вызове переопределяет конфиг, `auto` или пропуск берёт конфиг, при `auto` в конфиге — fallback на `en`. Обновлены инструкции агентам (`skills/dispatch/SKILL.md`, `templates/AGENTS.md`, `hooks/user-prompt-submit.mjs`), документация (`README.md`, `README.ru.md`, `docs/ARCHITECTURE.md`) и тесты (`test/card.test.ts`, `test/router.test.ts` на `test/fixtures/config`). Фаза 9 закрыта. `npm run check` — 216 тестов.
 

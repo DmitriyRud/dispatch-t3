@@ -18,16 +18,25 @@ const CYRILLIC = /[а-яА-ЯёЁ]/;
 const bugfix: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };
 let cfg: RouterConfig;
 
+let en: RouterConfig;
 before(() => {
   const raw = parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8"));
   const bench = parse(readFileSync(join(FIXTURES, "benchmarks.yaml"), "utf8"));
   cfg = buildConfig(raw, bench, undefined, now);
+  en = { ...cfg, language: "en" };
 });
 
 const route = (task: TaskInput, language: LanguageSetting = "en") => {
   const c = { ...cfg, language };
   return recommend(c, task, { now, pools: poolStatuses(c, { pools: {} }, now), stats: {}, decisionId: "t" });
 };
+
+function mk(task: TaskInput, id: string) {
+  const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-current-")));
+  const rec = routeTask(cfg, task, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: id });
+  store.recordDecision(rec, cfg, now);
+  return { store, decision: store.getDecision(id)! };
+}
 
 function topCurrent() {
   const top = route(bugfix).candidates[0];
@@ -68,13 +77,12 @@ describe("current verification", () => {
     assert.match(ru.card_markdown, /не совпадает с данными треда/);
   });
 
-  it("thread data unavailable: only a warning, same_as_current kept", () => {
-    const { top, current } = topCurrent();
-    const en = route({ ...bugfix, current });
+  it("thread data unavailable: warning and same_as_current disabled", () => {
+    const en = route({ ...bugfix, current: topCurrent().current });
     assert.equal(en.task.current_check?.status, "unverified");
-    assert.equal(en.candidates.find((c) => c.model_key === top.model_key && c.effort === top.effort)!.same_as_current, true);
+    assert.ok(en.candidates.every((c) => !c.same_as_current));
     assert.match(en.card_markdown, /`current` not verified/);
-    assert.match(route({ ...bugfix, current }, "ru").card_markdown, /не проверен/);
+    assert.match(route({ ...bugfix, current: topCurrent().current }, "ru").card_markdown, /не проверен/);
   });
 
   it("no current: no check, no warning", () => {
@@ -83,29 +91,55 @@ describe("current verification", () => {
     assert.doesNotMatch(rec.card_markdown, /not verified/);
   });
 
-  it("approval: mismatch never returns same_as_current, even for a custom choice; unverified approval warns", () => {
+  it("approval: mismatch never returns same_as_current, even for a custom choice", () => {
     const { top, current } = topCurrent();
-    const en = { ...cfg, language: "en" as const };
-    const mk = (task: TaskInput, id: string) => {
-      const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-current-")));
-      const rec = routeTask(cfg, task, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: id });
-      store.recordDecision(rec, cfg, now);
-      return { store, decision: store.getDecision(id)! };
-    };
     const bad = mk({ ...bugfix, current, thread_state: { ...current, model: "other" } }, "d1");
-    const a = approve(en, bad.store, bad.decision, { decision_id: "d1", model_key: top.model_key, effort: top.effort }, now);
+    const a = approve(en, bad.store, bad.decision, { decision_id: "d1", model_key: top.model_key, effort: top.effort, confirm_current: true }, now);
     assert.ok(!("error" in a));
-    assert.equal(a.same_as_current, false);
+    assert.equal(a.same_as_current, false, "confirm_current does not override a mismatch");
     assert.ok(a.warnings.some((w) => /does not match/.test(w)));
+  });
 
-    const unver = mk({ ...bugfix, current }, "d2");
-    const b = approve(en, unver.store, unver.decision, { decision_id: "d2", rank: 1 }, now);
-    assert.ok(!("error" in b));
-    assert.equal(b.same_as_current, top.rank === 1);
-    if (b.same_as_current) assert.ok(b.warnings.some((w) => /not verified/.test(w)));
-
+  it("approval: verified keeps same_as_current without warnings", () => {
+    const { current } = topCurrent();
     const ok = mk({ ...bugfix, current, thread_state: current }, "d3");
     const c = approve(en, ok.store, ok.decision, { decision_id: "d3", rank: 1 }, now);
     assert.ok(!("error" in c) && c.same_as_current && c.warnings.length === 0);
+  });
+
+  it("approval: unverified gives same_as_current=false and a warning; confirm_current enables it", () => {
+    const { top, current } = topCurrent();
+    const unver = mk({ ...bugfix, current }, "d2");
+    const b = approve(en, unver.store, unver.decision, { decision_id: "d2", rank: top.rank }, now);
+    assert.ok(!("error" in b));
+    assert.equal(b.same_as_current, false);
+    assert.ok(b.warnings.includes("current not verified: confirm the thread before working here"));
+    assert.equal(unver.store.getApproval("d2")!.same_as_current, false);
+
+    // The user confirmed the thread: the same choice may now run here.
+    const conf = approve(en, unver.store, unver.decision, { decision_id: "d2", rank: top.rank, confirm_current: true }, now);
+    assert.ok(!("error" in conf));
+    assert.equal(conf.same_as_current, true);
+    assert.ok(conf.warnings.every((w) => !/confirm the thread before/.test(w)));
+    assert.equal(unver.store.getApproval("d2")!.same_as_current, true);
+
+    // Confirming a thread that runs something else does not make a different target "current".
+    const other = unver.decision.candidates.find((c) => c.rank !== top.rank);
+    if (other) {
+      const o = approve(en, unver.store, unver.decision, { decision_id: "d2", rank: other.rank, confirm_current: true }, now);
+      assert.ok(!("error" in o));
+      assert.equal(o.same_as_current, other.model_key === top.model_key && other.effort === top.effort);
+    }
+  });
+
+  it("can_orchestrate warning marks an unverified current instead of stating it as fact", () => {
+    const { current } = topCurrent();
+    const p = Object.values(cfg.providers).find((x) => x.providerInstanceId === current.providerInstanceId)!;
+    const c2: RouterConfig = { ...cfg, providers: { ...cfg.providers, [p.key]: { ...p, can_orchestrate: false } }, language: "en" };
+    const run = (task: TaskInput) => recommend(c2, task, { now, pools: poolStatuses(c2, { pools: {} }, now), stats: {}, decisionId: "t" });
+    const unv = run({ ...bugfix, current }).warnings.find((w) => /may lack delegate_task/.test(w));
+    assert.match(unv ?? "", /per unverified `current`/);
+    const ver = run({ ...bugfix, current, thread_state: current }).warnings.find((w) => /may lack delegate_task/.test(w));
+    assert.ok(ver && !/unverified/.test(ver));
   });
 });

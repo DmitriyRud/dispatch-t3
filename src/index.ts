@@ -133,7 +133,7 @@ server.registerTool(
           ? "1) Show card_markdown to the user verbatim and wait. " +
             "2) Call approve_executor with this decision_id and the user's answer: \"ok\" = rank 1, a number = that rank, " +
             "own choice = model_key + effort, refusal = declined. " +
-            "3) Run the returned target: same_as_current=true → work in this thread (if current_check is not verified, check the thread with t3_thread_read first); otherwise delegate_task with `target` exactly as returned. " +
+            "3) Run the returned target: same_as_current=true → work in this thread (same_as_current is false while current_check is not verified: read the thread with t3_thread_read and pass thread_state, or ask the user and call approve_executor with confirm_current=true); otherwise delegate_task with `target` exactly as returned. " +
             "4) After the task, call log_outcome with this decision_id."
           : "Show card_markdown verbatim. If the user names a model and effort, call approve_executor with model_key + effort; otherwise approve_executor with declined=true.",
       });
@@ -149,7 +149,7 @@ server.registerTool(
     title: "Record the user's choice of executor",
     description:
       "Call right after the user answers the recommend_executor card. \"ok\" = rank 1; a number = that rank; " +
-      "the user's own model = model_key + effort; refusal = declined=true. Returns the `target` to run and `same_as_current`. " +
+      "the user's own model = model_key + effort; refusal = declined=true. Returns the `target` to run and `same_as_current` (for an unverified `current` it is true only with confirm_current=true after the user confirmed the thread). " +
       "Can be called again before log_outcome if the user changes their mind. " +
       "To escalate after a failed attempt (only with the user's approval), call it again with the new rank or model_key + effort: " +
       "it plans the next attempt and keeps the original choice for statistics.",
@@ -159,6 +159,10 @@ server.registerTool(
       model_key: z.string().optional().describe("Config model key (see router_status) when the user picked their own model"),
       effort: z.enum(EFFORTS).optional().describe("Effort for model_key (defaults to the candidate's effort if the model is in the card)"),
       declined: z.boolean().optional().describe("The user refused routing / the task"),
+      confirm_current: z
+        .boolean()
+        .optional()
+        .describe("Set true only after the user confirmed that this thread really runs `current` (needed when current_check is `unverified`; ignored on `mismatch`). Without it same_as_current stays false for an unverified `current`"),
     },
   },
   async (input) => {
@@ -270,8 +274,13 @@ server.registerTool(
 /** Records the orchestrating thread's usage (attempt 0) when its model is known and differs from the executor. */
 function logOrchestrator(c: RouterConfig, decision: DecisionRecord, tokens: number, now: Date, warnings: string[]) {
   const cur = decision.task.current;
+  const check = decision.task.current_check;
   if (store.getApproval(decision.decision_id)?.same_as_current) {
     warnings.push("orchestrator_tokens ignored: the work ran in this thread, so it is already the executor attempt.");
+    return undefined;
+  }
+  if (check && check.status !== "verified") {
+    warnings.push("orchestrator_tokens ignored: current not verified");
     return undefined;
   }
   const p = Object.values(c.providers).find((x) => x.providerInstanceId === cur?.providerInstanceId);
