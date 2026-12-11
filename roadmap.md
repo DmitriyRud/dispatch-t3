@@ -2,7 +2,7 @@
 
 A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is exempt from step approval. The hook reminder exempts manual local service starts, and the action guard supports project-specific dev commands. GPT-6.3 Astra is staged pending T3 Code availability.
+**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is exempt from step approval. The hook reminder exempts manual local service starts, and the action guard supports project-specific dev commands. GPT-6.3 Astra is staged pending T3 Code availability. After phase 9 the source of the Usage-tab tokens in T3 Code was checked (pingdotgg/t3code: tokens come from the providers' transcript files; the thread→session link in the T3 Code database is confirmed for Claude, the session→transcript link is not confirmed). The `actual_tokens` branch is on hold and the field stays empty.
 
 > The IDs used below (P1–P4, U1–U5, D1–D9, L1–L4, O1–O3) were Cyrillic letters (П, У, Д, Л, О) in the original Russian plan. The session log at the end is kept in Russian as history and still uses the Cyrillic forms.
 
@@ -266,6 +266,15 @@ Done after the pilot, when the documentation settled.
 For every pilot task, the journal makes it possible to restore the recommendation, the user's choice, the actual model and effort of each attempt, and the total cost of the accepted result. Only after that is pilot data used to tune weights and to decide on the move to a server-side autopilot (phase 7).
 
 ## Журнал сессий
+
+- **2026-12-11 (источник токенов вкладки Usage в T3 Code).** Итоги проверки; `actual_tokens` не заполняется, ветка приостановлена.
+  - Проверен источник токенов во вкладке Usage в `pingdotgg/t3code`: токены берутся из файлов транскриптов провайдеров.
+  - Дедупликация событий Claude: сумма токенов завышалась примерно вдвое из-за повторов.
+  - Поиск связи тред → `provider_session_id`: для тестового треда в базе T3 Code совпадение найдено (подтверждено для Claude), связь сессии с транскриптом не подтверждена.
+  - Проба логов `~/.t3/userdata/logs/provider` файл не нашла; формат имени логов не определён.
+  - Открытые вопросы: вариант 1 (`provider_session_id` в `attempts`) ждёт подтверждения связи сессии с транскриптом; вариант 2 (оценка по окну времени) отвергнут как неточный; формат имени логов в `~/.t3/userdata/logs/provider` не решён.
+  - Исходы попыток записаны вручную (7 записей, пометка «Outcome recorded manually»): `log_outcome` в этой среде недоступен.
+  - `roadmap.md` обновлён.
 
 - **2026-12-11 (локальные сервисы и установка хуков).** Напоминание разрешает ручной запуск локального сервиса в текущем треде. В action guard добавлен список dev-команд по проектам через `DISPATCH_ACTION_GUARD_ALLOW`. Установщик подставляет абсолютные пути в три шаблона. Ошибки запуска хуков видны в stderr, при сбое action guard пропускает вызов. На Node 22.18.0 прошли все 247 тестов в `npm run check`.
 
