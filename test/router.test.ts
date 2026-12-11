@@ -195,7 +195,8 @@ describe("scoring", () => {
     const cur = { providerInstanceId: top.target.providerInstanceId, model: top.target.model };
     const other = top.effort === "low" ? "max" : "low";
     const find = (r: ReturnType<typeof route>) => r.candidates.find((c) => c.model_key === top.model_key)!;
-    assert.equal(find(route({ ...bugfix, current: { ...cur, effort: top.effort } })).same_as_current, true);
+    assert.equal(find(route({ ...bugfix, current: { ...cur, effort: top.effort }, thread_state: { ...cur, effort: top.effort } })).same_as_current, true);
+    assert.equal(find(route({ ...bugfix, current: { ...cur, effort: top.effort } })).same_as_current, false, "unverified current");
     assert.equal(find(route({ ...bugfix, current: { ...cur, effort: other } })).same_as_current, false, "thread on another effort");
     assert.equal(find(route({ ...bugfix, current: cur })).same_as_current, false, "effort unknown");
     assert.equal(find(route({ ...bugfix, current: { model: cur.model, effort: top.effort } })).same_as_current, false, "instance unknown");

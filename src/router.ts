@@ -199,9 +199,13 @@ export function verifyCurrent(current: TaskInput["current"], threadState: TaskIn
   return { status: unknown ? "unverified" : "verified", mismatches: [] };
 }
 
-/** `current` is trusted for same_as_current unless the thread data contradicts it. */
-export function trustedCurrent(task: TaskInput): TaskInput["current"] {
-  return task.current_check?.status === "mismatch" ? undefined : task.current;
+/**
+ * `current` is trusted for same_as_current only when the thread data confirms it (`verified`).
+ * An `unverified` current counts only after the user confirmed the thread (`confirmed`); a `mismatch` never does.
+ */
+export function trustedCurrent(task: TaskInput, confirmed = false): TaskInput["current"] {
+  const status = task.current_check?.status;
+  return status === "verified" || (status === "unverified" && confirmed) ? task.current : undefined;
 }
 
 /** The current thread can do the work itself only if instance, model and effort are all known and equal. */
@@ -440,9 +444,11 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
   if (task.current?.providerInstanceId) {
     const cur = Object.values(cfg.providers).find((p) => p.providerInstanceId === task.current?.providerInstanceId);
     if (cur && !cur.can_orchestrate) {
+      // An unverified or contradicted `current` is only a claim: flag it instead of stating it as fact.
+      const claimed = currentCheck && currentCheck.status !== "verified";
       warnings.push(ru
-        ? `Текущий провайдер (${cur.label}) может не иметь delegate_task — переключите модель треда вручную.`
-        : `Current provider (${cur.label}) may lack delegate_task — switch the thread model manually.`);
+        ? `Текущий провайдер (${cur.label})${claimed ? " (по непроверенному `current`)" : ""} может не иметь delegate_task — переключите модель треда вручную.`
+        : `Current provider (${cur.label})${claimed ? " (per unverified `current`)" : ""} may lack delegate_task — switch the thread model manually.`);
     }
   }
 

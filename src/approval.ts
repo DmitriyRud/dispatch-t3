@@ -10,6 +10,8 @@ export interface ChoiceInput {
   model_key?: string;
   effort?: Effort;
   declined?: boolean;
+  /** The user confirmed that this thread really runs `current`; only matters when current_check is `unverified`. */
+  confirm_current?: boolean;
 }
 
 export interface Executor {
@@ -68,7 +70,8 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
       pool: m.pool,
       effort,
       target: cand.target,
-      same_as_current: cand.same_as_current,
+      // Recomputed: the card flag is false for an unverified `current` until the user confirms it.
+      same_as_current: sameAsCurrent(trustedCurrent(decision.task, input.confirm_current), cand.target.providerInstanceId, cand.target.model, effort),
       warnings: [],
     };
   }
@@ -91,16 +94,22 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
     pool: m.pool,
     effort,
     target: buildTarget(cfg, p, instanceId, m, effort),
-    same_as_current: sameAsCurrent(trustedCurrent(decision.task), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
+    same_as_current: sameAsCurrent(trustedCurrent(decision.task, input.confirm_current), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
     warnings,
   };
 }
 
 /** Adds the "current not verified" / mismatch warning when the answer rests on an unchecked `current`. */
-function withCurrentWarning(cfg: RouterConfig, decision: DecisionRecord, ex: Executor): Executor {
+function withCurrentWarning(cfg: RouterConfig, decision: DecisionRecord, ex: Executor, confirmed?: boolean): Executor {
   const check = decision.task.current_check;
   if (!check || check.status === "verified") return ex;
-  if (check.status === "unverified" && !ex.same_as_current) return ex;
+  if (check.status === "unverified") {
+    const cur = decision.task.current;
+    const matches = sameAsCurrent(cur, ex.target.providerInstanceId, ex.target.model, ex.effort);
+    if (confirmed) return ex.same_as_current ? { ...ex, warnings: [...ex.warnings, "current confirmed by the user, not verified against thread data"] } : ex;
+    // The target equals the claimed `current`, but nobody checked it: do not say "work here" without confirmation.
+    return matches ? { ...ex, warnings: [...ex.warnings, "current not verified: confirm the thread before working here"] } : ex;
+  }
   const w = currentWarning(resolveLanguage(cfg.language, decision.task.language), check);
   return { ...ex, warnings: [...ex.warnings, w] };
 }
@@ -141,7 +150,7 @@ export function approve(cfg: RouterConfig, store: Store, decision: DecisionRecor
     });
     store.planAttempt(id, 1, plannedFrom(decision, ex), now);
   });
-  return { ...pick(withCurrentWarning(cfg, decision, ex)), attempt: 1, attempt_id: attemptId(id, 1), next_steps: runHint(ex.same_as_current, 1) };
+  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: 1, attempt_id: attemptId(id, 1), next_steps: runHint(ex.same_as_current, 1) };
 }
 
 /** Plans the next attempt (escalation) after a logged one; the original approval is kept for statistics. */
@@ -155,7 +164,7 @@ export function planEscalation(cfg: RouterConfig, store: Store, decision: Decisi
   // An unfinished planned attempt is re-planned instead of leaving a gap.
   const n = last && !last.outcome ? last.attempt_no : attempts.length + 1;
   store.planAttempt(id, n, plannedFrom(decision, ex), now);
-  return { ...pick(withCurrentWarning(cfg, decision, ex)), attempt: n, attempt_id: attemptId(id, n), next_steps: runHint(ex.same_as_current, n) };
+  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: n, attempt_id: attemptId(id, n), next_steps: runHint(ex.same_as_current, n) };
 }
 
 /** API-equivalent USD estimate of a planned attempt: the card's estimate if it was a card option, else from config. */

@@ -121,9 +121,22 @@ describe("stdio integration", () => {
     }
   });
 
+  it("current not verified or mismatched: orchestrator tokens are not recorded", async () => {
+    const current = { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", effort: "high" };
+    for (const thread_state of [undefined, { ...current, model: "claude-sonnet-5-5" }]) {
+      const rec = await call("recommend_executor", { ...feature, current, ...(thread_state ? { thread_state } : {}) });
+      const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
+      assert.equal(approved.same_as_current, false);
+      const out = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success", orchestrator_tokens: 20_000 });
+      assert.equal(out.orchestrator ?? undefined, undefined);
+      assert.ok(out.warnings.includes("orchestrator_tokens ignored: current not verified"));
+      assert.equal((await call("get_stats", { decision_id: rec.decision_id })).orchestrator ?? undefined, undefined);
+    }
+  });
+
   it("U3/U4: task cost with orchestrator usage, shadow rankings in get_stats", async () => {
     const current = { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", effort: "high" };
-    const rec = await call("recommend_executor", { ...feature, current });
+    const rec = await call("recommend_executor", { ...feature, current, thread_state: current });
     const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
     assert.equal(approved.same_as_current, false);
     const a = await call("log_outcome", { decision_id: rec.decision_id, outcome: "escalated" });
@@ -165,7 +178,7 @@ describe("stdio integration", () => {
     assert.equal(approved.same_as_current, false);
     assert.match(approved.next_steps, /delegate_task/);
 
-    const match = await call("recommend_executor", { ...bugfix, current: { ...current, effort: top.effort } });
+    const match = await call("recommend_executor", { ...bugfix, current: { ...current, effort: top.effort }, thread_state: { ...current, effort: top.effort } });
     assert.equal(match.candidates.find((c: any) => c.model_key === top.model_key).same_as_current, true);
   });
 

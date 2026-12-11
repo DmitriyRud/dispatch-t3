@@ -42,7 +42,7 @@ const T = {
     own: "своя `модель + effort`",
     askNone: "Выберите модель и effort сами или отмените задачу.",
     warnings: "Предупреждения",
-    currentUnverified: "`current` не проверен: данных треда (`t3_thread_read`) нет; «текущий тред» может не соответствовать действительности.",
+    currentUnverified: "`current` не проверен: данных треда (`t3_thread_read`) нет, поэтому same_as_current отключён, пока пользователь не подтвердит тред (`approve_executor` с `confirm_current=true`).",
     currentMismatch: (diff: string) =>
       `\`current\` не совпадает с данными треда (${diff}). same_as_current отключён; передайте верный \`current\` (по t3_thread_read) и повторите recommend_executor, либо делегируйте.`,
   },
@@ -68,7 +68,7 @@ const T = {
     own: "own `model + effort`",
     askNone: "Pick a model and effort yourself, or cancel the task.",
     warnings: "Warnings",
-    currentUnverified: "`current` not verified: no thread data (`t3_thread_read`) to compare with; the “current thread” label may be wrong.",
+    currentUnverified: "`current` not verified: no thread data (`t3_thread_read`) to compare with, so same_as_current is disabled until the user confirms the thread (`approve_executor` with `confirm_current=true`).",
     currentMismatch: (diff: string) =>
       `\`current\` does not match the thread data (${diff}). same_as_current is disabled; pass the correct \`current\` (from t3_thread_read) and call recommend_executor again, or delegate.`,
   },
