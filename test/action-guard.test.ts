@@ -58,7 +58,6 @@ describe("action guard: classifyToolAction", () => {
       "pnpm dev",
       "pnpm run preview",
       "yarn start",
-      "yarn dev:web",
       "bun dev",
       "node server",
       "node server.js",
@@ -220,6 +219,16 @@ describe("action guard: parsing fixes", () => {
     }
   });
 
+  it("does not treat dev:* scripts as server starts, but keeps start and deploy scripts as before", () => {
+    for (const command of ["npm run dev:web", "yarn dev:web", "npm run dev:docker", "pnpm DEV:Api", "npm run dev:x"]) {
+      assert.deepEqual(classifyToolAction("Bash", { command }), [], `expected nothing for: ${command}`);
+    }
+    // `dev:` with nothing after the colon is not covered by the exclusion.
+    assert.deepEqual(classifyToolAction("Bash", { command: "npm run dev" }).map((h) => h.action), ["start_process"]);
+    assert.deepEqual(classifyToolAction("Bash", { command: "npm run start" }).map((h) => h.action), ["start_process"]);
+    assert.deepEqual(classifyToolAction("Bash", { command: "npm run deploy:prod" }).map((h) => h.action), ["deploy"]);
+  });
+
   it("does not treat build, lint, test, check, and docs script variants as server starts", () => {
     const notServers = [
       "npm run storybook:build",
@@ -234,7 +243,7 @@ describe("action guard: parsing fixes", () => {
     for (const command of notServers) {
       assert.deepEqual(classifyToolAction("Bash", { command }), [], `expected nothing for: ${command}`);
     }
-    for (const command of ["npm run dev", "npm run start:prod", "npm run storybook", "npm run preview", "npm run server", "npm run serve", "yarn dev:web", "npm run dev:docker", "pnpm start"]) {
+    for (const command of ["npm run dev", "npm run start:prod", "npm run storybook", "npm run preview", "npm run server", "npm run serve", "pnpm start"]) {
       assert.deepEqual(
         classifyToolAction("Bash", { command }).map((h) => h.action),
         ["start_process"],

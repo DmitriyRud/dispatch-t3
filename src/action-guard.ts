@@ -345,6 +345,7 @@ const NON_SERVER_SUFFIX_RE = /(?:^|[:_-])(?:build|lint|test|check|docs)(?=$|[:_-
 
 /** `dev`, `start:prod`, `storybook` start a server; `storybook:build`, `preview-docs`, `dev:lint`, `start:test` do not. */
 function isStartScript(name: string): boolean {
+  if (/^dev:.+$/i.test(name)) return false;
   if (!START_SCRIPT_RE.test(name)) return false;
   const suffix = name.replace(/^[A-Za-z]+/, "");
   return !NON_SERVER_SUFFIX_RE.test(suffix);
