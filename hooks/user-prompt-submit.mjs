@@ -61,13 +61,16 @@ process.stdin.on("end", () => {
     process.exit(0);
   }
   const p = prompt.trim().toLowerCase();
-  const isShortReply = p.length < 25 || /^(ок|ok|да|yes|нет|no|\d+|продолж|continue|go)\b/.test(p);
+  const isShortReply = !p || /^(?:ок|ok|да|yes|нет|no|\d+|продолжи|продолжай|продолжить|continue|go)[.!]?$/.test(p);
   logEvent(!isShortReply, payload ?? {});
   if (isShortReply) process.exit(0);
   process.stdout.write(
-    "[dispatch] If this message starts a NEW task (code, UI/design, planning, research, docs, or choosing a model), " +
+    "[dispatch] Before starting a NEW step or task (code, UI/design, planning, research, docs, or choosing a model), " +
       "call recommend_executor first (pass language: 'ru' for Russian user messages, 'en' otherwise), show card_markdown and wait for approval. Never recommend a model from memory. " +
-      "Skip only for follow-ups or if the user already named a specific model.\n",
+      "A follow-up only clarifies or supplements the currently approved step without adding any action. " +
+      "Starting a process or server, performing a browser or visual check, publishing, pushing, or deploying is a separate step. " +
+      "Route that step before acting unless the current approval explicitly covers it. Apply the same rule to any change outside the approved card, " +
+      "even in the same thread or when you propose the step yourself. Skip executor selection if the user explicitly named a model for this step.\n",
   );
   process.exit(0);
 });

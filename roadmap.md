@@ -2,7 +2,7 @@
 
 A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Updated:** 2026-12-10 · **Current phase:** 9 done; `current` verification added after phase 9, with unverified `current` no longer trusted for `same_as_current` or orchestrator accounting
+**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode).
 
 > The IDs used below (P1–P4, U1–U5, D1–D9, L1–L4, O1–O3) were Cyrillic letters (П, У, Д, Л, О) in the original Russian plan. The session log at the end is kept in Russian as history and still uses the Cyrillic forms.
 
@@ -255,11 +255,20 @@ Done after the pilot, when the documentation settled.
 - [x] Post-phase 9: verify `current` against `thread_state` (`t3_thread_read`): mismatch disables `same_as_current` and warns, no thread data gives a "not verified" warning (`src/router.ts`, `src/card.ts`, `src/approval.ts`, `test/current-check.test.ts`, `docs/ARCHITECTURE.md`, both READMEs).
 - [x] Post-phase 9: close the `current` accounting gap: `same_as_current` only for a `verified` current (`unverified` → false plus a warning, `approve_executor` `confirm_current` to confirm), `orchestrator_tokens` are recorded only for `verified`, the `can_orchestrate` warning marks an unverified current (`src/router.ts`, `src/approval.ts`, `src/index.ts`, `src/card.ts`, `test/current-check.test.ts`, `docs/ARCHITECTURE.md`, both READMEs).
 
+- [x] Define when a new step needs a fresh executor approval and test the prompt reminder for short action requests.
+- [x] Post-phase 9: `PreToolUse` action guard (`hooks/pre-tool-action-guard.mjs`, `src/action-guard.ts`, `approvals.allowed_actions` schema v5, `approve_executor(allow_actions)`, modes `DISPATCH_ACTION_GUARD_MODE=enforce|warn|off`, `test/action-guard.test.ts`, `templates/claude/settings.json`, docs).
+
 ## Pilot readiness criterion
 
 For every pilot task, the journal makes it possible to restore the recommendation, the user's choice, the actual model and effort of each attempt, and the total cost of the accepted result. Only after that is pilot data used to tune weights and to decide on the move to a server-side autopilot (phase 7).
 
 ## Журнал сессий
+
+- **2026-12-11 (критерий согласия).** Решение: критерий `agreement_non_regression` оставлен как есть (вариант A), `learning.mode` остаётся `shadow`. Закоммичено вместе с правкой правила маршрутизации и action guard.
+
+- **2026-12-11 (`PreToolUse` action guard).** Добавлена проверка незапланированных действий внутри одного шага на уровне инструмента: классы действий `ACTION_CLASSES` (`start_process`, `browser_check`, `publish`, `push`, `deploy`) в `src/types.ts`, колонка `approvals.allowed_actions` в `dispatch.db` (схема v5 с миграцией v4→v5 и обратной совместимостью при чтении), необязательный параметр `allow_actions` в `approve_executor` (`src/approval.ts`, `src/index.ts`, по умолчанию пусто). Реализованы `src/action-guard.ts` и хук `hooks/pre-tool-action-guard.mjs` с режимами `DISPATCH_ACTION_GUARD_MODE=enforce|warn|off`: матчит Bash-команды запуска серверов (`npm run dev/start`, `node server`, `vite`, `next dev` и др.), `push`/`publish`/`deploy`, а также браузерные инструменты (`mcp__Claude_Browser__*`, `mcp__claude-in-chrome__*`, `preview_*`, `mcp__t3-code__preview_*`, включая отложенный `mcp__t3-code__tool_call`). Обычные команды пропускаются без обращения к SQLite; разрешения автоматически истекают при `log_outcome` или при одобрении более нового шага. Шаблон `templates/claude/settings.json` дополнен (глобальный `~/.claude/settings.json` не тронут), обновлены `docs/ARCHITECTURE.md`, `README.md`, `README.ru.md`, добавлены тесты `test/action-guard.test.ts` на `test/fixtures/config`. `npm run check` — 236 тестов. Не закоммичено.
+
+- **2026-12-11 (граница одобренного шага).** В хуке, скилле и шаблоне уточнено, когда требуется новая карточка. Отдельно разобраны запуск серверов и визуальная проверка после реализации. Исправлен пропуск коротких команд и команд после «ok». В тестах проверены текст напоминания и самостоятельные ответы. На Node 22.18 прошли все 227 тестов и полная проверка `npm run check`.
 
 - **2026-12-10 (закрыта дыра в учёте `current`).** Раньше `unverified` оставлял `same_as_current` как есть, а `log_outcome` писал `orchestrator_tokens` на непроверенную модель. Теперь: `trustedCurrent` (`src/router.ts`) доверяет `current` только при `verified`; при `unverified` у всех кандидатов `same_as_current = false`, `approve_executor` для цели, совпадающей с заявленным `current`, добавляет предупреждение «current not verified: confirm the thread before working here». Подтверждение пользователя передаётся флагом `confirm_current=true` в `approve_executor` (на `mismatch` не влияет); сохранённое одобрение тогда содержит `same_as_current = true`. `logOrchestrator` при `unverified` и `mismatch` не пишет токены и добавляет `orchestrator_tokens ignored: current not verified`. Предупреждение `can_orchestrate` помечает провайдера как «per unverified `current`». Тексты `currentUnverified` в `src/card.ts` обновлены. Тесты: `test/current-check.test.ts` (verified, mismatch, unverified, confirm_current, can_orchestrate) на `test/fixtures/config`, stdio-сценарий «токены оркестратора не пишутся»; существующие P4-тесты теперь передают `thread_state`. Обновлены `docs/ARCHITECTURE.md`, `README.md`, `README.ru.md`. `npm run check` — 226 тестов. Не закоммичено.
 

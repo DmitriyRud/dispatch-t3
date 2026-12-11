@@ -13,4 +13,6 @@ At the start of every NEW task (coding, UI/design, architecture, planning, resea
 7. Never switch to a stronger model or higher effort without my approval; to escalate, call `approve_executor` again with my new choice.
 8. **REQUIRED before your final reply:** after each attempt finishes (including when a delegated child task wakes you up with its result), call `log_outcome(decision_id, outcome)` once **before** answering me (repeating is safe; use `blocked` instead of `failure` for external blockers like missing env/access/backend data); if you delegated and know this thread's token usage, pass `orchestrator_tokens`. On usage-limit errors call `mark_rate_limited`.
 
-Skip routing for follow-ups, clarifications, when I name the model myself, or if you are a delegated child / subagent (e.g. prompt starts with `[dispatch:delegated]`).
+A follow-up only clarifies or supplements the currently approved step without adding any action. Starting a process or server, performing a browser or visual check, publishing, pushing, or deploying is a separate step. Route that step before acting unless the current approval explicitly covers it. Apply the same rule to any change outside the approved card, even in the same thread or when you propose the step yourself.
+
+A standalone approval, answer, or "continue" applies only to the pending choice or approved step. Skip executor selection if I explicitly name a model for this step or if you are a delegated child / subagent (e.g. prompt starts with `[dispatch:delegated]`).

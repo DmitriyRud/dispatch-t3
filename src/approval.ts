@@ -2,7 +2,19 @@
 import { currentWarning, resolveLanguage } from "./card.ts";
 import { buildTarget, estimateCost, otherInstances, resolveInstance, sameAsCurrent, trustedCurrent } from "./router.ts";
 import { attemptId, type Choice, type DecisionRecord, type Store } from "./store.ts";
-import type { DelegateTarget, Effort, RouterConfig } from "./types.ts";
+import { ACTION_CLASSES, type ActionClass, type DelegateTarget, type Effort, type RouterConfig } from "./types.ts";
+
+const VALID_ACTIONS = new Set<string>(ACTION_CLASSES);
+
+/** Deduplicates and validates action classes; defaults to empty (no extra actions allowed). */
+export function normaliseActions(actions?: readonly string[]): ActionClass[] {
+  if (!actions?.length) return [];
+  const seen = new Set<ActionClass>();
+  for (const a of actions) {
+    if (VALID_ACTIONS.has(a)) seen.add(a as ActionClass);
+  }
+  return [...seen];
+}
 
 export interface ChoiceInput {
   decision_id: string;
@@ -12,6 +24,8 @@ export interface ChoiceInput {
   declined?: boolean;
   /** The user confirmed that this thread really runs `current`; only matters when current_check is `unverified`. */
   confirm_current?: boolean;
+  /** Side-effect action classes explicitly covered by the user's approval for this step (default: empty). */
+  allow_actions?: ActionClass[];
 }
 
 export interface Executor {
@@ -36,6 +50,7 @@ export interface Approved {
   /** Attempt the target belongs to; pass it to log_outcome (0 when declined). */
   attempt: number;
   attempt_id: string | null;
+  allowed_actions: ActionClass[];
   warnings: string[];
   next_steps: string;
 }
@@ -127,14 +142,15 @@ export function approve(cfg: RouterConfig, store: Store, decision: DecisionRecor
 
   if (input.declined) {
     store.tx(() => {
-      store.saveApproval({ decision_id: id, approved_at: now.toISOString(), choice: "declined", rank: null, model_key: null, providerInstanceId: null, model: null, effort: null, target: null, same_as_current: false });
+      store.saveApproval({ decision_id: id, approved_at: now.toISOString(), choice: "declined", rank: null, model_key: null, providerInstanceId: null, model: null, effort: null, target: null, same_as_current: false, allowed_actions: [] });
       store.deletePlannedAttempts(id);
     });
-    return { choice: "declined", rank: null, model_key: null, effort: null, target: null, same_as_current: false, attempt: 0, attempt_id: null, warnings: [], next_steps: "Routing declined: do not delegate. Nothing else to log." };
+    return { choice: "declined", rank: null, model_key: null, effort: null, target: null, same_as_current: false, attempt: 0, attempt_id: null, allowed_actions: [], warnings: [], next_steps: "Routing declined: do not delegate. Nothing else to log." };
   }
 
   const ex = resolveChoice(cfg, decision, input);
   if ("error" in ex) return ex;
+  const allowedActions = normaliseActions(input.allow_actions);
   store.tx(() => {
     store.saveApproval({
       decision_id: id,
@@ -147,10 +163,11 @@ export function approve(cfg: RouterConfig, store: Store, decision: DecisionRecor
       effort: ex.effort,
       target: ex.target,
       same_as_current: ex.same_as_current,
+      allowed_actions: allowedActions,
     });
     store.planAttempt(id, 1, plannedFrom(decision, ex), now);
   });
-  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: 1, attempt_id: attemptId(id, 1), next_steps: runHint(ex.same_as_current, 1) };
+  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: 1, attempt_id: attemptId(id, 1), allowed_actions: allowedActions, next_steps: runHint(ex.same_as_current, 1) };
 }
 
 /** Plans the next attempt (escalation) after a logged one; the original approval is kept for statistics. */
@@ -163,8 +180,13 @@ export function planEscalation(cfg: RouterConfig, store: Store, decision: Decisi
   const last = attempts.at(-1);
   // An unfinished planned attempt is re-planned instead of leaving a gap.
   const n = last && !last.outcome ? last.attempt_no : attempts.length + 1;
-  store.planAttempt(id, n, plannedFrom(decision, ex), now);
-  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: n, attempt_id: attemptId(id, n), next_steps: runHint(ex.same_as_current, n) };
+  const allowedActions =
+    input.allow_actions !== undefined ? normaliseActions(input.allow_actions) : (store.getApproval(id)?.allowed_actions ?? []);
+  store.tx(() => {
+    if (input.allow_actions !== undefined) store.updateAllowedActions(id, allowedActions);
+    store.planAttempt(id, n, plannedFrom(decision, ex), now);
+  });
+  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: n, attempt_id: attemptId(id, n), allowed_actions: allowedActions, next_steps: runHint(ex.same_as_current, n) };
 }
 
 /** API-equivalent USD estimate of a planned attempt: the card's estimate if it was a card option, else from config. */

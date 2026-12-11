@@ -19,6 +19,15 @@
             "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/pre-delegate-guard.mjs"
           }
         ]
+      },
+      {
+        "matcher": "Bash|mcp__Claude_Browser__.*|mcp__claude-in-chrome__.*|preview_.*|mcp__t3-code__preview_.*|mcp__t3-code__tool_call",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/PATH/TO/NODE22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/hooks/pre-tool-action-guard.mjs"
+          }
+        ]
       }
     ]
   }

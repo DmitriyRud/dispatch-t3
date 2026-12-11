@@ -7,7 +7,7 @@ import {
   type FailureRowForCleanup,
 } from "./learning.ts";
 import { statsKey } from "./router.ts";
-import type { Candidate, DataVersion, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig, ShadowInfo } from "./types.ts";
+import type { ActionClass, Candidate, DataVersion, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig, ShadowInfo } from "./types.ts";
 import { remainingFromWindows } from "./usage.ts";
 
 export { OUTCOME_SCORE };
@@ -84,6 +84,8 @@ export interface ApprovalRecord {
   effort: Effort | null;
   target: DelegateTarget | null;
   same_as_current: boolean;
+  /** Action classes explicitly allowed by this approval (empty by default). */
+  allowed_actions?: ActionClass[];
 }
 
 export interface AttemptRecord {
@@ -182,7 +184,7 @@ export interface EvalAttemptRow {
 
 export const attemptId = (decisionId: string, n: number) => `${decisionId}#${n}`;
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const ATTEMPTS_TABLE_SQL = `CREATE TABLE attempts (
   attempt_id TEXT PRIMARY KEY,
   decision_id TEXT NOT NULL REFERENCES decisions(decision_id),
@@ -220,7 +222,8 @@ CREATE TABLE IF NOT EXISTS approvals (
   choice TEXT NOT NULL CHECK (choice IN ('first', 'alternative', 'custom', 'declined')),
   rank INTEGER, model_key TEXT, providerInstanceId TEXT, model TEXT, effort TEXT,
   target TEXT,
-  same_as_current INTEGER NOT NULL DEFAULT 0
+  same_as_current INTEGER NOT NULL DEFAULT 0,
+  allowed_actions TEXT NOT NULL DEFAULT '[]'
 );
 ${ATTEMPTS_TABLE_SQL.replace("CREATE TABLE attempts", "CREATE TABLE IF NOT EXISTS attempts")};
 `;
@@ -233,6 +236,8 @@ const ADDED_COLUMNS: Array<[table: string, column: string, type: string]> = [
   ["attempts", "quota_after_at", "TEXT"],
   // v3 (D7): data version behind the decision
   ["decisions", "data_version", "TEXT"],
+  // v5: approved side-effect action classes for the current step (PreToolUse action guard)
+  ["approvals", "allowed_actions", "TEXT NOT NULL DEFAULT '[]'"],
 ];
 
 /** The orchestrator thread's own usage is stored as attempt 0 of the decision. */
@@ -386,20 +391,44 @@ export class Store {
   getApproval(decisionId: string): ApprovalRecord | undefined {
     const r = this.db.prepare("SELECT * FROM approvals WHERE decision_id = ?").get(decisionId) as Row | undefined;
     if (!r) return undefined;
-    return { ...(r as ApprovalRecord), target: parse(r.target, null), same_as_current: !!r.same_as_current };
+    return {
+      ...(r as ApprovalRecord),
+      target: parse(r.target, null),
+      same_as_current: !!r.same_as_current,
+      allowed_actions: parse<ActionClass[]>(r.allowed_actions, []),
+    };
   }
 
   /** Inserts or replaces the approval of a decision. */
   saveApproval(a: ApprovalRecord): void {
+    const actions = Array.isArray(a.allowed_actions) ? a.allowed_actions : [];
     this.db
       .prepare(
-        `INSERT INTO approvals (decision_id, approved_at, choice, rank, model_key, providerInstanceId, model, effort, target, same_as_current)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO approvals (decision_id, approved_at, choice, rank, model_key, providerInstanceId, model, effort, target, same_as_current, allowed_actions)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(decision_id) DO UPDATE SET approved_at = excluded.approved_at, choice = excluded.choice, rank = excluded.rank,
            model_key = excluded.model_key, providerInstanceId = excluded.providerInstanceId, model = excluded.model,
-           effort = excluded.effort, target = excluded.target, same_as_current = excluded.same_as_current`,
+           effort = excluded.effort, target = excluded.target, same_as_current = excluded.same_as_current,
+           allowed_actions = excluded.allowed_actions`,
       )
-      .run(a.decision_id, a.approved_at, a.choice, a.rank, a.model_key, a.providerInstanceId, a.model, a.effort, json(a.target), a.same_as_current ? 1 : 0);
+      .run(
+        a.decision_id,
+        a.approved_at,
+        a.choice,
+        a.rank,
+        a.model_key,
+        a.providerInstanceId,
+        a.model,
+        a.effort,
+        json(a.target),
+        a.same_as_current ? 1 : 0,
+        JSON.stringify(actions),
+      );
+  }
+
+  /** Updates only the allowed_actions of an existing approval (used when an escalation grants/restricts step actions). */
+  updateAllowedActions(decisionId: string, actions: ActionClass[]): void {
+    this.db.prepare("UPDATE approvals SET allowed_actions = ? WHERE decision_id = ?").run(JSON.stringify(actions), decisionId);
   }
 
   // ---- attempts ----------------------------------------------------------------------------------

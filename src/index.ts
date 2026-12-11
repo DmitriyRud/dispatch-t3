@@ -16,7 +16,7 @@ import { evaluateHistory } from "./eval.ts";
 import { attachForecasts, buildTokenHistory, calibratePoolBudgets, computePoolForecasts } from "./forecast.ts";
 import { bayesianConfig, buildBayesianStats } from "./learning.ts";
 import type { DecisionRecord } from "./store.ts";
-import { EFFORTS, LANGUAGES, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
+import { ACTION_CLASSES, EFFORTS, LANGUAGES, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
 
 const VERSION = "0.1.0";
 const paths = resolvePaths();
@@ -151,6 +151,7 @@ server.registerTool(
       "Call right after the user answers the recommend_executor card. \"ok\" = rank 1; a number = that rank; " +
       "the user's own model = model_key + effort; refusal = declined=true. Returns the `target` to run and `same_as_current` (for an unverified `current` it is true only with confirm_current=true after the user confirmed the thread). " +
       "Can be called again before log_outcome if the user changes their mind. " +
+      "Pass `allow_actions` only for side-effect action classes explicitly covered by the user's approval for this step (default empty: nothing allowed beyond model selection). " +
       "To escalate after a failed attempt (only with the user's approval), call it again with the new rank or model_key + effort: " +
       "it plans the next attempt and keeps the original choice for statistics.",
     inputSchema: {
@@ -163,6 +164,12 @@ server.registerTool(
         .boolean()
         .optional()
         .describe("Set true only after the user confirmed that this thread really runs `current` (needed when current_check is `unverified`; ignored on `mismatch`). Without it same_as_current stays false for an unverified `current`"),
+      allow_actions: z
+        .array(z.enum(ACTION_CLASSES))
+        .optional()
+        .describe(
+          "Side-effect action classes explicitly covered by the user's approval for this step (start_process, browser_check, publish, push, deploy). Defaults to empty",
+        ),
     },
   },
   async (input) => {
