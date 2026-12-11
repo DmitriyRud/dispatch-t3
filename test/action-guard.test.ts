@@ -322,7 +322,7 @@ describe("action guard: evaluateActionGuard", () => {
     assert.equal(allowedBoth.allowed, true);
   });
 
-  it("does not block push when no step is active, but blocks it when an open step does not allow push", () => {
+  it("allows push regardless of the active step or its allowed actions", () => {
     const noStep = evaluateActionGuard("Bash", { command: "git push origin main" }, [], { now });
     assert.equal(noStep.allowed, true);
     assert.deepEqual(noStep.detected.map((d) => d.action), ["push"]);
@@ -336,21 +336,30 @@ describe("action guard: evaluateActionGuard", () => {
     );
     assert.equal(expired.allowed, true);
 
-    // Other classes are still blocked without a step, even next to a push.
-    const mixed = evaluateActionGuard("Bash", { command: "git push origin main && vercel deploy" }, [], { now });
-    assert.equal(mixed.allowed, false);
-    assert.deepEqual(mixed.missing_actions, ["deploy"]);
-    assert.equal(evaluateActionGuard("Bash", { command: "npm publish" }, [], { now }).allowed, false);
-    assert.equal(evaluateActionGuard("Bash", { command: "npm run dev" }, [], { now }).allowed, false);
-
-    // An open step without push in allowed_actions still blocks; with push it allows.
     const openStep = evaluateActionGuard("Bash", { command: "git push origin main" }, [sampleStep], { now });
-    assert.equal(openStep.allowed, false);
-    assert.deepEqual(openStep.missing_actions, ["push"]);
+    assert.equal(openStep.allowed, true);
+    assert.deepEqual(openStep.detected.map((d) => d.action), ["push"]);
     assert.equal(
       evaluateActionGuard("Bash", { command: "git push origin main" }, [{ ...sampleStep, allowed_actions: ["push"] }], { now }).allowed,
       true,
     );
+  });
+
+  it("still requires approval for publish, deploy and process starts alongside push", () => {
+    for (const [command, action] of [
+      ["npm publish", "publish"],
+      ["vercel deploy", "deploy"],
+      ["npm run dev", "start_process"],
+    ] as const) {
+      const input = { command: `git push origin main && ${command}` };
+      for (const steps of [[], [sampleStep]]) {
+        const result = evaluateActionGuard("Bash", input, steps, { now });
+        assert.equal(result.allowed, false);
+        assert.deepEqual(result.missing_actions, [action]);
+      }
+      const approved = evaluateActionGuard("Bash", input, [{ ...sampleStep, allowed_actions: [action] }], { now });
+      assert.equal(approved.allowed, true);
+    }
   });
 
   it("warns instead of blocking for ambiguous script names, unless covered by the approved step", () => {
@@ -392,8 +401,8 @@ describe("action guard: evaluateActionGuard", () => {
 
     const partial = evaluateActionGuard(
       "Bash",
-      { command: "git push origin main && vercel deploy" },
-      [{ ...sampleStep, allowed_actions: ["push"] }],
+      { command: "npm publish && vercel deploy" },
+      [{ ...sampleStep, allowed_actions: ["publish"] }],
       { now },
     );
     assert.equal(partial.allowed, false);
@@ -597,11 +606,8 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
       assert.equal(deniedDefault.hookSpecificOutput.permissionDecision, "deny");
       assert.match(deniedDefault.hookSpecificOutput.permissionDecisionReason, /not covered by the current approved step/);
 
-      // Open step without push in allow_actions -> push is denied
-      const deniedPush = JSON.parse(
-        runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
-      );
-      assert.equal(deniedPush.hookSpecificOutput.permissionDecision, "deny");
+      // Push is allowed even with an open step whose allow_actions is empty.
+      assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
 
       // Re-approve with allow_actions: ["start_process"] -> dev allowed, browser still denied
       const apStart = approve(
@@ -657,7 +663,7 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
         runActionGuardHook(devPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
       );
       assert.equal(afterFinish.hookSpecificOutput.permissionDecision, "deny");
-      // ...and push is no longer guarded because no step is open
+      // Push is also allowed after the step closes.
       assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
 
       store.close();

@@ -714,14 +714,16 @@ export function evaluateActionGuard(
   opts: { now?: Date; maxAgeMinutes?: number } = {},
 ): ActionGuardDecision {
   const detected = classifyToolAction(toolName, toolInput);
-  if (!detected.length) {
-    return { allowed: true, reason: "No guarded action detected.", detected: [] };
+  // Push belongs to the current session and never needs a routed step.
+  const guarded = detected.filter((d) => d.action !== "push");
+  if (!guarded.length) {
+    return { allowed: true, reason: "No guarded action detected.", detected };
   }
 
   // Hard hits block when not approved; soft (ambiguous) hits only warn.
-  const requiredActions = [...new Set(detected.filter((d) => !d.soft).map((d) => d.action))];
-  const softActions = [...new Set(detected.filter((d) => d.soft).map((d) => d.action))].filter((a) => !requiredActions.includes(a));
-  const summary = detected.map((d) => `${d.action} (${d.detail})`).join(", ");
+  const requiredActions = [...new Set(guarded.filter((d) => !d.soft).map((d) => d.action))];
+  const softActions = [...new Set(guarded.filter((d) => d.soft).map((d) => d.action))].filter((a) => !requiredActions.includes(a));
+  const summary = guarded.map((d) => `${d.action} (${d.detail})`).join(", ");
   const now = opts.now ?? new Date();
   const maxAgeMs = (opts.maxAgeMinutes ?? 30) * 60_000;
 
@@ -747,25 +749,23 @@ export function evaluateActionGuard(
     .sort((a, b) => lastUpdate(b) - lastUpdate(a) || Date.parse(b.created_at) - Date.parse(a.created_at));
 
   if (!fresh.length) {
-    // Commit/push/merge are done in the current session without routing (AGENTS.md): with no open step, push is not guarded.
-    const blocking = requiredActions.filter((a) => a !== "push");
-    if (!blocking.length) {
+    if (!requiredActions.length) {
       return {
         allowed: true,
         detected,
-        reason: "No active approved step: push outside a routed step is allowed.",
-        ...(warningFor(softActions) ? { warning: warningFor(softActions) } : {}),
+        reason: "Only ambiguous actions detected.",
+        warning: warningFor(softActions),
       };
     }
     return {
       allowed: false,
       detected,
-      missing_actions: blocking,
+      missing_actions: requiredActions,
       reason:
         `Blocked by Dispatch action guard: ${toolName} triggers ${summary}, ` +
         "but no recent active approved step was found in dispatch.db. " +
         "Route this step via recommend_executor, show card_markdown, get user approval, " +
-        `and call approve_executor with allow_actions: ${JSON.stringify(blocking)} first.`,
+        `and call approve_executor with allow_actions: ${JSON.stringify(requiredActions)} first.`,
     };
   }
 
@@ -796,7 +796,7 @@ export function evaluateActionGuard(
       `Blocked by Dispatch action guard: ${toolName} triggers ${summary}, ` +
       `which requires [${missing.join(", ")}] not covered by the current approved step ` +
       `(attempt ${current.attempt_id}, allowed_actions: [${current.allowed_actions.join(", ")}]). ` +
-      "Starting a server/process, browser check, publish, push, or deploy is a separate step: " +
+      "Starting a server/process, browser check, publish, or deploy is a separate step: " +
       `route it via recommend_executor, get user approval, and call approve_executor with allow_actions: ${JSON.stringify(requiredActions)}.`,
   };
 }

@@ -2,7 +2,7 @@
 
 A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). GPT-6.3 Astra is staged pending T3 Code availability.
+**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is now exempt from step approval. GPT-6.3 Astra is staged pending T3 Code availability.
 
 > The IDs used below (P1–P4, U1–U5, D1–D9, L1–L4, O1–O3) were Cyrillic letters (П, У, Д, Л, О) in the original Russian plan. The session log at the end is kept in Russian as history and still uses the Cyrillic forms.
 
@@ -257,6 +257,7 @@ Done after the pilot, when the documentation settled.
 - [x] Post-phase 9: close the `current` accounting gap: `same_as_current` only for a `verified` current (`unverified` → false plus a warning, `approve_executor` `confirm_current` to confirm), `orchestrator_tokens` are recorded only for `verified`, the `can_orchestrate` warning marks an unverified current (`src/router.ts`, `src/approval.ts`, `src/index.ts`, `src/card.ts`, `test/current-check.test.ts`, `docs/ARCHITECTURE.md`, both READMEs).
 
 - [x] Define when a new step needs a fresh executor approval and test the prompt reminder for short action requests.
+- [x] Exempt push from step approval and document who records the outcome of a delegated attempt.
 - [x] Post-phase 9: `PreToolUse` action guard (`hooks/pre-tool-action-guard.mjs`, `src/action-guard.ts`, `approvals.allowed_actions` schema v5, `approve_executor(allow_actions)`, modes `DISPATCH_ACTION_GUARD_MODE=enforce|warn|off`, `test/action-guard.test.ts`, `templates/claude/settings.json`, docs).
 
 ## Pilot readiness criterion
@@ -264,6 +265,8 @@ Done after the pilot, when the documentation settled.
 For every pilot task, the journal makes it possible to restore the recommendation, the user's choice, the actual model and effort of each attempt, and the total cost of the accepted result. Only after that is pilot data used to tune weights and to decide on the move to a server-side autopilot (phase 7).
 
 ## Журнал сессий
+
+- **2026-12-11 (push и исход делегирования).** Guard разрешает push и при открытом шаге. Тесты проверяют, что публикация, деплой и запуск процесса в той же команде по-прежнему требуют разрешения. В AGENTS.md закреплена запись исхода оркестратором. На Node 22.18.0 прошёл `npm run check` (243 теста).
 
 - **2026-12-11 (GPT-6.3 Astra).** Добавлена выключенная модель Codex и две оценки из анонса OpenAI. В доступных исполнителях T3 Code модель пока отсутствует.
 
