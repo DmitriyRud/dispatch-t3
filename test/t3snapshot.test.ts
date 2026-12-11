@@ -171,14 +171,14 @@ describe("D8: refresh from snapshots", () => {
       source: "t3-snapshot",
       date: "2026-11-19T19:43:24.298Z",
     });
-    assert.equal(cat.instances!.codex.models.length, 10);
+    assert.equal(cat.instances!.codex.models.length, 11);
     // Disabled Antigravity: reported, nothing written. Drivers without a provider (cursor) are ignored.
     assert.ok(report.warnings.some((w) => /'antigravity' is disabled .*not applied/.test(w)));
     assert.equal(cat.instances?.antigravity, undefined);
     assert.ok(!report.sources.some((s) => s.source.includes("cursor")));
     assert.deepEqual(
       report.sources.filter((s) => s.source.startsWith("t3-snapshot")).map((s) => `${s.source}:${s.status}:${s.entries}`),
-      ["t3-snapshot:antigravity:ok:0", "t3-snapshot:claudeAgent:ok:14", "t3-snapshot:codex:ok:10"],
+      ["t3-snapshot:antigravity:ok:0", "t3-snapshot:claudeAgent:ok:14", "t3-snapshot:codex:ok:11"],
     );
   });
 

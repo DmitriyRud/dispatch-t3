@@ -228,7 +228,7 @@ models:
     family: gpt-6.3-astra
     pinned: [label]
     pool: chatgpt-plus
-    enabled: false   # Enable manually once a runnable T3 Code snapshot confirms availability.
+    enabled: true    # Available in the T3 Code Codex snapshot as of 2026-12-11.
     prior: 0.97      # Local estimate inherited from GPT-6.2 Astra.
     efforts: [low, medium, high, xhigh, max]
     price: { input: 8.0, output: 40.0 }

@@ -87,6 +87,75 @@
       }
     },
     {
+      "slug": "gpt-6.3-astra",
+      "name": "GPT-6.3-Astra",
+      "isCustom": false,
+      "capabilities": {
+        "optionDescriptors": [
+          {
+            "id": "reasoningEffort",
+            "label": "Reasoning",
+            "type": "select",
+            "options": [
+              {
+                "id": "low",
+                "label": "Low",
+                "isDefault": true
+              },
+              {
+                "id": "medium",
+                "label": "Medium"
+              },
+              {
+                "id": "high",
+                "label": "High"
+              },
+              {
+                "id": "xhigh",
+                "label": "Extra High"
+              },
+              {
+                "id": "max",
+                "label": "Max"
+              }
+            ],
+            "currentValue": "low"
+          },
+          {
+            "id": "serviceTier",
+            "label": "Service Tier",
+            "type": "select",
+            "options": [
+              {
+                "id": "default",
+                "label": "Standard",
+                "isDefault": true
+              },
+              {
+                "id": "priority",
+                "label": "Fast",
+                "description": "2x speed, increased usage"
+              }
+            ],
+            "currentValue": "default"
+          },
+          {
+            "id": "cyberAccessProgram",
+            "label": "Cyber Access",
+            "type": "select",
+            "options": [
+              {
+                "id": "standard",
+                "label": "Standard",
+                "isDefault": true
+              }
+            ],
+            "currentValue": "standard"
+          }
+        ]
+      }
+    },
+    {
       "slug": "gpt-6.2-astra",
       "name": "GPT-6.2-Astra",
       "isCustom": false,
