@@ -182,6 +182,94 @@ describe("action guard: classifyToolAction", () => {
   });
 });
 
+describe("action guard: parsing fixes", () => {
+  it("ignores heredoc bodies but still checks commands around them", () => {
+    const bodyOnly = [
+      "cat <<'EOF'\nnpm run dev\ngit push origin main\nEOF",
+      "cat > notes.md <<EOF\nvite\nserve\nEOF",
+      "cat <<-EOF\n\tnode server.js\n\tEOF",
+      "python3 - <<'PY'\nprint('docker compose up')\nPY\nnpm test",
+      'cat <<EOF\nit\'s a "quote\nnode server\nEOF',
+      "cat <<A <<B\nvite\nA\nnpm run dev\nB",
+    ];
+    for (const command of bodyOnly) {
+      assert.deepEqual(classifyToolAction("Bash", { command }), [], `expected nothing for: ${JSON.stringify(command)}`);
+    }
+
+    // Commands before, after, and on the heredoc line are still classified.
+    assert.deepEqual(
+      classifyToolAction("Bash", { command: "npm run dev\ncat <<EOF\nhello\nEOF" }).map((h) => h.action),
+      ["start_process"],
+    );
+    assert.deepEqual(
+      classifyToolAction("Bash", { command: "cat <<EOF\nhello\nEOF\ngit push origin main" }).map((h) => h.action),
+      ["push"],
+    );
+    assert.deepEqual(
+      classifyToolAction("Bash", { command: "cat <<EOF && npm run dev\nhello\nEOF" }).map((h) => h.action),
+      ["start_process"],
+    );
+
+    // No terminator, here-strings and arithmetic shifts are not heredocs: the following lines stay visible.
+    for (const command of ["cat <<EOF\nnpm run dev", "cat <<< word\nnpm run dev", "echo $((1<<2))\nnpm run dev\n2"]) {
+      assert.deepEqual(
+        classifyToolAction("Bash", { command }).map((h) => h.action),
+        ["start_process"],
+        `expected start_process for: ${JSON.stringify(command)}`,
+      );
+    }
+  });
+
+  it("does not treat build, lint, test, check, and docs script variants as server starts", () => {
+    const notServers = [
+      "npm run storybook:build",
+      "npm run preview-docs",
+      "npm run dev:lint",
+      "npm run start:test",
+      "pnpm dev:check",
+      "yarn storybook:build",
+      "npm run serve_docs",
+      "npm run start:build:prod",
+    ];
+    for (const command of notServers) {
+      assert.deepEqual(classifyToolAction("Bash", { command }), [], `expected nothing for: ${command}`);
+    }
+    for (const command of ["npm run dev", "npm run start:prod", "npm run storybook", "npm run preview", "npm run server", "npm run serve", "yarn dev:web", "npm run dev:docker", "pnpm start"]) {
+      assert.deepEqual(
+        classifyToolAction("Bash", { command }).map((h) => h.action),
+        ["start_process"],
+        `expected start_process for: ${command}`,
+      );
+    }
+  });
+
+  it("treats kubectl rollout status and history as reads, not deploys", () => {
+    assert.deepEqual(classifyToolAction("Bash", { command: "kubectl rollout status deployment/web" }), []);
+    assert.deepEqual(classifyToolAction("Bash", { command: "kubectl -n prod rollout history deployment/web" }), []);
+    for (const command of ["kubectl rollout restart deployment/web", "kubectl rollout undo deployment/web", "kubectl apply -f x.yaml"]) {
+      assert.deepEqual(
+        classifyToolAction("Bash", { command }).map((h) => h.action),
+        ["deploy"],
+        `expected deploy for: ${command}`,
+      );
+    }
+  });
+
+  it("marks ambiguous script names as soft and clear server names as hard", () => {
+    for (const command of ["node app.ts --once", "tsx preview.ts", "node serve.js"]) {
+      const hits = classifyToolAction("Bash", { command });
+      assert.equal(hits.length, 1, command);
+      assert.equal(hits[0].action, "start_process");
+      assert.equal(hits[0].soft, true, `expected soft for: ${command}`);
+    }
+    for (const command of ["node server.js", "tsx http-server.ts", "node ./server/index.mjs"]) {
+      const hits = classifyToolAction("Bash", { command });
+      assert.equal(hits[0]?.action, "start_process", command);
+      assert.notEqual(hits[0].soft, true, `expected hard for: ${command}`);
+    }
+  });
+});
+
 describe("action guard: evaluateActionGuard", () => {
   it("allows unguarded tools, denies when no approval or missing action class, and allows when approved", () => {
     const safe = evaluateActionGuard("Bash", { command: "npm test" }, [], { now });
@@ -225,15 +313,73 @@ describe("action guard: evaluateActionGuard", () => {
     assert.equal(allowedBoth.allowed, true);
   });
 
+  it("does not block push when no step is active, but blocks it when an open step does not allow push", () => {
+    const noStep = evaluateActionGuard("Bash", { command: "git push origin main" }, [], { now });
+    assert.equal(noStep.allowed, true);
+    assert.deepEqual(noStep.detected.map((d) => d.action), ["push"]);
+
+    // An expired step counts as no active step.
+    const expired = evaluateActionGuard(
+      "Bash",
+      { command: "git push origin main" },
+      [{ ...sampleStep, created_at: "2026-12-11T08:00:00Z", approved_at: "2026-12-11T08:00:00Z" }],
+      { now },
+    );
+    assert.equal(expired.allowed, true);
+
+    // Other classes are still blocked without a step, even next to a push.
+    const mixed = evaluateActionGuard("Bash", { command: "git push origin main && vercel deploy" }, [], { now });
+    assert.equal(mixed.allowed, false);
+    assert.deepEqual(mixed.missing_actions, ["deploy"]);
+    assert.equal(evaluateActionGuard("Bash", { command: "npm publish" }, [], { now }).allowed, false);
+    assert.equal(evaluateActionGuard("Bash", { command: "npm run dev" }, [], { now }).allowed, false);
+
+    // An open step without push in allowed_actions still blocks; with push it allows.
+    const openStep = evaluateActionGuard("Bash", { command: "git push origin main" }, [sampleStep], { now });
+    assert.equal(openStep.allowed, false);
+    assert.deepEqual(openStep.missing_actions, ["push"]);
+    assert.equal(
+      evaluateActionGuard("Bash", { command: "git push origin main" }, [{ ...sampleStep, allowed_actions: ["push"] }], { now }).allowed,
+      true,
+    );
+  });
+
+  it("warns instead of blocking for ambiguous script names, unless covered by the approved step", () => {
+    for (const steps of [[], [sampleStep]]) {
+      const d = evaluateActionGuard("Bash", { command: "node app.ts --once" }, steps, { now });
+      assert.equal(d.allowed, true);
+      assert.match(d.warning ?? "", /ambiguous/);
+    }
+    const covered = evaluateActionGuard("Bash", { command: "tsx preview.ts" }, [{ ...sampleStep, allowed_actions: ["start_process"] }], { now });
+    assert.equal(covered.allowed, true);
+    assert.equal(covered.warning, undefined);
+
+    // A hard hit in the same command still blocks.
+    const mixed = evaluateActionGuard("Bash", { command: "node app.ts && npm run dev" }, [sampleStep], { now });
+    assert.equal(mixed.allowed, false);
+    assert.deepEqual(mixed.missing_actions, ["start_process"]);
+    // Hard server names still block without approval.
+    assert.equal(evaluateActionGuard("Bash", { command: "node server.js" }, [], { now }).allowed, false);
+  });
+
   it("rejects expired steps, partial multi-action approval, and prevents stale unclosed steps from leaking permissions", () => {
     const expired = evaluateActionGuard(
       "Bash",
       { command: "vite" },
-      [{ ...sampleStep, created_at: "2026-12-11T08:00:00Z", allowed_actions: ["start_process"] }],
+      [{ ...sampleStep, created_at: "2026-12-11T08:00:00Z", approved_at: "2026-12-11T08:00:00Z", allowed_actions: ["start_process"] }],
       { now, maxAgeMinutes: 30 },
     );
     assert.equal(expired.allowed, false);
     assert.match(expired.reason, /no recent active approved step/);
+
+    // The lifetime counts from the last update (re-approval), not from the attempt creation.
+    const reapproved = evaluateActionGuard(
+      "Bash",
+      { command: "vite" },
+      [{ ...sampleStep, created_at: "2026-12-11T08:00:00Z", approved_at: "2026-12-11T09:45:00Z", allowed_actions: ["start_process"] }],
+      { now, maxAgeMinutes: 30 },
+    );
+    assert.equal(reapproved.allowed, true);
 
     const partial = evaluateActionGuard(
       "Bash",
@@ -396,6 +542,15 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
       };
       const chromePayload = { tool_name: "mcp__claude-in-chrome__navigate", tool_input: { url: "http://localhost:5173" } };
 
+      // No open step: push is not guarded; an ambiguous script only warns (also in enforce mode)
+      const pushPayload = { tool_name: "Bash", tool_input: { command: "git push origin main" } };
+      assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
+      const ambiguousOut = JSON.parse(
+        runActionGuardHook({ tool_name: "Bash", tool_input: { command: "node app.ts --once" } }, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
+      );
+      assert.equal(ambiguousOut.hookSpecificOutput.permissionDecision, undefined);
+      assert.match(ambiguousOut.hookSpecificOutput.additionalContext, /dispatch action guard warning/);
+
       // Ordinary test command -> always allowed (empty stdout) even with no approval
       const testOut = runActionGuardHook(testPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" });
       assert.equal(testOut, "");
@@ -432,6 +587,12 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
       );
       assert.equal(deniedDefault.hookSpecificOutput.permissionDecision, "deny");
       assert.match(deniedDefault.hookSpecificOutput.permissionDecisionReason, /not covered by the current approved step/);
+
+      // Open step without push in allow_actions -> push is denied
+      const deniedPush = JSON.parse(
+        runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
+      );
+      assert.equal(deniedPush.hookSpecificOutput.permissionDecision, "deny");
 
       // Re-approve with allow_actions: ["start_process"] -> dev allowed, browser still denied
       const apStart = approve(
@@ -487,6 +648,8 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
         runActionGuardHook(devPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
       );
       assert.equal(afterFinish.hookSpecificOutput.permissionDecision, "deny");
+      // ...and push is no longer guarded because no step is open
+      assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
 
       store.close();
     } finally {

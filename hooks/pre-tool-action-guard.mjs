@@ -6,6 +6,7 @@
 //   - enforce (default): blocks unapproved actions with permissionDecision: "deny"
 //   - warn: allows the call but injects a warning into model context
 //   - off: disables the guard completely
+// Ambiguous matches (`node app.ts`) and `git push` without an open step never deny; the former only warns.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -54,7 +55,17 @@ process.stdin.on("end", async () => {
       maxAgeMinutes: Number.isFinite(maxAgeMinutes) && maxAgeMinutes > 0 ? maxAgeMinutes : 30,
     });
 
-    if (!decision.allowed) {
+    if (decision.allowed && decision.warning) {
+      // Ambiguous match (e.g. `node app.ts`): never blocked, only a warning in model context (also in enforce mode).
+      process.stdout.write(
+        JSON.stringify({
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            additionalContext: `[dispatch action guard warning] ${decision.warning}`,
+          },
+        }) + "\n",
+      );
+    } else if (!decision.allowed) {
       if (mode === "warn") {
         process.stdout.write(
           JSON.stringify({
