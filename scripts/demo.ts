@@ -1,13 +1,39 @@
-// Prints recommendations for a few sample tasks using the real config (no MCP needed).
-// Usage: npm run demo
+// Prints recommendations for a few sample tasks using the repository config (no MCP needed).
+// By default runs in isolated mode with no dependency on ~/.dispatch-t3.
+// Honors DISPATCH_STATE_DIR (or ROUTER_STATE_DIR) when set; pass --local-state to read ~/.dispatch-t3.
+// Usage: npm run demo [-- --local-state]
+//        DISPATCH_STATE_DIR=$(mktemp -d) npm run demo
 import { loadConfig } from "../src/config.ts";
 import { recommend } from "../src/router.ts";
 import { poolStatuses } from "../src/store.ts";
 import type { TaskInput } from "../src/types.ts";
 
-const cfg = await loadConfig();
+const args = process.argv.slice(2);
+const USAGE = "Usage: npm run demo [-- --local-state]";
+
+if (args.includes("--help") || args.includes("-h")) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+for (const a of args) {
+  if (a === "--local-state") continue;
+  console.error(`Unknown option: ${a}\n${USAGE}`);
+  process.exit(2);
+}
+
+const useLocalState = args.includes("--local-state");
+const explicitStateDir = process.env.DISPATCH_STATE_DIR ?? process.env.ROUTER_STATE_DIR;
+const cfg = await loadConfig(explicitStateDir || useLocalState ? {} : { catalog: null });
 const now = new Date();
 const pools = poolStatuses(cfg, { pools: {} }, now);
+
+const modeLabel = explicitStateDir
+  ? `isolated via DISPATCH_STATE_DIR (${explicitStateDir})`
+  : useLocalState
+    ? "local state (~/.dispatch-t3)"
+    : "isolated (no ~/.dispatch-t3 dependency)";
+console.log(`Dispatch demo — mode: ${modeLabel}`);
 
 const samples: TaskInput[] = [
   { task_summary: "Fix typo in README", task_type: "docs", size: "small", risk: "low" },

@@ -1,0 +1,1181 @@
+{
+  "kind": "synthetic benchmark",
+  "schema": 1,
+  "disclaimer": "Synthetic benchmark fixture for offline reproducibility testing. Tasks, outcomes, and API-equivalent cost estimates are synthetic and do not represent measured production savings.",
+  "base_time": "2026-11-20T10:00:00Z",
+  "eval_now": "2026-12-05T10:00:00Z",
+  "config_fixture": "test/fixtures/config",
+  "decisions": [
+    {
+      "id": "syn-001",
+      "offset_minutes": 0,
+      "task_summary": "[synthetic] Fix off-by-one in pagination cursor (#1)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-002",
+      "offset_minutes": 180,
+      "task_summary": "[synthetic] Add CSV export for report table (#1)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-003",
+      "offset_minutes": 360,
+      "task_summary": "[synthetic] Document CLI environment variables (#1)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-004",
+      "offset_minutes": 540,
+      "task_summary": "[synthetic] Add unit tests for date range boundary (#1)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-005",
+      "offset_minutes": 720,
+      "task_summary": "[synthetic] Align filter toolbar from mockup screenshot (#1)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-006",
+      "offset_minutes": 900,
+      "task_summary": "[synthetic] Fix flaky Docker multi-stage cache build (#1)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-007",
+      "offset_minutes": 1080,
+      "task_summary": "[synthetic] Extract transaction wrapper in storage layer (#1)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-008",
+      "offset_minutes": 1260,
+      "task_summary": "[synthetic] Handle null timestamp in cache parser (#2)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-009",
+      "offset_minutes": 1440,
+      "task_summary": "[synthetic] Add pagination filter query params (#2)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-010",
+      "offset_minutes": 1620,
+      "task_summary": "[synthetic] Update quick-start configuration example (#2)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-011",
+      "offset_minutes": 1800,
+      "task_summary": "[synthetic] Cover empty payload edge case in parser (#2)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-012",
+      "offset_minutes": 1980,
+      "task_summary": "[synthetic] Refine responsive card grid spacing (#2)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-013",
+      "offset_minutes": 2160,
+      "task_summary": "[synthetic] Pin GitHub Actions workflow permissions (#2)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-014",
+      "offset_minutes": 2340,
+      "task_summary": "[synthetic] Split auth token verification from HTTP handler (#2)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-015",
+      "offset_minutes": 2520,
+      "task_summary": "[synthetic] Fix duplicate retry guard on timeout (#3)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-016",
+      "offset_minutes": 2700,
+      "task_summary": "[synthetic] Support custom webhook timeout config (#3)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-017",
+      "offset_minutes": 2880,
+      "task_summary": "[synthetic] Fix broken anchor link in setup guide (#3)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-018",
+      "offset_minutes": 3060,
+      "task_summary": "[synthetic] Add regression test for retry backoff (#3)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-019",
+      "offset_minutes": 3240,
+      "task_summary": "[synthetic] Fix dark-mode contrast in status badge (#3)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 2,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-020",
+      "offset_minutes": 3420,
+      "task_summary": "[synthetic] Add healthcheck probe to compose service (#3)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-021",
+      "offset_minutes": 3600,
+      "task_summary": "[synthetic] Decouple scheduler state from worker loop (#3)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-022",
+      "offset_minutes": 3780,
+      "task_summary": "[synthetic] Normalize trailing slash in route matcher (#4)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-023",
+      "offset_minutes": 3960,
+      "task_summary": "[synthetic] Add dry-run summary to CLI output (#4)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-024",
+      "offset_minutes": 4140,
+      "task_summary": "[synthetic] Add troubleshooting section for Node version (#4)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-025",
+      "offset_minutes": 4320,
+      "task_summary": "[synthetic] Test config schema validation errors (#4)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-026",
+      "offset_minutes": 4500,
+      "task_summary": "[synthetic] Implement collapsible sidebar drawer (#4)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-027",
+      "offset_minutes": 4680,
+      "task_summary": "[synthetic] Reduce CI matrix runtime with lockfile cache (#4)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-028",
+      "offset_minutes": 4860,
+      "task_summary": "[synthetic] Refactor migration runner for idempotency (#4)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-029",
+      "offset_minutes": 5040,
+      "task_summary": "[synthetic] Fix off-by-one in pagination cursor (#5)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-030",
+      "offset_minutes": 5220,
+      "task_summary": "[synthetic] Add CSV export for report table (#5)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-031",
+      "offset_minutes": 5400,
+      "task_summary": "[synthetic] Document CLI environment variables (#5)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-032",
+      "offset_minutes": 5580,
+      "task_summary": "[synthetic] Add unit tests for date range boundary (#5)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-033",
+      "offset_minutes": 5760,
+      "task_summary": "[synthetic] Align filter toolbar from mockup screenshot (#5)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-034",
+      "offset_minutes": 5940,
+      "task_summary": "[synthetic] Fix flaky Docker multi-stage cache build (#5)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-035",
+      "offset_minutes": 6120,
+      "task_summary": "[synthetic] Extract transaction wrapper in storage layer (#5)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-036",
+      "offset_minutes": 6300,
+      "task_summary": "[synthetic] Handle null timestamp in cache parser (#6)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-037",
+      "offset_minutes": 6480,
+      "task_summary": "[synthetic] Add pagination filter query params (#6)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-038",
+      "offset_minutes": 6660,
+      "task_summary": "[synthetic] Update quick-start configuration example (#6)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-039",
+      "offset_minutes": 6840,
+      "task_summary": "[synthetic] Cover empty payload edge case in parser (#6)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-040",
+      "offset_minutes": 7020,
+      "task_summary": "[synthetic] Refine responsive card grid spacing (#6)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-041",
+      "offset_minutes": 7200,
+      "task_summary": "[synthetic] Pin GitHub Actions workflow permissions (#6)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-042",
+      "offset_minutes": 7380,
+      "task_summary": "[synthetic] Split auth token verification from HTTP handler (#6)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-043",
+      "offset_minutes": 7560,
+      "task_summary": "[synthetic] Fix duplicate retry guard on timeout (#7)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-044",
+      "offset_minutes": 7740,
+      "task_summary": "[synthetic] Support custom webhook timeout config (#7)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "escalated"
+    },
+    {
+      "id": "syn-045",
+      "offset_minutes": 7920,
+      "task_summary": "[synthetic] Fix broken anchor link in setup guide (#7)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-046",
+      "offset_minutes": 8100,
+      "task_summary": "[synthetic] Add regression test for retry backoff (#7)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-047",
+      "offset_minutes": 8280,
+      "task_summary": "[synthetic] Fix dark-mode contrast in status badge (#7)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-048",
+      "offset_minutes": 8460,
+      "task_summary": "[synthetic] Add healthcheck probe to compose service (#7)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-049",
+      "offset_minutes": 8640,
+      "task_summary": "[synthetic] Decouple scheduler state from worker loop (#7)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-050",
+      "offset_minutes": 8820,
+      "task_summary": "[synthetic] Normalize trailing slash in route matcher (#8)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-051",
+      "offset_minutes": 9000,
+      "task_summary": "[synthetic] Add dry-run summary to CLI output (#8)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-052",
+      "offset_minutes": 9180,
+      "task_summary": "[synthetic] Add troubleshooting section for Node version (#8)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-053",
+      "offset_minutes": 9360,
+      "task_summary": "[synthetic] Test config schema validation errors (#8)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-054",
+      "offset_minutes": 9540,
+      "task_summary": "[synthetic] Implement collapsible sidebar drawer (#8)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-055",
+      "offset_minutes": 9720,
+      "task_summary": "[synthetic] Reduce CI matrix runtime with lockfile cache (#8)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "failure"
+    },
+    {
+      "id": "syn-056",
+      "offset_minutes": 9900,
+      "task_summary": "[synthetic] Refactor migration runner for idempotency (#8)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-057",
+      "offset_minutes": 10080,
+      "task_summary": "[synthetic] Fix off-by-one in pagination cursor (#9)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-058",
+      "offset_minutes": 10260,
+      "task_summary": "[synthetic] Add CSV export for report table (#9)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-059",
+      "offset_minutes": 10440,
+      "task_summary": "[synthetic] Document CLI environment variables (#9)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-060",
+      "offset_minutes": 10620,
+      "task_summary": "[synthetic] Add unit tests for date range boundary (#9)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "failure"
+    },
+    {
+      "id": "syn-061",
+      "offset_minutes": 10800,
+      "task_summary": "[synthetic] Align filter toolbar from mockup screenshot (#9)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "escalated"
+    },
+    {
+      "id": "syn-062",
+      "offset_minutes": 10980,
+      "task_summary": "[synthetic] Fix flaky Docker multi-stage cache build (#9)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-063",
+      "offset_minutes": 11160,
+      "task_summary": "[synthetic] Extract transaction wrapper in storage layer (#9)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-064",
+      "offset_minutes": 11340,
+      "task_summary": "[synthetic] Handle null timestamp in cache parser (#10)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-065",
+      "offset_minutes": 11520,
+      "task_summary": "[synthetic] Add pagination filter query params (#10)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-066",
+      "offset_minutes": 11700,
+      "task_summary": "[synthetic] Update quick-start configuration example (#10)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-067",
+      "offset_minutes": 11880,
+      "task_summary": "[synthetic] Cover empty payload edge case in parser (#10)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-068",
+      "offset_minutes": 12060,
+      "task_summary": "[synthetic] Refine responsive card grid spacing (#10)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-069",
+      "offset_minutes": 12240,
+      "task_summary": "[synthetic] Pin GitHub Actions workflow permissions (#10)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-070",
+      "offset_minutes": 12420,
+      "task_summary": "[synthetic] Split auth token verification from HTTP handler (#10)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "blocked",
+      "note": "Synthetic external blocker (not a model failure)."
+    },
+    {
+      "id": "syn-071",
+      "offset_minutes": 12600,
+      "task_summary": "[synthetic] Fix duplicate retry guard on timeout (#11)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "blocked",
+      "note": "Synthetic external blocker (not a model failure)."
+    },
+    {
+      "id": "syn-072",
+      "offset_minutes": 12780,
+      "task_summary": "[synthetic] Support custom webhook timeout config (#11)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-073",
+      "offset_minutes": 12960,
+      "task_summary": "[synthetic] Fix broken anchor link in setup guide (#11)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-074",
+      "offset_minutes": 13140,
+      "task_summary": "[synthetic] Add regression test for retry backoff (#11)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-075",
+      "offset_minutes": 13320,
+      "task_summary": "[synthetic] Fix dark-mode contrast in status badge (#11)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-076",
+      "offset_minutes": 13500,
+      "task_summary": "[synthetic] Add healthcheck probe to compose service (#11)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-077",
+      "offset_minutes": 13680,
+      "task_summary": "[synthetic] Decouple scheduler state from worker loop (#11)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-078",
+      "offset_minutes": 13860,
+      "task_summary": "[synthetic] Normalize trailing slash in route matcher (#12)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-079",
+      "offset_minutes": 14040,
+      "task_summary": "[synthetic] Add dry-run summary to CLI output (#12)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "blocked",
+      "note": "Synthetic external blocker (not a model failure)."
+    },
+    {
+      "id": "syn-080",
+      "offset_minutes": 14220,
+      "task_summary": "[synthetic] Add troubleshooting section for Node version (#12)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-081",
+      "offset_minutes": 14400,
+      "task_summary": "[synthetic] Test config schema validation errors (#12)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-082",
+      "offset_minutes": 14580,
+      "task_summary": "[synthetic] Implement collapsible sidebar drawer (#12)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-083",
+      "offset_minutes": 14760,
+      "task_summary": "[synthetic] Reduce CI matrix runtime with lockfile cache (#12)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-084",
+      "offset_minutes": 14940,
+      "task_summary": "[synthetic] Refactor migration runner for idempotency (#12)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-085",
+      "offset_minutes": 15120,
+      "task_summary": "[synthetic] Fix off-by-one in pagination cursor (#13)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-086",
+      "offset_minutes": 15300,
+      "task_summary": "[synthetic] Add CSV export for report table (#13)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-087",
+      "offset_minutes": 15480,
+      "task_summary": "[synthetic] Document CLI environment variables (#13)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-088",
+      "offset_minutes": 15660,
+      "task_summary": "[synthetic] Add unit tests for date range boundary (#13)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-089",
+      "offset_minutes": 15840,
+      "task_summary": "[synthetic] Align filter toolbar from mockup screenshot (#13)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-090",
+      "offset_minutes": 16020,
+      "task_summary": "[synthetic] Fix flaky Docker multi-stage cache build (#13)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-091",
+      "offset_minutes": 16200,
+      "task_summary": "[synthetic] Extract transaction wrapper in storage layer (#13)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 2,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-092",
+      "offset_minutes": 16380,
+      "task_summary": "[synthetic] Handle null timestamp in cache parser (#14)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 2,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-093",
+      "offset_minutes": 16560,
+      "task_summary": "[synthetic] Add pagination filter query params (#14)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-094",
+      "offset_minutes": 16740,
+      "task_summary": "[synthetic] Update quick-start configuration example (#14)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-095",
+      "offset_minutes": 16920,
+      "task_summary": "[synthetic] Cover empty payload edge case in parser (#14)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-096",
+      "offset_minutes": 17100,
+      "task_summary": "[synthetic] Refine responsive card grid spacing (#14)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-097",
+      "offset_minutes": 17280,
+      "task_summary": "[synthetic] Pin GitHub Actions workflow permissions (#14)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-098",
+      "offset_minutes": 17460,
+      "task_summary": "[synthetic] Split auth token verification from HTTP handler (#14)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-099",
+      "offset_minutes": 17640,
+      "task_summary": "[synthetic] Fix duplicate retry guard on timeout (#15)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-100",
+      "offset_minutes": 17820,
+      "task_summary": "[synthetic] Support custom webhook timeout config (#15)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-101",
+      "offset_minutes": 18000,
+      "task_summary": "[synthetic] Fix broken anchor link in setup guide (#15)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-102",
+      "offset_minutes": 18180,
+      "task_summary": "[synthetic] Add regression test for retry backoff (#15)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-103",
+      "offset_minutes": 18360,
+      "task_summary": "[synthetic] Fix dark-mode contrast in status badge (#15)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-104",
+      "offset_minutes": 18540,
+      "task_summary": "[synthetic] Add healthcheck probe to compose service (#15)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-105",
+      "offset_minutes": 18720,
+      "task_summary": "[synthetic] Decouple scheduler state from worker loop (#15)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "corrected"
+    },
+    {
+      "id": "syn-106",
+      "offset_minutes": 18900,
+      "task_summary": "[synthetic] Normalize trailing slash in route matcher (#16)",
+      "task_type": "bugfix",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-107",
+      "offset_minutes": 19080,
+      "task_summary": "[synthetic] Add dry-run summary to CLI output (#16)",
+      "task_type": "feature",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-108",
+      "offset_minutes": 19260,
+      "task_summary": "[synthetic] Add troubleshooting section for Node version (#16)",
+      "task_type": "docs",
+      "size": "small",
+      "risk": "low",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-109",
+      "offset_minutes": 19440,
+      "task_summary": "[synthetic] Test config schema validation errors (#16)",
+      "task_type": "tests",
+      "size": "small",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-110",
+      "offset_minutes": 19620,
+      "task_summary": "[synthetic] Implement collapsible sidebar drawer (#16)",
+      "task_type": "ui",
+      "size": "medium",
+      "risk": "normal",
+      "needs": [
+        "vision"
+      ],
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-111",
+      "offset_minutes": 19800,
+      "task_summary": "[synthetic] Reduce CI matrix runtime with lockfile cache (#16)",
+      "task_type": "devops",
+      "size": "medium",
+      "risk": "normal",
+      "chosen_rank": 1,
+      "outcome": "success"
+    },
+    {
+      "id": "syn-112",
+      "offset_minutes": 19980,
+      "task_summary": "[synthetic] Refactor migration runner for idempotency (#16)",
+      "task_type": "refactor",
+      "size": "medium",
+      "risk": "high",
+      "chosen_rank": 1,
+      "outcome": "success"
+    }
+  ]
+}

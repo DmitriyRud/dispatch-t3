@@ -17,6 +17,7 @@
     "update-data": "node scripts/update-data.ts",
     "cleanup-failures": "node scripts/cleanup-failures.ts",
     "eval-learning": "node scripts/eval-learning.ts",
+    "eval:synthetic": "node scripts/eval-synthetic.ts",
     "astra-cost-report": "node scripts/astra-cost-report.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
