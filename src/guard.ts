@@ -30,20 +30,23 @@ export interface GuardDecision {
   missing_delegated_prefix?: boolean;
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
 /** Normalises delegate_task `target.options` (array or object) into a sorted key->string map. */
 export function normaliseOptions(options: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!options) return out;
   if (Array.isArray(options)) {
     for (const item of options) {
-      if (item && typeof item === "object" && typeof (item as any).id === "string" && (item as any).value !== undefined) {
-        out[(item as any).id] = String((item as any).value);
+      if (isRecord(item) && typeof item.id === "string" && item.value !== undefined) {
+        out[item.id] = String(item.value);
       }
     }
     return out;
   }
-  if (typeof options === "object") {
-    for (const [k, v] of Object.entries(options as Record<string, unknown>)) {
+  if (isRecord(options)) {
+    for (const [k, v] of Object.entries(options)) {
       if (v !== undefined && v !== null) out[k] = String(v);
     }
   }
@@ -99,10 +102,12 @@ export function evaluateDelegateGuard(
     let expectedOpts: Record<string, string> = {};
     if (a.target) {
       try {
-        const parsed = JSON.parse(a.target);
-        if (typeof parsed?.providerInstanceId === "string") expectedProvider = parsed.providerInstanceId;
-        if (typeof parsed?.model === "string") expectedModel = parsed.model;
-        expectedOpts = normaliseOptions(parsed?.options);
+        const parsed: unknown = JSON.parse(a.target);
+        if (isRecord(parsed)) {
+          if (typeof parsed.providerInstanceId === "string") expectedProvider = parsed.providerInstanceId;
+          if (typeof parsed.model === "string") expectedModel = parsed.model;
+          expectedOpts = normaliseOptions(parsed.options);
+        }
       } catch {
         // Fall back to row columns.
       }
@@ -149,7 +154,7 @@ export async function readPendingApprovedAttempts(stateDir: string): Promise<App
 
   const db = new DatabaseSync(dbPath, { readOnly: true, timeout: 3000 });
   try {
-    return db
+    const rows: unknown = db
       .prepare(
         `SELECT attempt_id, decision_id, created_at, providerInstanceId, model, effort, target
          FROM attempts
@@ -157,7 +162,17 @@ export async function readPendingApprovedAttempts(stateDir: string): Promise<App
          ORDER BY created_at DESC
          LIMIT 20`,
       )
-      .all() as unknown as ApprovedAttemptRow[];
+      .all();
+    if (!Array.isArray(rows)) return [];
+    return rows.filter(isRecord).map((r) => ({
+      attempt_id: String(r.attempt_id),
+      decision_id: String(r.decision_id),
+      created_at: String(r.created_at),
+      providerInstanceId: String(r.providerInstanceId),
+      model: String(r.model),
+      effort: String(r.effort),
+      target: typeof r.target === "string" ? r.target : null,
+    }));
   } finally {
     db.close();
   }

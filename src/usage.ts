@@ -55,11 +55,25 @@ export function defaultDeps(timeoutMs: number): UsageDeps {
   };
 }
 
+type JsonObject = Record<string, unknown>;
+const isRecord = (v: unknown): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
+const asRecord = (v: unknown): JsonObject | undefined => (isRecord(v) ? v : undefined);
+const nonEmptyString = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
+const finiteNumber = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const errorCauseCode = (e: unknown): string => {
+  if (e instanceof Error) {
+    const cause = asRecord(e.cause);
+    return nonEmptyString(cause?.code) ?? e.name;
+  }
+  return "Error";
+};
+
 const pct = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v / 100)) : undefined);
 const epochIso = (sec: unknown): string | undefined => (typeof sec === "number" && Number.isFinite(sec) ? new Date(sec * 1000).toISOString() : undefined);
 const isoOrUndef = (v: unknown): string | undefined => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined);
 
-async function getJson(deps: UsageDeps, url: string, headers: Record<string, string>): Promise<any> {
+async function getJson(deps: UsageDeps, url: string, headers: Record<string, string>): Promise<unknown> {
   const res = await deps.fetch(url, { headers: { ...headers, "User-Agent": "dispatch-t3" }, signal: AbortSignal.timeout(deps.timeoutMs) });
   // Never include the response body or headers in the error: keep tokens and account data out of logs.
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
@@ -74,26 +88,30 @@ async function readClaudeToken(deps: UsageDeps): Promise<string> {
   const file = join(deps.env.CLAUDE_CONFIG_DIR ?? join(deps.home, ".claude"), ".credentials.json");
   if (!raw && existsSync(file)) raw = readFileSync(file, "utf8");
   if (!raw) throw new Error("Claude Code credentials not found (keychain 'Claude Code-credentials' or ~/.claude/.credentials.json); log in to Claude Code");
-  let oauth: any;
+  let parsed: unknown;
   try {
-    oauth = JSON.parse(raw).claudeAiOauth;
+    parsed = JSON.parse(raw);
   } catch {
     throw new Error("Claude Code credentials are not valid JSON");
   }
-  if (!oauth?.accessToken) throw new Error("Claude Code credentials have no OAuth access token (API-key login has no subscription limits)");
-  if (typeof oauth.expiresAt === "number" && oauth.expiresAt <= deps.now().getTime())
+  const oauth = asRecord(asRecord(parsed)?.claudeAiOauth);
+  const accessToken = nonEmptyString(oauth?.accessToken);
+  if (!accessToken) throw new Error("Claude Code credentials have no OAuth access token (API-key login has no subscription limits)");
+  const expiresAt = finiteNumber(oauth?.expiresAt);
+  if (expiresAt !== undefined && expiresAt <= deps.now().getTime())
     throw new Error("Claude Code access token expired; open Claude Code once to refresh it");
-  return oauth.accessToken;
+  return accessToken;
 }
 
 /** Pool-wide windows only: model-specific weekly caps (seven_day_opus, …) would wrongly penalise other models. */
-export function parseClaudeUsage(body: any): UsageWindow[] {
+export function parseClaudeUsage(body: unknown): UsageWindow[] {
+  const root = asRecord(body);
   const out: UsageWindow[] = [];
   for (const [key, name] of [["five_hour", "5h"], ["seven_day", "weekly"]] as const) {
-    const w = body?.[key];
+    const w = asRecord(root?.[key]);
     const used = pct(w?.utilization);
     if (used === undefined) continue;
-    out.push({ name, used, resets_at: isoOrUndef(w.resets_at) });
+    out.push({ name, used, resets_at: isoOrUndef(w?.resets_at) });
   }
   return out;
 }
@@ -112,14 +130,14 @@ const codexHome = (deps: UsageDeps) => deps.env.CODEX_HOME ?? join(deps.home, ".
 const windowName = (seconds: number | undefined, fallback: string) =>
   seconds === undefined ? fallback : seconds <= 6 * 3600 ? `${Math.round(seconds / 3600)}h` : seconds >= 6 * 86400 ? "weekly" : `${Math.round(seconds / 3600)}h`;
 
-export function parseCodexUsage(body: any): UsageWindow[] {
-  const rl = body?.rate_limit;
+export function parseCodexUsage(body: unknown): UsageWindow[] {
+  const rl = asRecord(asRecord(body)?.rate_limit);
   const out: UsageWindow[] = [];
   for (const [key, fallback] of [["primary_window", "5h"], ["secondary_window", "weekly"]] as const) {
-    const w = rl?.[key];
+    const w = asRecord(rl?.[key]);
     const used = pct(w?.used_percent);
     if (used === undefined) continue;
-    out.push({ name: windowName(w.limit_window_seconds, fallback), used, resets_at: epochIso(w.reset_at) });
+    out.push({ name: windowName(finiteNumber(w?.limit_window_seconds), fallback), used, resets_at: epochIso(w?.reset_at) });
   }
   // The server may say "blocked" before used_percent reaches 100.
   if (rl?.limit_reached === true || rl?.allowed === false) for (const w of out) if (w.used >= 0.99) w.used = 1;
@@ -129,30 +147,36 @@ export function parseCodexUsage(body: any): UsageWindow[] {
 export async function fetchCodexApi(deps: UsageDeps): Promise<UsageSnapshot> {
   const file = join(codexHome(deps), "auth.json");
   if (!existsSync(file)) throw new Error("~/.codex/auth.json not found; log in to Codex CLI");
-  let tokens: any;
+  let parsed: unknown;
   try {
-    tokens = JSON.parse(readFileSync(file, "utf8")).tokens;
+    parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     throw new Error("~/.codex/auth.json is not valid JSON");
   }
-  if (!tokens?.access_token || !tokens?.account_id) throw new Error("~/.codex/auth.json has no ChatGPT login (tokens.access_token/account_id)");
-  const body = await getJson(deps, CODEX_USAGE_URL, { Authorization: `Bearer ${tokens.access_token}`, "ChatGPT-Account-Id": tokens.account_id });
+  const tokens = asRecord(asRecord(parsed)?.tokens);
+  const accessToken = nonEmptyString(tokens?.access_token);
+  const accountId = nonEmptyString(tokens?.account_id);
+  if (!accessToken || !accountId) throw new Error("~/.codex/auth.json has no ChatGPT login (tokens.access_token/account_id)");
+  const body = await getJson(deps, CODEX_USAGE_URL, { Authorization: `Bearer ${accessToken}`, "ChatGPT-Account-Id": accountId });
   const windows = parseCodexUsage(body);
   if (!windows.length) throw new Error("Codex usage response has no rate_limit windows");
   return { windows, observed_at: deps.now().toISOString(), source: "codex-api" };
 }
 
 /** Parses one `rate_limits` payload of a Codex `token_count` event. */
-export function parseCodexRateLimits(rl: any, eventTime: string): UsageWindow[] {
+export function parseCodexRateLimits(rl: unknown, eventTime: string): UsageWindow[] {
+  const root = asRecord(rl);
   const out: UsageWindow[] = [];
   for (const [key, fallback] of [["primary", "5h"], ["secondary", "weekly"]] as const) {
-    const w = rl?.[key];
+    const w = asRecord(root?.[key]);
     const used = pct(w?.used_percent);
     if (used === undefined) continue;
+    const resetsIn = finiteNumber(w?.resets_in_seconds);
     const resets =
-      epochIso(w.resets_at) ??
-      (typeof w.resets_in_seconds === "number" ? new Date(Date.parse(eventTime) + w.resets_in_seconds * 1000).toISOString() : undefined);
-    out.push({ name: windowName(typeof w.window_minutes === "number" ? w.window_minutes * 60 : undefined, fallback), used, resets_at: resets });
+      epochIso(w?.resets_at) ??
+      (resetsIn !== undefined ? new Date(Date.parse(eventTime) + resetsIn * 1000).toISOString() : undefined);
+    const windowMins = finiteNumber(w?.window_minutes);
+    out.push({ name: windowName(windowMins !== undefined ? windowMins * 60 : undefined, fallback), used, resets_at: resets });
   }
   return out;
 }
@@ -178,9 +202,9 @@ export function readCodexSessions(deps: UsageDeps, maxFiles = 10): UsageSnapshot
     for (let i = lines.length - 1; i >= 0; i--) {
       if (!lines[i].includes('"rate_limits"')) continue;
       try {
-        const ev = JSON.parse(lines[i]);
-        const ts = isoOrUndef(ev.timestamp);
-        const rl = ev.payload?.rate_limits;
+        const ev = asRecord(JSON.parse(lines[i]) as unknown);
+        const ts = isoOrUndef(ev?.timestamp);
+        const rl = asRecord(ev?.payload)?.rate_limits;
         if (!ts || !rl) continue;
         const windows = parseCodexRateLimits(rl, ts);
         if (windows.length && (!best || ts > best.observed_at)) best = { windows, observed_at: ts, source: "codex-sessions" };
@@ -221,19 +245,31 @@ const durationName = (mins: number | undefined) =>
  * (`modelIds` / `providerIds`, e.g. a Fable-only weekly cap) are skipped: they would wrongly penalise other models.
  * With patterns, only the matching window ids are taken (Antigravity meters Gemini, Argon, Carbon and partner models apart).
  */
-export function parseT3UsageLimits(limits: any, patterns?: string[]): { windows: UsageWindow[]; checkedAt?: string; unavailable?: string } {
-  const checkedAt = isoOrUndef(limits?.checkedAt);
-  if (limits?.unavailable) return { windows: [], checkedAt, unavailable: [limits.unavailable.reason, limits.unavailable.message].filter(Boolean).join(": ") || "unavailable" };
+export function parseT3UsageLimits(limits: unknown, patterns?: string[]): { windows: UsageWindow[]; checkedAt?: string; unavailable?: string } {
+  const root = asRecord(limits);
+  const checkedAt = isoOrUndef(root?.checkedAt);
+  if (root?.unavailable) {
+    const unavail = asRecord(root.unavailable);
+    return {
+      windows: [],
+      checkedAt,
+      unavailable: [nonEmptyString(unavail?.reason), nonEmptyString(unavail?.message)].filter(Boolean).join(": ") || "unavailable",
+    };
+  }
   const out: UsageWindow[] = [];
-  for (const w of Array.isArray(limits?.windows) ? limits.windows : []) {
-    const id = typeof w?.id === "string" ? w.id : undefined;
+  const rawWindows = Array.isArray(root?.windows) ? root.windows : [];
+  for (const item of rawWindows) {
+    const w = asRecord(item);
+    const id = nonEmptyString(w?.id);
     const used = pct(w?.usedPercent);
     if (!id || used === undefined) continue;
-    if (patterns?.length ? !matchesWindowPatterns(id, patterns) : (w.modelIds?.length || w.providerIds?.length)) continue;
-    const base = durationName(typeof w.windowDurationMins === "number" ? w.windowDurationMins : undefined) ?? (w.kind === "weekly" ? "weekly" : id);
+    const hasModelScope = Array.isArray(w?.modelIds) && w.modelIds.length > 0;
+    const hasProviderScope = Array.isArray(w?.providerIds) && w.providerIds.length > 0;
+    if (patterns?.length ? !matchesWindowPatterns(id, patterns) : hasModelScope || hasProviderScope) continue;
+    const base = durationName(finiteNumber(w?.windowDurationMins)) ?? (w?.kind === "weekly" ? "weekly" : id);
     // Two windows may share a duration name (Antigravity buckets); keep names unique so the state stays readable.
     const name = out.some((x) => x.name === base) ? `${base} (${id})` : base;
-    out.push({ name, used, resets_at: isoOrUndef(w.resetsAt) });
+    out.push({ name, used, resets_at: isoOrUndef(w?.resetsAt) });
   }
   return { windows: out, checkedAt };
 }
@@ -244,12 +280,13 @@ export function readT3SnapshotUsage(cfg: RouterConfig, pool: PoolConfig, deps: U
   if (!instance) throw new Error(`pool ${pool.key} has no T3 Code instance; set usage_instance`);
   const path = join(t3HomePath(cfg, deps), "caches", `${instance}.json`);
   if (!existsSync(path)) throw new Error(`T3 Code snapshot ${path} not found; is the instance '${instance}' enabled in T3 Code?`);
-  let body: any;
+  let parsed: unknown;
   try {
-    body = JSON.parse(readFileSync(path, "utf8"));
+    parsed = JSON.parse(readFileSync(path, "utf8"));
   } catch {
     throw new Error(`T3 Code snapshot ${path} is not valid JSON`);
   }
+  const body = asRecord(parsed);
   if (body?.enabled === false || body?.status === "disabled") throw new SourceUnavailable(`T3 Code instance '${instance}' is disabled`);
   if (!body?.usageLimits) throw new Error(`T3 Code snapshot '${instance}' has no usage limits yet`);
   const { windows, checkedAt, unavailable } = parseT3UsageLimits(body.usageLimits, pool.usage_windows);
@@ -283,10 +320,11 @@ export function readHubFiles(dir: string): HubFile[] {
     if (!/^hub_\d+\.json$/.test(name)) continue;
     const file = join(dir, name);
     try {
-      const body = JSON.parse(readFileSync(file, "utf8"));
+      const body = asRecord(JSON.parse(readFileSync(file, "utf8")) as unknown);
       const port = Number(body?.httpPort);
-      if (typeof body?.csrfToken === "string" && body.csrfToken && Number.isInteger(port) && port > 0 && port < 65536)
-        out.push({ file, mtime: statSync(file).mtimeMs, csrf: body.csrfToken, port });
+      const csrf = nonEmptyString(body?.csrfToken);
+      if (csrf && Number.isInteger(port) && port > 0 && port < 65536)
+        out.push({ file, mtime: statSync(file).mtimeMs, csrf, port });
     } catch {
       // a half-written or foreign file: try the others
     }
@@ -308,16 +346,19 @@ export interface HubQuota {
  * - `resetTime` without `remainingFraction` → exhausted (protobuf drops 0.0 from JSON);
  * - `resetTime` in the past → the window has reset: full.
  */
-export function parseHubQuotas(body: any, now: Date): HubQuota[] {
-  const configs = body?.userStatus?.cascadeModelConfigData?.clientModelConfigs;
+export function parseHubQuotas(body: unknown, now: Date): HubQuota[] {
+  const userStatus = asRecord(asRecord(body)?.userStatus);
+  const cascade = asRecord(userStatus?.cascadeModelConfigData);
+  const configs = cascade?.clientModelConfigs;
   if (!Array.isArray(configs)) throw new Error("Antigravity hub answer has no clientModelConfigs (format changed?)");
   const out: HubQuota[] = [];
-  for (const c of configs) {
-    const label = typeof c?.label === "string" ? c.label : undefined;
-    const q = c?.quotaInfo;
-    if (!label || !q || typeof q !== "object") continue;
+  for (const item of configs) {
+    const c = asRecord(item);
+    const label = nonEmptyString(c?.label);
+    const q = asRecord(c?.quotaInfo);
+    if (!label || !q) continue;
     const resetsAt = isoOrUndef(q.resetTime);
-    const fraction = typeof q.remainingFraction === "number" && Number.isFinite(q.remainingFraction) ? q.remainingFraction : undefined;
+    const fraction = finiteNumber(q.remainingFraction);
     if (fraction === undefined && !resetsAt) continue;
     let remaining = Math.min(1, Math.max(0, fraction ?? 0));
     if (resetsAt && Date.parse(resetsAt) <= now.getTime()) remaining = 1;
@@ -339,7 +380,7 @@ export function hubWindows(quotas: HubQuota[], patterns: string[]): UsageWindow[
   return [...groups.values()].map((g) => ({ name: `antigravity: ${g.label}${g.models > 1 ? ` +${g.models - 1}` : ""}`, used: g.used, resets_at: g.resets_at }));
 }
 
-async function postHubStatus(deps: UsageDeps, hub: HubFile): Promise<any> {
+async function postHubStatus(deps: UsageDeps, hub: HubFile): Promise<unknown> {
   // Plain HTTP on the loopback port: no TLS bypass for the hub's self-signed certificate is needed.
   const res = await deps.fetch(`http://127.0.0.1:${hub.port}${AGY_STATUS_PATH}`, {
     method: "POST",
@@ -362,13 +403,14 @@ export async function readAntigravityHubUsage(cfg: RouterConfig, pool: PoolConfi
   const errors: string[] = [];
   let refused = 0;
   for (const hub of hubs) {
-    let body: any;
+    let body: unknown;
     try {
       body = await postHubStatus(deps, hub);
     } catch (e) {
-      const cause = (e as any)?.cause?.code ?? (e as Error).name;
+      const cause = errorCauseCode(e);
       if (cause === "ECONNREFUSED") refused++;
-      errors.push(/^HTTP /.test((e as Error).message) ? (e as Error).message : `port ${hub.port}: ${cause}`);
+      const msg = errorMessage(e);
+      errors.push(/^HTTP /.test(msg) ? msg : `port ${hub.port}: ${cause}`);
       continue;
     }
     const now = deps.now();

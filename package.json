@@ -20,8 +20,11 @@
     "eval:synthetic": "node scripts/eval-synthetic.ts",
     "astra-cost-report": "node scripts/astra-cost-report.ts",
     "test": "node --test \"test/**/*.test.ts\"",
+    "lint": "biome lint --diagnostic-level=error src scripts hooks test",
+    "format": "biome format --write src scripts hooks test",
+    "format:check": "biome format src scripts hooks test",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run validate && npm test"
+    "check": "npm run lint && npm run typecheck && npm run validate && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
@@ -29,8 +32,18 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@types/node": "^22.18.0",
     "typescript": "^5.9.0"
   },
-  "keywords": ["dispatch", "mcp", "t3-code", "model-router", "codex", "claude-code", "antigravity", "llm"]
+  "keywords": [
+    "dispatch",
+    "mcp",
+    "t3-code",
+    "model-router",
+    "codex",
+    "claude-code",
+    "antigravity",
+    "llm"
+  ]
 }
