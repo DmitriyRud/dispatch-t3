@@ -1,3 +1,87 @@
+# Architecture
+
+Dispatch for T3 Code (`dispatch-t3`) is a local stdio MCP server (`src/index.ts`) paired with optional Claude Code lifecycle hooks (`hooks/*.mjs`) and a local SQLite journal (`src/store.ts`).
+
+For key design trade-offs, see the Architecture Decision Records in [docs/adr/](adr/README.md). For code-level verification and competency mapping, see [docs/engineering-evidence.md](engineering-evidence.md).
+
+## Component Overview
+
+```mermaid
+flowchart TD
+    User["User in T3 Code"] --> Agent["Orchestrator Agent (Claude / Codex)"]
+    Agent -->|"MCP stdio tools"| MCP["MCP Server (src/index.ts)"]
+    Agent -.->|"UserPromptSubmit"| HookPrompt["Prompt Reminder & Coverage Hook (hooks/user-prompt-submit.mjs)"]
+    Agent -.->|"PreToolUse: delegate_task"| HookDelegate["Delegate Guard Hook (hooks/pre-delegate-guard.mjs)"]
+    Agent -.->|"PreToolUse: Bash / Browser"| HookAction["Action Guard Hook (hooks/pre-tool-action-guard.mjs)"]
+
+    MCP --> Config["Config & Overlay Loader (src/config.ts, src/catalog.ts)"]
+    MCP --> Router["Scoring & Routing Engine (src/router.ts, src/card.ts)"]
+    MCP --> Approval["Approval & Escalation (src/approval.ts)"]
+    MCP --> Learning["Bayesian Learning & Eval (src/learning.ts, src/eval.ts)"]
+    MCP --> Forecast["Quota Forecast & Calibration (src/forecast.ts)"]
+    MCP --> Usage["Quota Sync (src/usage.ts)"]
+    MCP --> Refresh["Catalog & Snapshot Refresh (src/refresh.ts, src/t3snapshot.ts, src/autorefresh.ts)"]
+    MCP --> Store["SQLite Journal (src/store.ts)"]
+
+    Config --> YamlFiles["config/router.yaml & config/benchmarks.yaml"]
+    Config --> CatalogFile["catalog.json overlay"]
+    Refresh --> CatalogFile
+    Store --> DB[("dispatch.db (node:sqlite)")]
+
+    HookDelegate -->|"read-only (src/guard.ts)"| DB
+    HookAction -->|"read-only (src/action-guard.ts)"| DB
+    HookPrompt -->|"append-only hashes"| PromptEvents["prompt-events.jsonl"]
+
+    Usage -.->|"read-only OAuth / loopback hub / caches"| Providers["Provider Usage Endpoints & T3 Snapshots"]
+```
+
+## Request Lifecycle (`recommend → approve → delegate → log_outcome`)
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Agent as Orchestrator Agent
+    participant MCP as Dispatch MCP (src/index.ts)
+    participant DB as SQLite (dispatch.db)
+    participant Guard as PreToolUse Hooks
+    participant Child as T3 Code Child Thread
+
+    User->>Agent: New task prompt
+    Note over Agent: Optional UserPromptSubmit hook reminds to route
+    Agent->>MCP: recommend_executor(task, available, current, thread_state)
+    MCP->>MCP: loadConfig + syncPools + computePoolForecasts + routeTask
+    MCP->>DB: recordDecision(rec, cfg, now)
+    MCP-->>Agent: decision_id, candidates, card_markdown, warnings
+    Agent-->>User: Show approval card (card_markdown)
+
+    User->>Agent: Reply "ok", alternative #, or custom model + effort
+    Agent->>MCP: approve_executor(decision_id, rank / model_key+effort, allow_actions)
+    MCP->>DB: saveApproval + planAttempt (attempt #1)
+    MCP-->>Agent: target (providerInstanceId, model, options)
+
+    Agent->>Guard: PreToolUse check on delegate_task(target)
+    Guard->>DB: readPendingApprovedAttempts (read-only)
+    alt Matches fresh approved attempt
+        Guard-->>Agent: Allow (+ [dispatch:delegated] reminder if missing)
+        Agent->>Child: delegate_task(target, prompt)
+        Note over Child: Side-effect Bash/Browser calls checked by pre-tool-action-guard.mjs
+        Child-->>Agent: Task result
+        Agent->>MCP: log_outcome(decision_id, outcome, orchestrator_tokens)
+        MCP->>DB: finishAttempt + addSpend (BEGIN IMMEDIATE, idempotent)
+        MCP-->>Agent: Recorded attempt + updated stats
+        Agent-->>User: Report final result
+    else Unapproved or mismatched target
+        Guard-->>Agent: Deny (enforce mode) or warn (warn mode)
+    end
+```
+
+## Current Architecture vs. Planned Architecture
+
+- **Current (implemented):** Advisory MCP server (`src/index.ts`) with deterministic scoring (`src/router.ts`), SQLite persistence (`src/store.ts`), automatic quota sync (`src/usage.ts`), catalog overlay and weekly PR updates (`src/catalog.ts`, `src/updatedata.ts`), shadow-mode Bayesian learning and walk-forward evaluation (`src/learning.ts`, `src/eval.ts`), and client-side Claude Code `PreToolUse` / `UserPromptSubmit` guard hooks (`hooks/*.mjs`, Path A).
+- **Planned (not yet implemented):** Server-side enforced routing inside T3 Code (Path B in [T3_INTEGRATION_DESIGN.md](T3_INTEGRATION_DESIGN.md): virtual `"Auto"` provider, server-side `delegate_task` interception, native approval card UI) and automated `actual_tokens` capture from provider transcripts (the blending logic `buildTokenHistory` in `src/forecast.ts` is already implemented, while upstream thread-to-transcript mapping remains open).
+
+---
+
 # How selection works
 
 ```
