@@ -1,6 +1,6 @@
 # Dispatch for T3 Code working plan
 
-A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](docs/ROADMAP.md).
+A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](../ROADMAP.md).
 
 **Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is exempt from step approval. The hook reminder exempts manual local service starts, and the action guard supports project-specific dev commands. GPT-6.3 Astra is enabled in `config/router.yaml` (it appears in the T3 Code Codex snapshot since 2026-12-11). After phase 9 the source of the Usage-tab tokens in T3 Code was checked (pingdotgg/t3code: tokens come from the providers' transcript files; the thread→session link in the T3 Code database is confirmed for Claude, the session→transcript link is not confirmed). The `actual_tokens` branch is on hold and the field stays empty.
 

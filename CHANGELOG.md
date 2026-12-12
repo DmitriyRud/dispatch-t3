@@ -1,6 +1,34 @@
 # Changelog
 
 ## Unreleased
+
+### Phase 9 — English Localization & Post-Phase 9 Hardening
+- Quota source divergence warning: warns in `warnings` when a direct provider API reading (`claude_code` / `codex`) and the T3 Code snapshot disagree on the same window by more than `quota_sync.quota_source_divergence_pp` (default `10` percentage points); direct API remains authoritative (`test/quota-divergence.test.ts`).
+- GPT-6.3 Astra added and enabled in Codex catalog (`config/router.yaml`, `config/benchmarks.yaml`, available in T3 Code Codex snapshots as of 2026-12-11) along with a read-only cost report CLI (`scripts/astra-cost-report.ts`, `npm run astra-cost-report`).
+- Hook installer (`scripts/install-hooks.mjs`) resolves an absolute Node ≥ 22.18 binary path and generates ready-to-paste Claude hook settings (with `--write` merge support) and Codex / Antigravity MCP snippets.
+- `PreToolUse` action guard (`src/action-guard.ts`, `hooks/pre-tool-action-guard.mjs`, SQLite schema v5 `approvals.allowed_actions`, `approve_executor(allow_actions)`, `DISPATCH_ACTION_GUARD_MODE=enforce|warn|off`): guards unplanned side-effect actions (`start_process`, `browser_check`, `publish`, `deploy`) inside an active step while exempting `git push`, manual local service starts, and allowlisted project dev commands (`DISPATCH_ACTION_GUARD_ALLOW`).
+- Current-thread verification (`verifyCurrent` in `src/router.ts`, `test/current-check.test.ts`): `recommend_executor` verifies `current` against `thread_state` from `t3_thread_read`; `same_as_current` is disabled on `mismatch` or `unverified` (overridable for `unverified` via `approve_executor(confirm_current=true)`), and `orchestrator_tokens` are recorded only when `current` is `verified`.
+- English documentation and bilingual approval cards: translated `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, and `docs/*` to English while keeping `README.ru.md` in sync; switched default card language to `en` and added `language: en | ru | auto` in `config/router.yaml` and `recommend_executor` (`resolveLanguage` in `src/card.ts`, `test/card.test.ts`).
+
+### Phase 8 — Bayesian Learning & Walk-Forward Evaluation
+- Strictly causal walk-forward evaluation (`src/eval.ts`, `scripts/eval-learning.ts`, `npm run eval-learning`) and 7-gate activation readiness verdict (`learning.activation`) exposed in `get_stats.learning_eval` (`test/eval.test.ts`).
+- Hierarchical Beta-Binomial `p_success` model (`src/learning.ts`, `learning.bayesian`): calibrated logistic prior `p₀(fit, threshold)`, exponential recency decay (`decay_half_life_days`), leave-cell-out `(instance × model × task_type)` sibling pooling, 95% credible intervals, and exact-cell residual `fit` adjustment (`test/learning.test.ts`, `get_stats.bayesian_p_success`).
+- Technical failure cleanup (`classifyTechnicalFailure` / `cleanupTechnicalFailures` in `src/learning.ts`, `scripts/cleanup-failures.ts`, `npm run cleanup-failures [-- --apply]`): reclassifies 6 categories of external/tooling failures to `blocked` while keeping model failures and cost intact.
+
+### Phase 7 — Enforced Routing (Path A & Path B Design)
+- Client-side `PreToolUse` delegate guard (`src/guard.ts`, `hooks/pre-delegate-guard.mjs`, `test/guard.test.ts`): checks `mcp__t3-code__delegate_task` `target` (`providerInstanceId`, `model`, `options`) against a fresh unfinished approved attempt in `dispatch.db` (`DISPATCH_GUARD_MODE=enforce|warn|off`).
+- Server-side T3 Code integration design specification in `docs/T3_INTEGRATION_DESIGN.md` (virtual "Auto" provider, server-side `delegate_task` hook, native UI approval card).
+
+### Phase 6 — Quota Forecasting & Cost Calibration
+- Burn-rate exhaustion forecast, auto-calibrated `window_budget_usd` from observed `quota_delta`, dynamic high-risk reserve release near window reset (`reserve_release_hours`), and `actual_tokens` history blending (`src/forecast.ts`, `quota_forecast`, `test/forecast.test.ts`).
+
+### Phase 5 — Pilot & UX Improvements
+- `blocked` attempt outcome (SQLite schema v4): excludes external/technical blockers from model quality penalties while retaining cost accounting; recalibrated `window_budget_usd` pool budgets, lowered `uncertainty_penalty` (`0.15 → 0.06`), and added derived `swe_bench_pro` / `deepswe` scores for `gemini-4-neon`.
+- Provider availability fallback (`src/availability.ts`, `availability_fallback: true` for Antigravity) recovering models from fresh T3 snapshots, Antigravity hub, or `settings.json` when omitted from `available`.
+- `[dispatch:delegated]` prompt prefix to stop child threads from re-running routing and skewing coverage; explicit `log_outcome` reminder in `approve_executor`.
+- Redesigned visual approval card (`src/card.ts`) with highlighted top-1 block, alternatives table, quota status icons, and grouped warnings; anonymised prompt coverage counter (`hooks/user-prompt-submit.mjs` → `prompt-events.jsonl`, `src/coverage.ts`, `get_stats.coverage`).
+
+### Phases 0–4 — Foundation, Data Freshness & Real T3 Code Checks
 - Antigravity limits from the local Antigravity 2.0 hub: the new `usage_source: antigravity_hub` reads `~/.gemini/antigravity/daemon/hub_*.json` and calls `GetUserStatus` on `127.0.0.1` over HTTP with the hub's CSRF token. Per-model quotas are grouped into pools by label (`pools.*.usage_models`): Gemini (5 h), Argon (a week), Claude and GPT-OSS (5 h). Antigravity pools: `[antigravity_hub, t3_snapshot]`. Without a running Antigravity the source is "unavailable" with no warnings. Account data from the response is neither read nor stored.
 - Gemini 4 Neon (Antigravity, pool `google-ai-pro`, effort low…xhigh, $3/$15): Terminal-Bench 4.1 and Terminal-Bench-Science scores from Google's model card (`vendor`), Arena WebDev (`independent`).
 - `npm run update-data` understands `--help` and rejects unknown flags instead of running a full update that writes the YAML.

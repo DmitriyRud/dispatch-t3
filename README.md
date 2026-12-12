@@ -8,15 +8,28 @@
 
 At the start of every new task the agent describes it (type, size, risk, needs), calls `recommend_executor` and shows a card. You reply "ok", pick an alternative, or name your own option. Once approved, the task goes out through `delegate_task` with an explicit `providerInstanceId`, `model` and effort.
 
-```
-**Task:** bugfix · small · risk normal (threshold 0.75)
-**Recommended:** Claude Code · **Claude Opus 5.5** · effort **low** — fit 0.84 · ~24k tokens (~$0.15 API-equiv.) · Claude Pro quota: 62% → ~59%
-Why: minimal effort that clears threshold 0.75: low (fit 0.84); best fit among candidates.
+Example output from `npm run demo` (`Fix off-by-one in pagination`, without live quota or `available` list):
+
+````markdown
+#### 🎯 `bugfix` · `small` · risk `normal` (threshold `0.75`)
+
+> ### ★ 1. Claude Opus 5.5 · `low` *(Claude Code)*
+> **Fit `0.84`** · `~$0.15` (~24k tok) · ⚪ Claude Pro: unknown
+> - minimal effort that clears threshold 0.75: low (fit 0.84)
+> - best fit among candidates
+
 **Alternatives:**
-1. Claude Code · **Claude Sonnet 5.5** · effort **low** — fit 0.78 · ~24k tokens (~$0.08 API-equiv.) · Claude Pro quota: 62% → ~60%
-2. Codex · **GPT-6.2 Sol** · effort **medium** — fit 0.8 · ~40k tokens (~$0.13 API-equiv.) · ChatGPT Plus quota: unknown
-Reply "ok", an alternative's number, or your own option (model + effort).
-```
+| # | Model | Effort | Fit | Cost | Quota |
+|---|---|---|---|---|---|
+| **2** | Gemini 4 Neon *(Antigravity)* | `low` | 0.81 | ~$0.12 | ⚪ unknown |
+| **3** | Claude Sonnet 5.5 *(Claude Code)* | `low` | 0.78 | ~$0.08 | ⚪ unknown |
+
+⚠️ **Warnings:**
+- No `available` list from orchestrator_capabilities: candidates are unverified and T3 Code may be unable to run them.
+- Remaining quota unknown: Claude Pro, Google AI Pro (Antigravity). Report it with update_quota.
+
+**Your choice:** “ok” (#1) · `2` / `3` · own `model + effort`
+````
 
 > **Status: 0.1, advisor.** The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
 
@@ -34,13 +47,13 @@ Reply "ok", an alternative's number, or your own option (model + effort).
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Models out of the box (as of 2026-11-19)
+## Models out of the box (as of 2026-12-11)
 
 | T3 provider | Subscription | Models |
 |---|---|---|
-| Codex | ChatGPT Plus | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
+| Codex | ChatGPT Plus | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
 | Claude Code | Claude Pro | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 |
-| Antigravity | Google AI Pro (paid) | Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (a fallback route that spends the Google quota) |
+| Antigravity | Google AI Pro (paid) | Gemini 4 Neon, Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (a fallback route that spends the Google partner-model quota) |
 
 Disabled but described: GPT-6.1 Sol (replaced by 6.2 Sol), Claude Fable 5.2 (credits only on Pro), Gemini 4 Carbon (needs Ultra). Sources and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
@@ -60,7 +73,7 @@ npm run demo    # recommendations for a few typical tasks
 
 T3 Code runs agents through their native harnesses, so the MCP server is registered **in every provider** whose threads you will orchestrate from. Replace `/ABSOLUTE/PATH/TO` with the path to the repository everywhere.
 
-**Antigravity inside T3 Code** uses its own profile (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), not `~/.gemini`. So MCP servers from `~/.gemini/config/mcp_config.json` are not visible in T3 Code's Antigravity threads: the registration above is only needed for `agy` outside T3 Code. Orchestrating from Antigravity threads is not recommended anyway (see below). T3 Code reads Antigravity limits from the `antigravity-acp/acp_token.json` token in that same profile. The token should appear after signing in with Google in T3 Code settings, but agy 1.5.12 stores it in the Keychain rather than a file, and the snapshot then says "Sign in with Google to see Antigravity limits" (checked 2026-11-19). So the router reads Antigravity limits itself, from the local `agy --hub` (see [Where quota data comes from](#where-quota-data-comes-from)); if Antigravity is not running, use `update_quota`.
+**Antigravity inside T3 Code** uses its own profile (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), not `~/.gemini`. So MCP servers from `~/.gemini/config/mcp_config.json` are not visible in T3 Code's Antigravity threads: the registration above is only needed for `agy` outside T3 Code. Orchestrating from Antigravity threads is not recommended anyway (see below). For Antigravity limits, the router checks the local `agy --hub` first (`antigravity_hub`) and falls back to the T3 Code snapshot (`t3_snapshot`, supported in T3 Code v0.1.11+; older agy 1.5.12 setups without a token file fall back to `update_quota`, see [Where quota data comes from](#where-quota-data-comes-from)).
 
 **Node in `command`.** T3 Code starts agents with its own environment, and `node` on its `PATH` may be older than 22.18 (for example, nvm defaulting to Node 20): the server then fails to start and the `dispatch` tools simply do not appear. Put an absolute path to Node ≥ 22.18 in `command` (`nvm which 22.18`, or `which node` in the right environment). For Claude Code it is easier to register the server for all projects: `claude mcp add -s user dispatch -- /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts`.
 
@@ -76,7 +89,7 @@ Then:
 2. **Optional: Claude Code hooks.** [templates/claude/settings.json](templates/claude/settings.json) → `.claude/settings.json` (or globally in `~/.claude/settings.json`):
    - `UserPromptSubmit` (`hooks/user-prompt-submit.mjs`) reminds the agent about routing and appends an anonymised counter (no prompt text, with hashed session and directory; disable with `DISPATCH_HOOK_LOG=0`) to `prompt-events.jsonl` for the coverage metric in `get_stats`. It skips standalone replies in both English and Russian ("ok"/"ок", "yes"/"да", …).
    - `PreToolUse` (`hooks/pre-delegate-guard.mjs`, matcher `mcp__t3-code__delegate_task`, requires Node ≥ 22.18) enforces that `target` (`providerInstanceId`, `model`, `options`) matches a fresh approved attempt in `dispatch.db`, blocking inconsistent delegation and hidden escalation. Modes via `DISPATCH_GUARD_MODE`: `enforce` (default) | `warn` | `off`. T3 Code runs project and user Claude hooks.
-   - `PreToolUse` (`hooks/pre-tool-action-guard.mjs`, matcher `Bash|mcp__Claude_Browser__.*|mcp__claude-in-chrome__.*|preview_.*|mcp__t3-code__preview_.*|mcp__t3-code__tool_call`, requires Node ≥ 22.18) blocks unplanned side-effect actions inside a step (`start_process` server commands such as `npm run dev/start`, `node server`, `vite`, `next dev`, `browser_check` browser/preview tools, `publish`, `push`, `deploy`) unless the latest active approval in `dispatch.db` explicitly allowed them via `approve_executor(allow_actions: [...])` (empty by default). Modes via `DISPATCH_ACTION_GUARD_MODE`: `enforce` (default) | `warn` | `off`.
+   - `PreToolUse` (`hooks/pre-tool-action-guard.mjs`, matcher `Bash|mcp__Claude_Browser__.*|mcp__claude-in-chrome__.*|preview_.*|mcp__t3-code__preview_.*|mcp__t3-code__tool_call`, requires Node ≥ 22.18) blocks unplanned side-effect actions inside a step (`start_process` server commands such as `npm run dev/start`, `node server`, `vite`, `next dev`, `browser_check` browser/preview tools, `publish`, and `deploy`; `git push` is exempt) unless the latest active approval in `dispatch.db` explicitly allowed them via `approve_executor(allow_actions: [...])` (empty by default). Modes via `DISPATCH_ACTION_GUARD_MODE`: `enforce` (default) | `warn` | `off`.
 
    Run `node scripts/install-hooks.mjs` to print the Claude hook settings and the Codex and Antigravity MCP snippets with absolute paths. It prefers the nvm installation of Node 22.18.0 and otherwise uses the running Node if it is 22.18 or newer. Add `--write` to merge the hooks into `~/.claude/settings.json`. Copy the printed MCP snippets to the providers you use.
 
@@ -114,7 +127,7 @@ Everything lives in `config/router.yaml` and `config/benchmarks.yaml`. Changes a
 - `policy.quota_margin`: a margin added to the pool reserve for quota-estimate inaccuracy (`auto`, `manual`, `per_hour`, `max`).
 - `learning.mode`: `shadow | active` — whether your statistics affect the choice; `learning.expected_cost`: `off | shadow | active` — whether to rank by expected cost including possible escalation; `learning.bayesian` — parameters of the calibrated prior, pooling by `model × task type`, the scale of the residual `fit` shift and the recency half-life (`decay_half_life_days`); `learning.activation` — readiness thresholds for switching `learning.mode` to `active` (checked with `npm run eval-learning`; cleaning up old technical `failure` → `blocked`: `npm run cleanup-failures -- --apply`).
 - `quota_forecast`: a forecast of window exhaustion at the current burn rate (`lookback_hours`, `burn_pressure_multiplier`), gradual release of the reserve before the window resets (`reserve_release_hours`) and automatic calibration of `window_budget_usd` from real `quota_delta` values (`auto_budget`, `min_budget_samples`).
-- `quota_sync`: automatic quota reading (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` or a list (the first fresh reading wins); for `t3_snapshot`, `usage_instance` and the `usage_windows` window patterns; for `antigravity_hub`, the `usage_models` model-label patterns (the hub directory can be changed in `quota_sync.antigravity_daemon_dir`).
+- `quota_sync`: automatic quota reading (`enabled`, `max_age_minutes`, `timeout_ms`, `quota_source_divergence_pp` — warns when direct API and T3 Code snapshot readings diverge by more than 10 pp); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` or a list (the first fresh reading wins); for `t3_snapshot`, `usage_instance` and the `usage_windows` window patterns; for `antigravity_hub`, the `usage_models` model-label patterns (the hub directory can be changed in `quota_sync.antigravity_daemon_dir`).
 - `options_format`: `array` (`[{id, value}]`) or `object` (`{id: value}`), depending on what `delegate_task` accepts in your T3 Code version.
 
 Environment variables: `DISPATCH_CONFIG`, `DISPATCH_BENCHMARKS`, `DISPATCH_CATALOG` (the catalog overlay, `catalog.json` in the state directory by default, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-catalog-overlay)), `DISPATCH_STATE_DIR` (`~/.dispatch-t3` by default, where the `dispatch.db` database lives; old `state.json` and `log.jsonl` are migrated into it on first run and renamed to `*.migrated`). The old `ROUTER_*` names are still accepted. If `~/.dispatch-t3` does not exist yet but `~/.t3-executor-router` does, the old directory is used, so accumulated data is not lost.

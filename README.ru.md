@@ -4,21 +4,34 @@
 
 *Ранее `t3-executor-router`. Неофициальный проект, не связан с командой T3 Code.*
 
-> **Dispatch for T3 Code** (`dispatch-t3`) is an MCP server for [T3 Code](https://github.com/pingdotgg/t3code) that recommends **which provider, model and minimal reasoning effort** should handle a task, based on benchmarks, cost and remaining subscription quota, and asks the user to approve the choice.
+> **Dispatch for T3 Code** (`dispatch-t3`) — MCP-сервер для [T3 Code](https://github.com/pingdotgg/t3code), который рекомендует **провайдера, модель и минимальный reasoning effort** под каждую задачу на основе бенчмарков, стоимости и остатка лимитов подписок, и запрашивает подтверждение у пользователя.
 
 В начале каждой новой задачи агент описывает её (тип, размер, риск, что нужно), вызывает `recommend_executor` и показывает карточку. Вы отвечаете «ок», выбираете альтернативу или называете свой вариант. После одобрения задача уходит через `delegate_task` с явными `providerInstanceId`, `model` и effort.
 
-```
-**Задача:** bugfix · small · риск normal (порог 0.75)
-**Рекомендую:** Claude Code · **Claude Opus 5.5** · effort **low** — fit 0.84 · ~24k токенов (~$0.15 API-экв.) · лимит Claude Pro: 62% → ~59%
-Почему: минимальный effort, проходящий порог 0.75: low (fit 0.84); лучший fit среди кандидатов.
-**Альтернативы:**
-1. Claude Code · **Claude Sonnet 5.5** · effort **low** — fit 0.78 · ~24k токенов (~$0.08 API-экв.) · лимит Claude Pro: 62% → ~60%
-2. Codex · **GPT-6.2 Sol** · effort **medium** — fit 0.8 · ~40k токенов (~$0.13 API-экв.) · лимит ChatGPT Plus: неизвестен
-Ответьте «ок», номер альтернативы или свой вариант (модель + effort).
-```
+Пример карточки (задача `Fix off-by-one in pagination` из `npm run demo` при `language: ru`, без живых лимитов и списка `available`):
 
-> Карточка по умолчанию выводится на английском; для русской поставьте `language: ru` в `config/router.yaml`. Пример ниже на русском.
+````markdown
+#### 🎯 `bugfix` · `small` · риск `normal` (порог `0.75`)
+
+> ### ★ 1. Claude Opus 5.5 · `low` *(Claude Code)*
+> **Fit `0.84`** · `~$0.15` (~24k ток.) · ⚪ Claude Pro: неизвестен
+> - минимальный effort, проходящий порог 0.75: low (fit 0.84)
+> - лучший fit среди кандидатов
+
+**Альтернативы:**
+| # | Модель | Effort | Fit | Цена | Лимит |
+|---|---|---|---|---|---|
+| **2** | Gemini 4 Neon *(Antigravity)* | `low` | 0.81 | ~$0.12 | ⚪ неизвестен |
+| **3** | Claude Sonnet 5.5 *(Claude Code)* | `low` | 0.78 | ~$0.08 | ⚪ неизвестен |
+
+⚠️ **Предупреждения:**
+- Список доступных моделей (available из orchestrator_capabilities) не передан: кандидаты не проверены, T3 Code может не запустить их.
+- Остаток лимита неизвестен: Claude Pro, Google AI Pro (Antigravity). Сообщите его через update_quota для точного выбора.
+
+**Ваш выбор:** «ок» (№1) · `2` / `3` · своя `модель + effort`
+````
+
+> Карточка по умолчанию выводится на английском; для русской поставьте `language: ru` в `config/router.yaml` или передайте `language: "ru"` в `recommend_executor`. Пример выше показан в русском варианте.
 
 > **Статус: 0.1, рекомендатель.** Роутер только советует. Вызовет ли агент инструмент, зависит от инструкций и модели. Принудительный роутинг внутри T3 Code — в [ROADMAP](docs/ROADMAP.md).
 
@@ -36,13 +49,13 @@
 
 Подробно: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Модели из коробки (на 19.11.2026)
+## Модели из коробки (на 11.12.2026)
 
 | T3-провайдер | Подписка | Модели |
 |---|---|---|
-| Codex | ChatGPT Plus | GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
+| Codex | ChatGPT Plus | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
 | Claude Code | Claude Pro | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 |
-| Antigravity | Google AI Pro (платный) | Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (как запасной путь, расходует лимит Google) |
+| Antigravity | Google AI Pro (платный) | Gemini 4 Neon, Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (как запасной путь, расходует партнёрский лимит Google) |
 
 Выключены, но описаны: GPT-6.1 Sol (заменён 6.2 Sol), Claude Fable 5.2 (на Pro только за credits), Gemini 4 Carbon (нужен Ultra). Источники и оговорки: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
@@ -62,7 +75,7 @@ npm run demo    # рекомендации для нескольких типо�
 
 T3 Code запускает агентов через их родные харнессы, поэтому MCP-сервер регистрируется **в каждом провайдере**, из треда которого вы будете оркестрировать. Везде замените `/ABSOLUTE/PATH/TO` на путь к репозиторию.
 
-**Antigravity внутри T3 Code** работает со своим профилем (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), а не с `~/.gemini`. Поэтому MCP-серверы из `~/.gemini/config/mcp_config.json` в Antigravity-тредах T3 Code не видны: регистрация выше нужна только для `agy` вне T3 Code. Оркестрировать из Antigravity-тредов и так не рекомендуется (см. ниже). Лимиты Antigravity T3 Code читает по токену `antigravity-acp/acp_token.json` в том же профиле. Токен должен появляться после входа через Google в настройках T3 Code, но agy 1.5.12 сохраняет его в Keychain, а не в файл, и тогда в снимке «Sign in with Google to see Antigravity limits» (проверено 2026-11-19). Поэтому роутер читает лимиты Antigravity сам, из локального хаба `agy --hub` (см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)); если Antigravity не запущен — `update_quota`.
+**Antigravity внутри T3 Code** работает со своим профилем (`GEMINI_HOME` = `~/.t3/userdata/providers/antigravity/<hash>`), а не с `~/.gemini`. Поэтому MCP-серверы из `~/.gemini/config/mcp_config.json` в Antigravity-тредах T3 Code не видны: регистрация выше нужна только для `agy` вне T3 Code. Оркестрировать из Antigravity-тредов и так не рекомендуется (см. ниже). Лимиты Antigravity роутер сначала читает из локального хаба `agy --hub` (`antigravity_hub`), а при его отсутствии — из снимка T3 Code (`t3_snapshot`, поддерживается в T3 Code v0.1.11+; в старых установках agy 1.5.12 без файла токена используется `update_quota`, см. [«Откуда берутся данные о лимитах»](#откуда-берутся-данные-о-лимитах)).
 
 **Node в `command`.** T3 Code запускает агентов со своим окружением, и `node` в его `PATH` может быть старше 22.18 (например, nvm по умолчанию на Node 20): тогда сервер не стартует и инструменты `dispatch` просто не появятся. Укажите в `command` абсолютный путь к Node ≥ 22.18 (`nvm which 22.18` или `which node` в нужном окружении). Для Claude Code удобнее подключить сервер для всех проектов: `claude mcp add -s user dispatch -- /path/to/node22/bin/node /ABSOLUTE/PATH/TO/dispatch-t3/src/index.ts`.
 
@@ -78,7 +91,7 @@ T3 Code запускает агентов через их родные харн�
 2. **Опционально: хуки для Claude Code.** [templates/claude/settings.json](templates/claude/settings.json) → `.claude/settings.json` (или глобально в `~/.claude/settings.json`):
    - `UserPromptSubmit` (`hooks/user-prompt-submit.mjs`) — напоминает агенту о роутинге и дописывает обезличенный счётчик (без текста промпта, с хешами сессии и каталога; отключается через `DISPATCH_HOOK_LOG=0`) в `prompt-events.jsonl` для метрики охвата в `get_stats`. Пропускает отдельные ответы и по-русски, и по-английски («ок»/ok, «да»/yes и т. д.).
    - `PreToolUse` (`hooks/pre-delegate-guard.mjs`, матчер `mcp__t3-code__delegate_task`, требует Node ≥ 22.18) — принудительно проверяет, что `target` (`providerInstanceId`, `model`, `options`) совпадает со свежей одобренной попыткой в `dispatch.db`, блокируя несогласованное делегирование и скрытую эскалацию. Режимы через `DISPATCH_GUARD_MODE`: `enforce` (по умолчанию) | `warn` | `off`. T3 Code выполняет проектные и пользовательские хуки Claude.
-   - `PreToolUse` (`hooks/pre-tool-action-guard.mjs`, матчер `Bash|mcp__Claude_Browser__.*|mcp__claude-in-chrome__.*|preview_.*|mcp__t3-code__preview_.*|mcp__t3-code__tool_call`, требует Node ≥ 22.18) — блокирует незапланированные действия внутри шага (`start_process` — запуск серверов вроде `npm run dev/start`, `node server`, `vite`, `next dev`, `browser_check` — инструменты браузера и `preview_*`, а также `publish`, `push`, `deploy`), если текущее активное одобрение в `dispatch.db` не разрешило их явно через `approve_executor(allow_actions: [...])` (по умолчанию пусто). Режимы через `DISPATCH_ACTION_GUARD_MODE`: `enforce` (по умолчанию) | `warn` | `off`.
+   - `PreToolUse` (`hooks/pre-tool-action-guard.mjs`, матчер `Bash|mcp__Claude_Browser__.*|mcp__claude-in-chrome__.*|preview_.*|mcp__t3-code__preview_.*|mcp__t3-code__tool_call`, требует Node ≥ 22.18) — блокирует незапланированные действия внутри шага (`start_process` — запуск серверов вроде `npm run dev/start`, `node server`, `vite`, `next dev`, `browser_check` — инструменты браузера и `preview_*`, а также `publish` и `deploy`; `git push` не блокируется), если текущее активное одобрение в `dispatch.db` не разрешило их явно через `approve_executor(allow_actions: [...])` (по умолчанию пусто). Режимы через `DISPATCH_ACTION_GUARD_MODE`: `enforce` (по умолчанию) | `warn` | `off`.
 
    Запустите `node scripts/install-hooks.mjs`, чтобы получить настройки хуков Claude и фрагменты MCP для Codex и Antigravity с абсолютными путями. Скрипт ищет Node 22.18.0 в nvm, затем проверяет версию запустившего его Node (нужен 22.18 или новее). С флагом `--write` скрипт добавит хуки в `~/.claude/settings.json`. Выведенные фрагменты MCP можно скопировать в настройки нужных провайдеров.
 
@@ -116,7 +129,7 @@ T3 Code запускает агентов через их родные харн�
 - `policy.quota_margin`: запас к резерву пула на неточность оценки остатка (`auto`, `manual`, `per_hour`, `max`).
 - `learning.mode`: `shadow | active` — влияет ли ваша статистика на выбор; `learning.expected_cost`: `off | shadow | active` — ранжировать ли по ожидаемой стоимости с учётом возможной эскалации; `learning.bayesian` — параметры калиброванного приора, пулинга по `модель × тип задачи`, масштаба остаточного сдвига `fit` и полураспада по давности (`decay_half_life_days`); `learning.activation` — пороги готовности для перевода `learning.mode` в `active` (проверяются командой `npm run eval-learning`; очистка старых технических `failure` → `blocked` — `npm run cleanup-failures -- --apply`).
 - `quota_forecast`: прогноз исчерпания окна по текущему темпу расхода (`lookback_hours`, `burn_pressure_multiplier`), постепенное освобождение резерва перед сбросом окна (`reserve_release_hours`) и автокалибровка `window_budget_usd` по реальным `quota_delta` (`auto_budget`, `min_budget_samples`).
-- `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` или список (первое свежее показание); для `t3_snapshot` — `usage_instance` и шаблоны окон `usage_windows`, для `antigravity_hub` — шаблоны меток моделей `usage_models` (каталог хаба меняется в `quota_sync.antigravity_daemon_dir`).
+- `quota_sync`: автоматическое чтение лимитов (`enabled`, `max_age_minutes`, `timeout_ms`, `quota_source_divergence_pp` — предупреждает, если прямой API и снимок T3 Code расходятся больше чем на 10 п. п.); `pools.*.usage_source`: `claude_code | codex | t3_snapshot | antigravity_hub | none` или список (первое свежее показание); для `t3_snapshot` — `usage_instance` и шаблоны окон `usage_windows`, для `antigravity_hub` — шаблоны меток моделей `usage_models` (каталог хаба меняется в `quota_sync.antigravity_daemon_dir`).
 - `options_format`: `array` (`[{id, value}]`) или `object` (`{id: value}`), в зависимости от того, что принимает `delegate_task` в вашей версии T3 Code.
 
 Переменные окружения: `DISPATCH_CONFIG`, `DISPATCH_BENCHMARKS`, `DISPATCH_CATALOG` (каталог-оверлей, по умолчанию `catalog.json` в каталоге состояния, см. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#8-catalog-overlay)), `DISPATCH_STATE_DIR` (по умолчанию `~/.dispatch-t3`, там лежит база `dispatch.db`; старые `state.json` и `log.jsonl` при первом запуске переносятся в неё и переименовываются в `*.migrated`). Старые имена `ROUTER_*` по-прежнему принимаются. Если `~/.dispatch-t3` ещё нет, а `~/.t3-executor-router` есть, используется старый каталог, так что накопленные данные не теряются.
