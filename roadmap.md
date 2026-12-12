@@ -2,7 +2,7 @@
 
 A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is exempt from step approval. The hook reminder exempts manual local service starts, and the action guard supports project-specific dev commands. GPT-6.3 Astra is staged pending T3 Code availability. After phase 9 the source of the Usage-tab tokens in T3 Code was checked (pingdotgg/t3code: tokens come from the providers' transcript files; the thread→session link in the T3 Code database is confirmed for Claude, the session→transcript link is not confirmed). The `actual_tokens` branch is on hold and the field stays empty.
+**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is exempt from step approval. The hook reminder exempts manual local service starts, and the action guard supports project-specific dev commands. GPT-6.3 Astra is enabled in `config/router.yaml` (it appears in the T3 Code Codex snapshot since 2026-12-11). After phase 9 the source of the Usage-tab tokens in T3 Code was checked (pingdotgg/t3code: tokens come from the providers' transcript files; the thread→session link in the T3 Code database is confirmed for Claude, the session→transcript link is not confirmed). The `actual_tokens` branch is on hold and the field stays empty.
 
 > The IDs used below (P1–P4, U1–U5, D1–D9, L1–L4, O1–O3) were Cyrillic letters (П, У, Д, Л, О) in the original Russian plan. The session log at the end is kept in Russian as history and still uses the Cyrillic forms.
 
@@ -15,7 +15,7 @@ A live work plan with current status, so that work can continue in new sessions.
 - **Local documents outside git:** `autopilot.md` (problem statement, risks, MVP success criteria) and `audit.md` (the pre-pilot audit of 2026-11-19). Both exist only in the local folder and are excluded in `.gitignore`. All audit findings are carried over below.
 - **Rules for agents:** the root has `AGENTS.md` (language, git, personal data, Node). Codex and Antigravity read it; Claude Code sees the same rules through its memory.
 - **Language:** the project is now in English (phase 9). `README.ru.md` is the Russian README; the approval card is English by default with Russian (`language: ru`) as an option; the session log below stays in Russian as history. Communication with the user and `AGENTS.md` remain in Russian.
-- **Environment:** Node ≥ 22.18. The version is set in `.nvmrc`; switch like this: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Full check: `npm run check` (typecheck, validate, tests; currently 247 tests pass).
+- **Environment:** Node ≥ 22.18. The version is set in `.nvmrc`; switch like this: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Full check: `npm run check` (typecheck, validate, tests; currently 249 tests pass).
 
 ## Phases
 
@@ -253,7 +253,7 @@ Done after the pilot, when the documentation settled.
 - [x] Keep the Russian version of the README as `README.ru.md` (decided 2026-11-19). A language switcher (`English | Русский`) at the top of both files. When the README changes, update both versions; the rule is described in `CONTRIBUTING.md`.
 - [x] Check: a Cyrillic search over the repository (`grep -rlP "[а-яА-ЯёЁ]"`) finds only the intentional places and `README.ru.md`.
 - [x] Automatic card language (`language: auto`): optional `language` parameter (`en | ru | auto`) in `recommend_executor`, `en | ru | auto` in `config/router.yaml` (default `en`, `auto` falls back to `en`), `resolveLanguage` in `src/card.ts` (shared by `src/router.ts` and `src/availability.ts`), agent instructions (`skills/dispatch/SKILL.md`, `templates/AGENTS.md`, `hooks/user-prompt-submit.mjs`), tests and docs.
-- [x] Stage GPT-6.3 Astra in the disabled catalog with published prices, effort levels and scores.
+- [x] Stage GPT-6.3 Astra in the catalog with published prices, effort levels and scores (it was staged as disabled first and enabled on 2026-12-11, when the T3 Code Codex snapshot listed it).
 - [x] Post-phase 9: verify `current` against `thread_state` (`t3_thread_read`): mismatch disables `same_as_current` and warns, no thread data gives a "not verified" warning (`src/router.ts`, `src/card.ts`, `src/approval.ts`, `test/current-check.test.ts`, `docs/ARCHITECTURE.md`, both READMEs).
 - [x] Post-phase 9: close the `current` accounting gap: `same_as_current` only for a `verified` current (`unverified` → false plus a warning, `approve_executor` `confirm_current` to confirm), `orchestrator_tokens` are recorded only for `verified`, the `can_orchestrate` warning marks an unverified current (`src/router.ts`, `src/approval.ts`, `src/index.ts`, `src/card.ts`, `test/current-check.test.ts`, `docs/ARCHITECTURE.md`, both READMEs).
 
