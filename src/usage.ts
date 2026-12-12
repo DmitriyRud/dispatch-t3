@@ -23,6 +23,8 @@ export interface UsageSnapshot {
   /** When the numbers were observed (now for API calls, event time for Codex session logs). */
   observed_at: string;
   source: "claude-api" | "codex-api" | "codex-sessions" | "t3-snapshot" | "antigravity-hub";
+  /** Set when a direct API reading and the T3 Code snapshot disagree on a window by more than the threshold. */
+  divergence?: string;
 }
 
 export interface UsageDeps {
@@ -400,7 +402,10 @@ export async function fetchPoolUsage(cfg: RouterConfig, pool: PoolConfig, deps: 
   for (const source of pool.usage_sources.filter((s) => s !== "none")) {
     try {
       const snap = await fetchUsage(source, deps, { cfg, pool });
-      if (deps.now().getTime() - Date.parse(snap.observed_at) <= freshMs) return snap;
+      if (deps.now().getTime() - Date.parse(snap.observed_at) <= freshMs) {
+        const divergence = API_SOURCES.has(source) ? snapshotDivergence(cfg, pool, deps, snap) : undefined;
+        return divergence ? { ...snap, divergence } : snap;
+      }
       if (!best || snap.observed_at > best.observed_at) best = snap;
     } catch (e) {
       errors.push(`${source}: ${(e as Error).message}`);
@@ -410,6 +415,35 @@ export async function fetchPoolUsage(cfg: RouterConfig, pool: PoolConfig, deps: 
   if (best) return best;
   const message = errors.length > 1 ? errors.join("; ") : (errors[0]?.replace(/^[a-z_0-9]+: /, "") ?? "no usage source");
   throw unavailable && unavailable === errors.length ? new SourceUnavailable(message) : new Error(message);
+}
+
+const API_SOURCES = new Set<UsageSource>(["claude_code", "codex"]);
+
+/**
+ * Compares windows of the same name in a direct API reading and the pool's T3 Code snapshot. Returns a warning when
+ * any differs by more than `quota_sync.quota_source_divergence_pp` percentage points; nothing when there is no snapshot.
+ */
+export function windowDivergence(api: UsageWindow[], snapshot: UsageWindow[], thresholdPp: number): string[] {
+  const out: string[] = [];
+  for (const a of api) {
+    const b = snapshot.find((w) => w.name === a.name);
+    if (!b) continue;
+    const diff = Math.abs(a.used - b.used) * 100;
+    if (diff > thresholdPp) out.push(`${a.name}: API ${Math.round(a.used * 100)}% used vs T3 Code snapshot ${Math.round(b.used * 100)}%`);
+  }
+  return out;
+}
+
+function snapshotDivergence(cfg: RouterConfig, pool: PoolConfig, deps: UsageDeps, api: UsageSnapshot): string | undefined {
+  if (!pool.usage_sources.includes("t3_snapshot")) return undefined;
+  let snap: UsageSnapshot;
+  try {
+    snap = readT3SnapshotUsage(cfg, pool, deps);
+  } catch {
+    return undefined;
+  }
+  const diffs = windowDivergence(api.windows, snap.windows, cfg.quota_sync.quota_source_divergence_pp);
+  return diffs.length ? `Quota sources for ${pool.key} disagree by more than ${cfg.quota_sync.quota_source_divergence_pp} pp (${diffs.join("; ")}); using ${api.source}.` : undefined;
 }
 
 /** Remaining share of a pool = 1 − usage of its tightest window that has not reset yet. */
@@ -426,6 +460,8 @@ export interface SyncResult {
   /** unavailable = every source is switched off (e.g. the instance is disabled in T3 Code); not a warning. */
   status: "updated" | "fresh" | "skipped_recent_failure" | "stale_ignored" | "unavailable" | "error";
   error?: string;
+  /** API and T3 Code snapshot readings disagree beyond quota_sync.quota_source_divergence_pp. */
+  warning?: string;
   state?: PoolState;
 }
 
@@ -467,10 +503,11 @@ export async function syncPools(cfg: RouterConfig, store: Store, opts: { force?:
         const snap = await fetchPoolUsage(cfg, p, deps, maxAgeMs);
         // A reading older than what we already have (e.g. a manual update_quota) must not overwrite it, and the same
         // reading again (a T3 Code snapshot not re-checked since) must not reset the spend counted after it.
+        const warning = snap.divergence ? { warning: snap.divergence } : {};
         if (s.reported_at && (snap.observed_at < s.reported_at || (snap.observed_at === s.reported_at && snap.source === s.source))) {
-          return { pool: p.key, source, status: "stale_ignored", state: store.updatePool(p.key, { sync_attempt_at: now.toISOString(), sync_error: undefined }) };
+          return { pool: p.key, source, status: "stale_ignored", ...warning, state: store.updatePool(p.key, { sync_attempt_at: now.toISOString(), sync_error: undefined }) };
         }
-        return { pool: p.key, source, status: "updated", state: store.updatePool(p.key, snapshotPatch(snap, now)) };
+        return { pool: p.key, source, status: "updated", ...warning, state: store.updatePool(p.key, snapshotPatch(snap, now)) };
       } catch (e) {
         const error = (e as Error).message;
         store.updatePool(p.key, { sync_attempt_at: now.toISOString(), sync_error: error });

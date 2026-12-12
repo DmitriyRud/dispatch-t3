@@ -194,6 +194,7 @@ export function buildConfig(raw: any, bench: any, catalog: LoadedCatalog = readC
       enabled: raw.quota_sync?.enabled ?? true,
       max_age_minutes: raw.quota_sync?.max_age_minutes ?? 5,
       timeout_ms: raw.quota_sync?.timeout_ms ?? 4000,
+      quota_source_divergence_pp: raw.quota_sync?.quota_source_divergence_pp ?? 10,
       ...(raw.quota_sync?.antigravity_daemon_dir ? { antigravity_daemon_dir: String(raw.quota_sync.antigravity_daemon_dir) } : {}),
     },
     catalog_refresh: {

@@ -21,6 +21,9 @@ quota_sync:
   enabled: true
   max_age_minutes: 5
   timeout_ms: 4000
+  # Warn when a direct API reading (claude_code/codex) and the T3 Code snapshot differ on the same window by more
+  # than this many percentage points; the API value is still used. No warning when either source is missing.
+  quota_source_divergence_pp: 10
   # antigravity_daemon_dir: ~/.gemini/antigravity/daemon   # where `agy --hub` writes hub_<port>.json (usage_source antigravity_hub)
 
 # Catalog overlay (~/.dispatch-t3/catalog.json): prices from LiteLLM / OpenRouter, models and effort levels from

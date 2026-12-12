@@ -42,7 +42,10 @@ async function autoSync(c: RouterConfig): Promise<SyncResult[]> {
   }
 }
 const syncWarnings = (results: SyncResult[]) =>
-  results.filter((r) => r.status === "error").map((r) => `Quota sync for ${r.pool} (${r.source}) failed: ${r.error}`);
+  results.flatMap((r) => [
+    ...(r.status === "error" ? [`Quota sync for ${r.pool} (${r.source}) failed: ${r.error}`] : []),
+    ...(r.warning ? [r.warning] : []),
+  ]);
 
 const server = new McpServer({ name: "dispatch-t3", version: VERSION });
 

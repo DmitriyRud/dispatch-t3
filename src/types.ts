@@ -236,7 +236,7 @@ export interface RouterConfig {
   options_format: "array" | "object";
   data_stale_after_days: number;
   /** Automatic quota reading for pools with a usage_source. */
-  quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number; antigravity_daemon_dir?: string };
+  quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number; quota_source_divergence_pp: number; antigravity_daemon_dir?: string };
   /** D5: background catalog refresh from recommend_executor / router_status (see src/autorefresh.ts). */
   catalog_refresh: {
     enabled: boolean;
