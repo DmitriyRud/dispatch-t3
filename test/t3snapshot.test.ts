@@ -28,8 +28,19 @@ before(async () => {
   cfg = await loadConfig({ catalog: null });
 });
 
-const select = (id: string, values: string[], extra = {}) => ({ id, label: id, type: "select", options: values.map((v) => ({ id: v, label: v })), ...extra });
-const agModel = (slug: string, name: string, options: unknown[] = []) => ({ slug, name, isCustom: false, capabilities: { optionDescriptors: options } });
+const select = (id: string, values: string[], extra = {}) => ({
+  id,
+  label: id,
+  type: "select",
+  options: values.map((v) => ({ id: v, label: v })),
+  ...extra,
+});
+const agModel = (slug: string, name: string, options: unknown[] = []) => ({
+  slug,
+  name,
+  isCustom: false,
+  capabilities: { optionDescriptors: options },
+});
 const ANTIGRAVITY_ENABLED = {
   ...fixture("antigravity"),
   enabled: true,
@@ -37,7 +48,9 @@ const ANTIGRAVITY_ENABLED = {
   status: "ready",
   checkedAt: "2026-11-20T07:00:00.000Z",
   models: [
-    agModel("gemini-4-argon", "Gemini 4 Argon", [select("thought_level", ["low", "medium", "high"], { role: "reasoning" })]),
+    agModel("gemini-4-argon", "Gemini 4 Argon", [
+      select("thought_level", ["low", "medium", "high"], { role: "reasoning" }),
+    ]),
     agModel("gemini-3.8-flash", "Gemini 3.8 Flash"),
     agModel("gemini-3.8-flash-high", "Gemini 3.8 Flash (High)"),
     agModel("gemini-3.8-flash-medium", "Gemini 3.8 Flash (Medium)"),
@@ -51,7 +64,8 @@ function t3home(snapshots: Record<string, unknown>): { home: string; t3: string 
   const home = mkdtempSync(join(tmpdir(), "dispatch-t3snap-"));
   const t3 = join(home, "t3");
   mkdirSync(join(t3, "caches"), { recursive: true });
-  for (const [name, body] of Object.entries(snapshots)) writeFileSync(join(t3, "caches", `${name}.json`), JSON.stringify(body));
+  for (const [name, body] of Object.entries(snapshots))
+    writeFileSync(join(t3, "caches", `${name}.json`), JSON.stringify(body));
   return { home, t3 };
 }
 
@@ -77,42 +91,75 @@ describe("D8: parsing T3 Code snapshots", () => {
       default: "medium",
       promptInjected: ["ultrathink"],
     });
-    assert.deepEqual(opus.options.map((o) => o.id), ["effort", "ultracode", "fastMode"]);
+    assert.deepEqual(
+      opus.options.map((o) => o.id),
+      ["effort", "ultracode", "fastMode"],
+    );
   });
 
   it("rejects files it does not understand", () => {
     assert.throws(() => parseT3Snapshot([]), /not a JSON object/);
     assert.throws(() => parseT3Snapshot({ models: [] }), /no instanceId/);
     assert.throws(() => parseT3Snapshot({ instanceId: "x", driver: "y", checkedAt: "soon", models: [] }), /checkedAt/);
-    assert.throws(() => parseT3Snapshot({ instanceId: "x", driver: "y", checkedAt: "2026-11-19T00:00:00Z", models: {} }), /models/);
+    assert.throws(
+      () => parseT3Snapshot({ instanceId: "x", driver: "y", checkedAt: "2026-11-19T00:00:00Z", models: {} }),
+      /models/,
+    );
   });
 
   it("Claude: ultrathink is a prompt keyword and is refused explicitly; boolean options are not effort", () => {
     const a = analyseSnapshot(parseT3Snapshot(fixture("claudeAgent")), cfg.providers.claude);
     const opus = a.models.find((m) => m.slug === "claude-opus-5-5")!;
     assert.deepEqual(opus.efforts, ["low", "medium", "high", "xhigh", "max"]);
-    assert.deepEqual(opus.refused, [{ value: "ultrathink", reason: "prompt keyword injected by T3 Code, not an effort level" }]);
+    assert.deepEqual(opus.refused, [
+      { value: "ultrathink", reason: "prompt keyword injected by T3 Code, not an effort level" },
+    ]);
     assert.equal(opus.label, "Claude Opus 5.5");
     // claude-opus-4-6 has no xhigh; claude-haiku-4-5 only has a boolean `thinking` option.
     assert.deepEqual(a.models.find((m) => m.slug === "claude-opus-4-6")!.efforts, ["low", "medium", "high", "max"]);
     assert.deepEqual(a.models.find((m) => m.slug === "claude-haiku-4-5")!.efforts, []);
     assert.deepEqual(a.effortOptionIds, ["effort"]);
-    assert.deepEqual(effortMismatches("claudeAgent", { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues }, cfg.providers.claude), []);
+    assert.deepEqual(
+      effortMismatches(
+        "claudeAgent",
+        { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues },
+        cfg.providers.claude,
+      ),
+      [],
+    );
   });
 
   it("Codex: reasoningEffort with ultra, matches providers.codex", () => {
     const a = analyseSnapshot(parseT3Snapshot(fixture("codex")), cfg.providers.codex);
-    assert.deepEqual(a.models.find((m) => m.slug === "gpt-6.2-sol")!.efforts, ["low", "medium", "high", "xhigh", "max", "ultra"]);
+    assert.deepEqual(a.models.find((m) => m.slug === "gpt-6.2-sol")!.efforts, [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+    ]);
     assert.deepEqual(a.models.find((m) => m.slug === "gpt-6-luna")!.efforts, ["low", "medium", "high", "xhigh", "max"]);
     assert.deepEqual(a.effortOptionIds, ["reasoningEffort"]);
-    assert.deepEqual(effortMismatches("codex", { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues }, cfg.providers.codex), []);
+    assert.deepEqual(
+      effortMismatches(
+        "codex",
+        { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues },
+        cfg.providers.codex,
+      ),
+      [],
+    );
   });
 
   it("Antigravity: -high/-medium/-low slugs become efforts of the base model with a slug per level", () => {
     const a = analyseSnapshot(parseT3Snapshot(ANTIGRAVITY_ENABLED), cfg.providers.antigravity);
     const flash = a.models.find((m) => m.slug === "gemini-3.8-flash")!;
     assert.deepEqual(flash.efforts, ["low", "medium", "high"]);
-    assert.deepEqual(flash.effortSlugs, { high: "gemini-3.8-flash-high", medium: "gemini-3.8-flash-medium", low: "gemini-3.8-flash-low" });
+    assert.deepEqual(flash.effortSlugs, {
+      high: "gemini-3.8-flash-high",
+      medium: "gemini-3.8-flash-medium",
+      low: "gemini-3.8-flash-low",
+    });
     assert.ok(!a.models.some((m) => m.slug === "gemini-3.8-flash-high"));
     assert.deepEqual(a.models.find((m) => m.slug === "gemini-4-argon")!.efforts, ["low", "medium", "high"]);
     // A lone suffixed slug is a model name, not an effort family.
@@ -127,28 +174,52 @@ describe("D8: parsing T3 Code snapshots", () => {
     assert.deepEqual(eff("gemini-4-argon"), ["low", "medium", "high"]);
     assert.deepEqual(eff("gemini-3.8-flash"), ["low", "medium", "high"]);
     assert.deepEqual(eff("claude-opus-5-5"), ["low", "medium", "high"]);
-    assert.deepEqual(effortMismatches("antigravity", { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues }, cfg.providers.antigravity), []);
+    assert.deepEqual(
+      effortMismatches(
+        "antigravity",
+        { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues },
+        cfg.providers.antigravity,
+      ),
+      [],
+    );
   });
 
   it("an option marked role: reasoning is the effort control whatever its id, and a renamed id is reported", () => {
-    const snap = { ...ANTIGRAVITY_ENABLED, models: [agModel("gemini-4-argon", "Gemini 4 Argon", [select("depth", ["low", "high"], { role: "reasoning" })])] };
+    const snap = {
+      ...ANTIGRAVITY_ENABLED,
+      models: [agModel("gemini-4-argon", "Gemini 4 Argon", [select("depth", ["low", "high"], { role: "reasoning" })])],
+    };
     const a = analyseSnapshot(parseT3Snapshot(snap), cfg.providers.antigravity);
     assert.deepEqual(a.models[0].efforts, ["low", "high"]);
     assert.deepEqual(a.effortOptionIds, ["depth"]);
-    const w = effortMismatches("antigravity", { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues }, cfg.providers.antigravity);
-    assert.ok(w.some((x) => x.includes("uses 'depth'")), w.join("; "));
+    const w = effortMismatches(
+      "antigravity",
+      { effort_option_ids: a.effortOptionIds, effort_values: a.effortValues },
+      cfg.providers.antigravity,
+    );
+    assert.ok(
+      w.some((x) => x.includes("uses 'depth'")),
+      w.join("; "),
+    );
   });
 
   it("maps provider values through effort_values and refuses unknown ones", () => {
     const m = mapEffortValues(["Low", "extra", "medium"], [], { effort_values: { low: "Low", xhigh: "extra" } });
     assert.deepEqual(m.efforts, ["low", "medium", "xhigh"]);
-    assert.deepEqual(mapEffortValues(["turbo"], [], { effort_values: {} }).refused, [{ value: "turbo", reason: "unknown effort value" }]);
+    assert.deepEqual(mapEffortValues(["turbo"], [], { effort_values: {} }).refused, [
+      { value: "turbo", reason: "unknown effort value" },
+    ]);
   });
 });
 
 describe("D8: refresh from snapshots", () => {
   it("writes <instanceId>/<slug> efforts and labels with source t3-snapshot and the checkedAt date", async () => {
-    const { home, t3 } = t3home({ claudeAgent: fixture("claudeAgent"), codex: fixture("codex"), antigravity: fixture("antigravity"), cursor: { instanceId: "cursor", driver: "cursor", checkedAt: "2026-11-19T00:00:00Z", models: [] } });
+    const { home, t3 } = t3home({
+      claudeAgent: fixture("claudeAgent"),
+      codex: fixture("codex"),
+      antigravity: fixture("antigravity"),
+      cursor: { instanceId: "cursor", driver: "cursor", checkedAt: "2026-11-19T00:00:00Z", models: [] },
+    });
     const path = join(home, "catalog.json");
     const report = await refreshCatalog(cfg, path, deps(home, t3));
     const cat = readCatalog(path).catalog;
@@ -159,7 +230,14 @@ describe("D8: refresh from snapshots", () => {
       note: "not effort levels: ultrathink (prompt keyword injected by T3 Code, not an effort level)",
     });
     assert.equal(cat.models["codex/gpt-6.2-sol"].label?.value, "GPT-6.2-Sol");
-    assert.deepEqual(cat.models["codex/gpt-6.1-terra"].efforts?.value, ["low", "medium", "high", "xhigh", "max", "ultra"]);
+    assert.deepEqual(cat.models["codex/gpt-6.1-terra"].efforts?.value, [
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+    ]);
     assert.deepEqual(cat.instances?.codex, {
       driver: "codex",
       label: "Codex",
@@ -177,7 +255,9 @@ describe("D8: refresh from snapshots", () => {
     assert.equal(cat.instances?.antigravity, undefined);
     assert.ok(!report.sources.some((s) => s.source.includes("cursor")));
     assert.deepEqual(
-      report.sources.filter((s) => s.source.startsWith("t3-snapshot")).map((s) => `${s.source}:${s.status}:${s.entries}`),
+      report.sources
+        .filter((s) => s.source.startsWith("t3-snapshot"))
+        .map((s) => `${s.source}:${s.status}:${s.entries}`),
       ["t3-snapshot:antigravity:ok:0", "t3-snapshot:claudeAgent:ok:14", "t3-snapshot:codex:ok:11"],
     );
   });
@@ -246,14 +326,23 @@ describe("D8: refresh from snapshots", () => {
     r.providers.claude.effort_option_id = "reasoning";
     r.providers.claude.effort_values = { low: "low", medium: "medium", high: "high", max: "maximum" };
     const w = buildConfig(r, BENCH, readCatalog(path), now).catalog.warnings;
-    assert.ok(w.some((x) => /providers\.claude\.effort_option_id is 'reasoning', T3 Code snapshot 'claudeAgent' uses 'effort'/.test(x)));
+    assert.ok(
+      w.some((x) =>
+        /providers\.claude\.effort_option_id is 'reasoning', T3 Code snapshot 'claudeAgent' uses 'effort'/.test(x),
+      ),
+    );
     assert.ok(w.some((x) => /providers\.claude\.effort_values not offered .*max: maximum/.test(x)));
     assert.ok(w.some((x) => /offers effort values missing in providers\.claude\.effort_values: xhigh, max/.test(x)));
   });
 });
 
 describe("D8: instances from snapshots", () => {
-  const work = (groupKey: string) => ({ ...fixture("claudeAgent"), instanceId: "claude-work", displayName: "Claude (work)", continuation: { groupKey } });
+  const work = (groupKey: string) => ({
+    ...fixture("claudeAgent"),
+    instanceId: "claude-work",
+    displayName: "Claude (work)",
+    continuation: { groupKey },
+  });
 
   async function withWork(groupKey: string, autoInstances = true) {
     const { home, t3 } = t3home({ claudeAgent: fixture("claudeAgent"), "claude-work": work(groupKey) });
@@ -317,18 +406,25 @@ describe("D8: effort by model slug", () => {
     assert.equal(readCatalog(path).catalog.models["antigravity/gemini-3.8-flash"].effort_slugs?.source, "t3-snapshot");
     const c = buildConfig(raw(), BENCH, readCatalog(path), now);
     const flash = c.models.find((m) => m.key === "gemini-3.8-flash")!;
-    assert.deepEqual(flash.effort_slugs, { high: "gemini-3.8-flash-high", medium: "gemini-3.8-flash-medium", low: "gemini-3.8-flash-low" });
+    assert.deepEqual(flash.effort_slugs, {
+      high: "gemini-3.8-flash-high",
+      medium: "gemini-3.8-flash-medium",
+      low: "gemini-3.8-flash-low",
+    });
     assert.deepEqual(buildTarget(c, c.providers.antigravity, "antigravity", flash, "medium"), {
       providerInstanceId: "antigravity",
       model: "gemini-3.8-flash-medium",
       options: [],
     });
     // orchestrator_capabilities lists the suffixed slugs.
-    const available = [{ providerInstanceId: "antigravity", model: "gemini-3.8-flash-high", driverKind: "antigravity" }];
+    const available = [
+      { providerInstanceId: "antigravity", model: "gemini-3.8-flash-high", driverKind: "antigravity" },
+    ];
     assert.equal(resolveInstance(flash, c.providers.antigravity, { available }), "antigravity");
     // Argon keeps the thought_level option.
     const argon = c.models.find((m) => m.key === "gemini-4-argon")!;
-    assert.deepEqual(buildTarget(c, c.providers.antigravity, "antigravity", argon, "high").options, [{ id: "thought_level", value: "high" }]);
+    assert.deepEqual(buildTarget(c, c.providers.antigravity, "antigravity", argon, "high").options, [
+      { id: "thought_level", value: "high" },
+    ]);
   });
 });
-

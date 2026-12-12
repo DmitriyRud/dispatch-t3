@@ -30,8 +30,7 @@ export interface GuardDecision {
   missing_delegated_prefix?: boolean;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Normalises delegate_task `target.options` (array or object) into a sorted key->string map. */
 export function normaliseOptions(options: unknown): Record<string, string> {

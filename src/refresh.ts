@@ -8,12 +8,21 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { readCatalog, setCatalogField, writeCatalog, type Catalog, type CatalogEntry, type CatalogField, type CatalogListing } from "./catalog.ts";
+import {
+  readCatalog,
+  setCatalogField,
+  writeCatalog,
+  type Catalog,
+  type CatalogEntry,
+  type CatalogField,
+  type CatalogListing,
+} from "./catalog.ts";
 import { analyseSnapshot, parseT3Snapshot, type T3Snapshot } from "./t3snapshot.ts";
 import type { ModelConfig, PriceSource, RouterConfig } from "./types.ts";
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/models";
-export const LITELLM_URL = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
+export const LITELLM_URL =
+  "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 
 /** USD per 1M tokens. */
 export interface Price {
@@ -28,7 +37,12 @@ export interface RefreshDeps {
   now(): Date;
 }
 
-export const defaultRefreshDeps = (): RefreshDeps => ({ fetch: globalThis.fetch, home: homedir(), env: process.env, now: () => new Date() });
+export const defaultRefreshDeps = (): RefreshDeps => ({
+  fetch: globalThis.fetch,
+  home: homedir(),
+  env: process.env,
+  now: () => new Date(),
+});
 
 export interface RefreshReport {
   catalog: string;
@@ -40,7 +54,11 @@ export interface RefreshReport {
   /** Configured models a price source does not list. */
   missing: Array<{ model: string; source: PriceSource }>;
   /** Price sources disagree by more than catalog_sync.max_price_change; the higher-priority one was stored. */
-  disagreements: Array<{ model: string; field: "price.input" | "price.output"; values: Partial<Record<PriceSource, number>> }>;
+  disagreements: Array<{
+    model: string;
+    field: "price.input" | "price.output";
+    values: Partial<Record<PriceSource, number>>;
+  }>;
   /** Snapshots not applied (disabled, stale) and effort values that could not be mapped. */
   warnings: string[];
 }
@@ -116,7 +134,10 @@ export function parseCodexModelsCache(body: any): { date?: string; models: Codex
 }
 
 async function getJson(deps: RefreshDeps, url: string, timeoutMs: number): Promise<any> {
-  const res = await deps.fetch(url, { headers: { "User-Agent": "dispatch-t3" }, signal: AbortSignal.timeout(timeoutMs) });
+  const res = await deps.fetch(url, {
+    headers: { "User-Agent": "dispatch-t3" },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
   return res.json();
 }
@@ -134,13 +155,25 @@ const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-9, 0.01 * 
 const differs = (a: number, b: number, share: number) => Math.abs(a - b) > share * Math.min(a, b) + 1e-9;
 
 /** Reads every source, merges the results into the catalog file and returns what changed. */
-export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, deps: RefreshDeps = defaultRefreshDeps()): Promise<RefreshReport> {
+export async function refreshCatalog(
+  cfg: RouterConfig,
+  catalogPath: string,
+  deps: RefreshDeps = defaultRefreshDeps(),
+): Promise<RefreshReport> {
   const now = deps.now();
   const today = day(now);
   const loaded = readCatalog(catalogPath);
   // A broken file is rebuilt from scratch; its content is automatic data only.
   const catalog: Catalog = loaded.catalog;
-  const report: RefreshReport = { catalog: catalogPath, updated_at: now.toISOString(), changed: [], sources: [], missing: [], disagreements: [], warnings: [] };
+  const report: RefreshReport = {
+    catalog: catalogPath,
+    updated_at: now.toISOString(),
+    changed: [],
+    sources: [],
+    missing: [],
+    disagreements: [],
+    warnings: [],
+  };
 
   const set = (id: string, field: CatalogField, entry: CatalogEntry) => {
     const old = catalog.models[id]?.[field];
@@ -180,7 +213,10 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
   // D4: models a T3 Code instance lists but the config does not; priced for the YAML draft, never reported as missing.
   const extras = new Set<string>();
   for (const [id, inst] of Object.entries(catalog.instances ?? {}))
-    if (inst.status !== "disabled" && Object.values(cfg.providers).some((p) => !p.auto_instance && p.providerInstanceId === id))
+    if (
+      inst.status !== "disabled" &&
+      Object.values(cfg.providers).some((p) => !p.auto_instance && p.providerInstanceId === id)
+    )
       for (const slug of inst.models) if (!byModel.has(slug)) extras.add(slug);
   for (const [model, ms] of [...byModel, ...[...extras].map((x) => [x, [{ model: x } as ModelConfig]] as const)]) {
     const extra = extras.has(model);
@@ -205,7 +241,11 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
       const field = side === "input" ? "price.input" : "price.output";
       const disagree = others.filter(([, p]) => differs(p[side], price[side], cfg.catalog_sync.max_price_change));
       if (disagree.length && !extra)
-        report.disagreements.push({ model, field, values: Object.fromEntries([[winner, price[side]], ...disagree.map(([s, p]) => [s, p[side]])]) });
+        report.disagreements.push({
+          model,
+          field,
+          values: Object.fromEntries([[winner, price[side]], ...disagree.map(([s, p]) => [s, p[side]])]),
+        });
       const notes = [
         ...(isPromo ? [`promo price until ${promo!.until}`] : []),
         ...others.map(([s, p]) => `${s}: ${p[side]}`),
@@ -227,7 +267,9 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
   }
 
   // ---- D3: Codex models and effort levels (fallback for what the snapshots do not cover) ----
-  const codexInstances = Object.values(cfg.providers).filter((p) => p.driver_kind === "codex").map((p) => p.providerInstanceId);
+  const codexInstances = Object.values(cfg.providers)
+    .filter((p) => p.driver_kind === "codex")
+    .map((p) => p.providerInstanceId);
   if (codexInstances.length) {
     const path = codexModelsCachePath(cfg, deps);
     try {
@@ -242,10 +284,15 @@ export async function refreshCatalog(cfg: RouterConfig, catalogPath: string, dep
       const listed = models.filter((m) => !m.hidden && m.efforts.length);
       if (!listed.length) throw new Error(`${path} lists no models`);
       const asOf = date && !Number.isNaN(Date.parse(date)) ? day(new Date(date)) : today;
-      for (const inst of codexInstances) (catalog.listings ??= {})[`codex-models-cache/${inst}`] = { date: asOf, models: listed.map((m) => m.slug) } satisfies CatalogListing;
+      for (const inst of codexInstances)
+        (catalog.listings ??= {})[`codex-models-cache/${inst}`] = {
+          date: asOf,
+          models: listed.map((m) => m.slug),
+        } satisfies CatalogListing;
       for (const inst of codexInstances)
         for (const m of listed)
-          if (!fromSnapshot.has(`${inst}/${m.slug}`)) set(`${inst}/${m.slug}`, "efforts", { value: m.efforts, source: "codex-models-cache", date: asOf });
+          if (!fromSnapshot.has(`${inst}/${m.slug}`))
+            set(`${inst}/${m.slug}`, "efforts", { value: m.efforts, source: "codex-models-cache", date: asOf });
       report.sources.push({ source: "codex-models-cache", status: "ok", entries: listed.length });
     } catch (e) {
       report.sources.push({ source: "codex-models-cache", status: "error", error: (e as Error).message });
@@ -273,7 +320,11 @@ function refreshFromSnapshots(
 ): void {
   const dir = join(t3HomePath(cfg, deps), "caches");
   if (!existsSync(dir)) {
-    report.sources.push({ source: "t3-snapshot", status: "error", error: `${dir} not found; start T3 Code once to create it` });
+    report.sources.push({
+      source: "t3-snapshot",
+      status: "error",
+      error: `${dir} not found; start T3 Code once to create it`,
+    });
     return;
   }
   const providers = Object.values(cfg.providers).filter((p) => !p.auto_instance);
@@ -281,7 +332,9 @@ function refreshFromSnapshots(
   const drivers = new Set(providers.map((p) => p.driver_kind));
   const now = deps.now();
   const maxAgeMs = cfg.catalog_sync.t3_snapshot_max_age_days * 86_400_000;
-  for (const file of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
+  for (const file of readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort()) {
     const path = join(dir, file);
     const name = file.slice(0, -".json".length);
     let snap: T3Snapshot;
@@ -289,14 +342,21 @@ function refreshFromSnapshots(
       snap = parseT3Snapshot(JSON.parse(readFileSync(path, "utf8")));
     } catch (e) {
       // Snapshots of providers the router does not use are not its business; ours must be readable.
-      if (configured.has(name)) report.sources.push({ source: `t3-snapshot:${name}`, status: "error", error: `${path}: ${(e as Error).message}` });
+      if (configured.has(name))
+        report.sources.push({
+          source: `t3-snapshot:${name}`,
+          status: "error",
+          error: `${path}: ${(e as Error).message}`,
+        });
       continue;
     }
     if (!drivers.has(snap.driver)) continue;
     const source = `t3-snapshot:${snap.instanceId}`;
     const known = catalog.instances?.[snap.instanceId];
     if (snap.status === "disabled" || !snap.enabled) {
-      report.warnings.push(`T3 Code snapshot '${snap.instanceId}' is ${snap.status}${snap.enabled ? "" : " (disabled in T3 Code settings)"}; not applied`);
+      report.warnings.push(
+        `T3 Code snapshot '${snap.instanceId}' is ${snap.status}${snap.enabled ? "" : " (disabled in T3 Code settings)"}; not applied`,
+      );
       if (known) known.status = "disabled";
       report.sources.push({ source, status: "ok", entries: 0 });
       continue;
@@ -311,7 +371,9 @@ function refreshFromSnapshots(
       continue;
     }
     // Effort values are mapped with the YAML provider of this instance, or of the same driver for an extra account.
-    const provider = providers.find((p) => p.providerInstanceId === snap.instanceId) ?? providers.find((p) => p.driver_kind === snap.driver)!;
+    const provider =
+      providers.find((p) => p.providerInstanceId === snap.instanceId) ??
+      providers.find((p) => p.driver_kind === snap.driver)!;
     const a = analyseSnapshot(snap, provider);
     const date = snap.checkedAt.slice(0, 10);
     const unknown = new Set<string>();
@@ -319,15 +381,25 @@ function refreshFromSnapshots(
       const id = `${snap.instanceId}/${m.slug}`;
       if (m.label) set(id, "label", { value: m.label, source: "t3-snapshot", date });
       if (m.efforts.length) {
-        const note = m.refused.length ? `not effort levels: ${m.refused.map((r) => `${r.value} (${r.reason})`).join(", ")}` : undefined;
+        const note = m.refused.length
+          ? `not effort levels: ${m.refused.map((r) => `${r.value} (${r.reason})`).join(", ")}`
+          : undefined;
         set(id, "efforts", { value: m.efforts, source: "t3-snapshot", date, ...(note ? { note } : {}) });
         fromSnapshot.add(id);
       }
-      if (m.effortSlugs) set(id, "effort_slugs", { value: m.effortSlugs, source: "t3-snapshot", date, note: "effort is chosen by model slug" });
+      if (m.effortSlugs)
+        set(id, "effort_slugs", {
+          value: m.effortSlugs,
+          source: "t3-snapshot",
+          date,
+          note: "effort is chosen by model slug",
+        });
       for (const r of m.refused) if (r.reason === "unknown effort value") unknown.add(r.value);
     }
     if (unknown.size)
-      report.warnings.push(`T3 Code snapshot '${snap.instanceId}' has effort values the router does not know: ${[...unknown].join(", ")}; ignored`);
+      report.warnings.push(
+        `T3 Code snapshot '${snap.instanceId}' has effort values the router does not know: ${[...unknown].join(", ")}; ignored`,
+      );
     (catalog.instances ??= {})[snap.instanceId] = {
       driver: snap.driver,
       ...(snap.displayName ? { label: snap.displayName } : {}),
@@ -362,7 +434,8 @@ const seenGroup = (key: string) => key.slice(0, key.indexOf("/"));
  */
 export function markFirstSeen(catalog: Catalog, now: Date): void {
   const keys = new Set<string>();
-  for (const [id, inst] of Object.entries(catalog.instances ?? {})) for (const slug of inst.models) keys.add(`${id}/${slug}`);
+  for (const [id, inst] of Object.entries(catalog.instances ?? {}))
+    for (const slug of inst.models) keys.add(`${id}/${slug}`);
   for (const [name, l] of Object.entries(catalog.listings ?? {})) {
     const prefix = name === "openrouter" ? "openrouter" : name.replace(/^codex-models-cache\//, "");
     for (const m of l.models) keys.add(`${prefix}/${m}`);
@@ -370,5 +443,6 @@ export function markFirstSeen(catalog: Catalog, now: Date): void {
   const seen = (catalog.first_seen ??= {});
   const groups = new Set(Object.keys(seen).map(seenGroup));
   const at = now.toISOString();
-  for (const key of [...keys].sort()) if (!seen[key]) seen[key] = groups.has(seenGroup(key)) ? { at } : { at, baseline: true };
+  for (const key of [...keys].sort())
+    if (!seen[key]) seen[key] = groups.has(seenGroup(key)) ? { at } : { at, baseline: true };
 }

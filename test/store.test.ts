@@ -20,7 +20,12 @@ const now = new Date("2026-11-19T12:00:00Z");
 const bugfix: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };
 
 function decide(store: Store, task: TaskInput = bugfix, id = "d1") {
-  const rec = routeTask(cfg, task, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: id });
+  const rec = routeTask(cfg, task, {
+    now,
+    pools: poolStatuses(cfg, store.readState(), now),
+    stats: {},
+    decisionId: id,
+  });
   store.recordDecision(rec, cfg, now);
   return store.getDecision(id)!;
 }
@@ -36,7 +41,10 @@ describe("store: pools", () => {
 
     store.updatePool("chatgpt-plus", { rate_limited_until: new Date(now.getTime() + 60_000).toISOString() });
     assert.equal(poolStatuses(cfg, store.readState(), now)["chatgpt-plus"].rate_limited, true);
-    assert.equal(poolStatuses(cfg, store.readState(), new Date(now.getTime() + 120_000))["chatgpt-plus"].rate_limited, false);
+    assert.equal(
+      poolStatuses(cfg, store.readState(), new Date(now.getTime() + 120_000))["chatgpt-plus"].rate_limited,
+      false,
+    );
   });
 
   it("clears a field patched with undefined", () => {
@@ -93,7 +101,10 @@ describe("store: journal", () => {
     const esc = planEscalation(cfg, store, d, { decision_id: "d1", rank: 2 }, now);
     assert.ok(!("error" in esc) && esc.attempt === 2);
     store.finishAttempt("d1", 2, { outcome: "success", api_usd: 0.2 }, now);
-    assert.deepEqual(store.attempts("d1").map((a) => a.outcome), ["escalated", "success"]);
+    assert.deepEqual(
+      store.attempts("d1").map((a) => a.outcome),
+      ["escalated", "success"],
+    );
     // The original choice stays the user's first answer.
     assert.equal(store.getApproval("d1")?.choice, "first");
   });
@@ -150,7 +161,17 @@ describe("store: cost of the whole task (U4)", () => {
   const sonnet = () => cfg.models.find((m) => m.key === "claude-sonnet-5-5")!;
   const orch = () => {
     const m = sonnet();
-    return { model_key: m.key, family: m.family, pool: m.pool, providerInstanceId: "claudeAgent", model: m.model, effort: "medium" as const, task_type: "bugfix", risk: "normal", target: null };
+    return {
+      model_key: m.key,
+      family: m.family,
+      pool: m.pool,
+      providerInstanceId: "claudeAgent",
+      model: m.model,
+      effort: "medium" as const,
+      task_type: "bugfix",
+      risk: "normal",
+      target: null,
+    };
   };
 
   it("sums executor attempts, escalations and orchestrator usage per decision", () => {
@@ -167,7 +188,10 @@ describe("store: cost of the whole task (U4)", () => {
     assert.equal(o1.attempt.role, "orchestrator");
 
     // The orchestrator row is not an executor attempt.
-    assert.deepEqual(store.attempts("d1").map((a) => a.attempt_no), [1, 2]);
+    assert.deepEqual(
+      store.attempts("d1").map((a) => a.attempt_no),
+      [1, 2],
+    );
     assert.equal(store.summary().attempts, 2);
 
     const [c] = store.taskCosts("d1");
@@ -182,7 +206,10 @@ describe("store: cost of the whole task (U4)", () => {
     assert.equal(store.summary().api_usd_total, 0.4);
 
     const g = aggregateTaskCosts(store.taskCosts())["normal|small"];
-    assert.deepEqual({ tasks: g.tasks, accepted: g.accepted, escalations: g.escalations, total: g.total_usd, per: g.usd_per_accepted }, { tasks: 1, accepted: 1, escalations: 1, total: 0.4, per: 0.4 });
+    assert.deepEqual(
+      { tasks: g.tasks, accepted: g.accepted, escalations: g.escalations, total: g.total_usd, per: g.usd_per_accepted },
+      { tasks: 1, accepted: 1, escalations: 1, total: 0.4, per: 0.4 },
+    );
   });
 
   it("declining keeps the orchestrator row", () => {
@@ -211,7 +238,10 @@ describe("store: cost of the whole task (U4)", () => {
     const before = { quota_before: 0.8, quota_before_at: now.toISOString() };
     assert.equal(quotaDelta(before, { remaining: 0.7, at: now.toISOString() }), null);
     assert.equal(quotaDelta(before, { remaining: 0.95, at: later.toISOString() }), null);
-    assert.equal(quotaDelta({ quota_before: null, quota_before_at: null }, { remaining: 0.7, at: later.toISOString() }), null);
+    assert.equal(
+      quotaDelta({ quota_before: null, quota_before_at: null }, { remaining: 0.7, at: later.toISOString() }),
+      null,
+    );
   });
 });
 
@@ -233,8 +263,12 @@ describe("store: schema upgrade", () => {
     db.close();
     const store = new Store(dir);
     const cols = (store.db.prepare("PRAGMA table_info(attempts)").all() as Array<{ name: string }>).map((c) => c.name);
-    for (const c of ["quota_before", "quota_before_at", "quota_after", "quota_after_at"]) assert.ok(cols.includes(c), c);
-    assert.equal((store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "5");
+    for (const c of ["quota_before", "quota_before_at", "quota_after", "quota_after_at"])
+      assert.ok(cols.includes(c), c);
+    assert.equal(
+      (store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value,
+      "5",
+    );
     const d = decide(store);
     assert.ok(!("error" in approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now)));
   });
@@ -283,7 +317,12 @@ describe("store: schema upgrade", () => {
     const d = decide(store);
     const ap = approve(cfg, store, d, { decision_id: "d1", rank: 1 }, now);
     assert.ok(!("error" in ap));
-    const fin = store.finishAttempt("d1", 1, { outcome: "blocked", api_usd: 0.35, note: "missing staging access" }, now);
+    const fin = store.finishAttempt(
+      "d1",
+      1,
+      { outcome: "blocked", api_usd: 0.35, note: "missing staging access" },
+      now,
+    );
     assert.equal(fin.attempt.outcome, "blocked");
     assert.equal(store.summary().outcomes.blocked, 1);
     assert.equal(store.summary().api_usd_total, 0.55);
@@ -298,16 +337,61 @@ describe("store: schema upgrade", () => {
 describe("store: migration", () => {
   it("imports state.json and log.jsonl and renames them", () => {
     const dir = tmp();
-    const decision = recommend(cfg, bugfix, { now, pools: poolStatuses(cfg, { pools: {} }, now), stats: {}, decisionId: "old" });
+    const decision = recommend(cfg, bugfix, {
+      now,
+      pools: poolStatuses(cfg, { pools: {} }, now),
+      stats: {},
+      decisionId: "old",
+    });
     const alt = decision.candidates[1];
-    writeFileSync(join(dir, "state.json"), JSON.stringify({ pools: { "claude-pro": { remaining: 0.4, spent_usd: 1.5 } } }));
+    writeFileSync(
+      join(dir, "state.json"),
+      JSON.stringify({ pools: { "claude-pro": { remaining: 0.4, spent_usd: 1.5 } } }),
+    );
     writeFileSync(
       join(dir, "log.jsonl"),
       [
-        { ts: "2026-11-18T10:00:00Z", kind: "decision", decision_id: "old", task: bugfix, candidates: decision.candidates, warnings: [] },
-        { ts: "2026-11-18T10:05:00Z", kind: "outcome", decision_id: "old", model_key: alt.model_key, family: alt.family, task_type: "bugfix", effort: alt.effort, outcome: "escalated", user_override: false, est_api_usd: 0.2 },
-        { ts: "2026-11-18T10:09:00Z", kind: "outcome", decision_id: "old", model_key: alt.model_key, family: alt.family, task_type: "bugfix", effort: alt.effort, outcome: "success", user_override: false, est_api_usd: 0.3 },
-        { ts: "2026-11-18T11:00:00Z", kind: "outcome", decision_id: "orphan", model_key: "x", family: "f", task_type: "docs", outcome: "failure" },
+        {
+          ts: "2026-11-18T10:00:00Z",
+          kind: "decision",
+          decision_id: "old",
+          task: bugfix,
+          candidates: decision.candidates,
+          warnings: [],
+        },
+        {
+          ts: "2026-11-18T10:05:00Z",
+          kind: "outcome",
+          decision_id: "old",
+          model_key: alt.model_key,
+          family: alt.family,
+          task_type: "bugfix",
+          effort: alt.effort,
+          outcome: "escalated",
+          user_override: false,
+          est_api_usd: 0.2,
+        },
+        {
+          ts: "2026-11-18T10:09:00Z",
+          kind: "outcome",
+          decision_id: "old",
+          model_key: alt.model_key,
+          family: alt.family,
+          task_type: "bugfix",
+          effort: alt.effort,
+          outcome: "success",
+          user_override: false,
+          est_api_usd: 0.3,
+        },
+        {
+          ts: "2026-11-18T11:00:00Z",
+          kind: "outcome",
+          decision_id: "orphan",
+          model_key: "x",
+          family: "f",
+          task_type: "docs",
+          outcome: "failure",
+        },
       ]
         .map((e) => JSON.stringify(e))
         .join("\n") + "\nnot json\n",
@@ -316,7 +400,13 @@ describe("store: migration", () => {
     assert.equal(store.readState().pools["claude-pro"].spent_usd, 1.5);
     assert.equal(store.getDecision("old")?.candidates.length, decision.candidates.length);
     assert.equal(store.getApproval("old")?.choice, "alternative");
-    assert.deepEqual(store.attempts("old").map((a) => [a.attempt_no, a.outcome]), [[1, "escalated"], [2, "success"]]);
+    assert.deepEqual(
+      store.attempts("old").map((a) => [a.attempt_no, a.outcome]),
+      [
+        [1, "escalated"],
+        [2, "success"],
+      ],
+    );
     assert.equal(store.attempts("orphan").length, 1);
     assert.equal(store.getApproval("orphan")?.choice, "custom");
     assert.ok(existsSync(join(dir, "state.json.migrated")) && existsSync(join(dir, "log.jsonl.migrated")));

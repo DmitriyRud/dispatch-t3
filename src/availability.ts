@@ -51,7 +51,12 @@ function readInstanceSnapshot(t3Home: string, instanceId: string): T3Snapshot | 
   }
 }
 
-function hasLiveHubPool(cfg: RouterConfig, p: ProviderConfig, pools: Record<string, PoolStatus> | undefined, now: Date): boolean {
+function hasLiveHubPool(
+  cfg: RouterConfig,
+  p: ProviderConfig,
+  pools: Record<string, PoolStatus> | undefined,
+  now: Date,
+): boolean {
   if (!pools) return false;
   const maxAgeMs = Math.max(cfg.quota_sync.max_age_minutes, 5) * 60_000 * 6; // up to 30m grace
   const poolKeys = new Set(cfg.models.filter((m) => m.enabled && m.provider === p.key).map((m) => m.pool));
@@ -104,11 +109,17 @@ export function augmentAvailable(
     if (snap && !snap.enabled) continue;
 
     const snapAge = snap ? now.getTime() - Date.parse(snap.checkedAt) : Infinity;
-    const snapFresh = !!snap && snap.status === "ready" && snap.models.length > 0 && !Number.isNaN(snapAge) && snapAge <= maxAgeMs;
+    const snapFresh =
+      !!snap && snap.status === "ready" && snap.models.length > 0 && !Number.isNaN(snapAge) && snapAge <= maxAgeMs;
 
     if (snapFresh && snap) {
       for (const m of snap.models) {
-        out.push({ providerInstanceId: p.providerInstanceId, model: m.slug, driverKind: p.driver_kind, availability: "inferred" });
+        out.push({
+          providerInstanceId: p.providerInstanceId,
+          model: m.slug,
+          driverKind: p.driver_kind,
+          availability: "inferred",
+        });
       }
       augmented.push({ provider: p.key, source: "t3_snapshot", models: snap.models.length });
       continue;
@@ -124,7 +135,12 @@ export function augmentAvailable(
 
     if (hasLiveHubPool(cfg, p, opts.pools, now)) {
       for (const slug of slugs) {
-        out.push({ providerInstanceId: p.providerInstanceId, model: slug, driverKind: p.driver_kind, availability: "inferred" });
+        out.push({
+          providerInstanceId: p.providerInstanceId,
+          model: slug,
+          driverKind: p.driver_kind,
+          availability: "inferred",
+        });
       }
       augmented.push({ provider: p.key, source: "live_hub", models: slugs.length });
       continue;
@@ -132,7 +148,12 @@ export function augmentAvailable(
 
     if (settingsEnabled === true) {
       for (const slug of slugs) {
-        out.push({ providerInstanceId: p.providerInstanceId, model: slug, driverKind: p.driver_kind, availability: "unverified" });
+        out.push({
+          providerInstanceId: p.providerInstanceId,
+          model: slug,
+          driverKind: p.driver_kind,
+          availability: "unverified",
+        });
       }
       augmented.push({ provider: p.key, source: "settings_fallback", models: slugs.length });
       warnings.push(

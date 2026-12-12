@@ -16,7 +16,18 @@ import { evaluateHistory } from "./eval.ts";
 import { attachForecasts, buildTokenHistory, calibratePoolBudgets, computePoolForecasts } from "./forecast.ts";
 import { bayesianConfig, buildBayesianStats } from "./learning.ts";
 import type { DecisionRecord } from "./store.ts";
-import { ACTION_CLASSES, EFFORTS, LANGUAGES, NEEDS, OUTCOMES, PROFILES, RISKS, SIZES, TASK_TYPES, type RouterConfig } from "./types.ts";
+import {
+  ACTION_CLASSES,
+  EFFORTS,
+  LANGUAGES,
+  NEEDS,
+  OUTCOMES,
+  PROFILES,
+  RISKS,
+  SIZES,
+  TASK_TYPES,
+  type RouterConfig,
+} from "./types.ts";
 
 const VERSION = "0.1.0";
 const paths = resolvePaths();
@@ -71,18 +82,32 @@ server.registerTool(
       available: z
         .array(z.object({ providerInstanceId: z.string(), model: z.string(), driverKind: z.string().optional() }))
         .optional()
-        .describe("Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true). [] = nothing runnable; omit only if orchestrator_capabilities is unavailable"),
+        .describe(
+          "Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true). [] = nothing runnable; omit only if orchestrator_capabilities is unavailable",
+        ),
       exclude_providers: z.array(z.string()).optional().describe("Provider keys to skip (codex, claude, antigravity)"),
       language: z
         .enum(LANGUAGES)
         .optional()
-        .describe("Card language: 'ru' or 'en' overrides config; 'auto' or omitted uses config/router.yaml (falling back to 'en' when config is 'auto'). Pass 'ru' for Russian user messages, 'en' otherwise"),
+        .describe(
+          "Card language: 'ru' or 'en' overrides config; 'auto' or omitted uses config/router.yaml (falling back to 'en' when config is 'auto'). Pass 'ru' for Russian user messages, 'en' otherwise",
+        ),
       current: z
-        .object({ providerInstanceId: z.string().optional(), model: z.string().optional(), effort: z.enum(EFFORTS).optional() })
+        .object({
+          providerInstanceId: z.string().optional(),
+          model: z.string().optional(),
+          effort: z.enum(EFFORTS).optional(),
+        })
         .optional()
-        .describe("Provider instance, model and reasoning effort of the current thread. same_as_current is true only when all three are given and match. Dispatch trusts this value only after comparing it with thread_state"),
+        .describe(
+          "Provider instance, model and reasoning effort of the current thread. same_as_current is true only when all three are given and match. Dispatch trusts this value only after comparing it with thread_state",
+        ),
       thread_state: z
-        .object({ providerInstanceId: z.string().optional(), model: z.string().optional(), effort: z.enum(EFFORTS).optional() })
+        .object({
+          providerInstanceId: z.string().optional(),
+          model: z.string().optional(),
+          effort: z.enum(EFFORTS).optional(),
+        })
         .optional()
         .describe(
           "Instance, model and effort of this thread as reported by t3_thread_read (this server cannot call it). Pass it whenever `current` is passed: on a mismatch same_as_current is disabled and the card warns; without it the card warns that `current` is not verified",
@@ -101,18 +126,35 @@ server.registerTool(
       const pools = attachForecasts(rawPools, computePoolForecasts(c, rawPools, forecastAttempts, budgets, now));
       const augmented = augmentAvailable(c, input.available, { pools, now, language: input.language });
       const bcfg = bayesianConfig(c);
-      const rec = routeTask(c, { ...input, available: augmented.available }, {
-        now,
-        pools,
-        stats: buildStats(store.outcomeRows()),
-        bayesian: buildBayesianStats(store.outcomeRowsDetailed(), { now, halfLifeDays: bcfg.decay_half_life_days }),
-        tokenHistory: buildTokenHistory(forecastAttempts),
-      });
-      rec.warnings.push(...augmented.warnings, ...syncWarnings(synced), ...c.catalog.warnings, ...refreshStatus(c, paths.catalog, now).warnings);
+      const rec = routeTask(
+        c,
+        { ...input, available: augmented.available },
+        {
+          now,
+          pools,
+          stats: buildStats(store.outcomeRows()),
+          bayesian: buildBayesianStats(store.outcomeRowsDetailed(), { now, halfLifeDays: bcfg.decay_half_life_days }),
+          tokenHistory: buildTokenHistory(forecastAttempts),
+        },
+      );
+      rec.warnings.push(
+        ...augmented.warnings,
+        ...syncWarnings(synced),
+        ...c.catalog.warnings,
+        ...refreshStatus(c, paths.catalog, now).warnings,
+      );
       // D4: a model T3 Code can run that neither the config nor the last refresh_catalog knows.
-      const unknown = unknownAvailable(input.available, c.providers, c.models, readCatalog(paths.catalog).catalog, c.catalog_sync.ignore_models);
+      const unknown = unknownAvailable(
+        input.available,
+        c.providers,
+        c.models,
+        readCatalog(paths.catalog).catalog,
+        c.catalog_sync.ignore_models,
+      );
       if (unknown.length)
-        rec.warnings.push(`orchestrator_capabilities offers models unknown to the config and the catalog: ${unknown.join(", ")}. Run refresh_catalog to get YAML drafts.`);
+        rec.warnings.push(
+          `orchestrator_capabilities offers models unknown to the config and the catalog: ${unknown.join(", ")}. Run refresh_catalog to get YAML drafts.`,
+        );
       store.recordDecision(rec, c, now);
       return text({
         decision_id: rec.decision_id,
@@ -134,7 +176,7 @@ server.registerTool(
         ...(rec.task.current_check ? { current_check: rec.task.current_check } : {}),
         next_steps: rec.candidates.length
           ? "1) Show card_markdown to the user verbatim and wait. " +
-            "2) Call approve_executor with this decision_id and the user's answer: \"ok\" = rank 1, a number = that rank, " +
+            '2) Call approve_executor with this decision_id and the user\'s answer: "ok" = rank 1, a number = that rank, ' +
             "own choice = model_key + effort, refusal = declined. " +
             "3) Run the returned target: same_as_current=true → work in this thread (same_as_current is false while current_check is not verified: read the thread with t3_thread_read and pass thread_state, or ask the user and call approve_executor with confirm_current=true); otherwise delegate_task with `target` exactly as returned. " +
             "4) After the task, call log_outcome with this decision_id."
@@ -151,7 +193,7 @@ server.registerTool(
   {
     title: "Record the user's choice of executor",
     description:
-      "Call right after the user answers the recommend_executor card. \"ok\" = rank 1; a number = that rank; " +
+      'Call right after the user answers the recommend_executor card. "ok" = rank 1; a number = that rank; ' +
       "the user's own model = model_key + effort; refusal = declined=true. Returns the `target` to run and `same_as_current` (for an unverified `current` it is true only with confirm_current=true after the user confirmed the thread). " +
       "Can be called again before log_outcome if the user changes their mind. " +
       "Pass `allow_actions` only for side-effect action classes explicitly covered by the user's approval for this step (default empty: nothing allowed beyond model selection). " +
@@ -160,13 +202,21 @@ server.registerTool(
     inputSchema: {
       decision_id: z.string(),
       rank: z.number().int().min(1).max(3).optional().describe("Number of the chosen option as shown in the card"),
-      model_key: z.string().optional().describe("Config model key (see router_status) when the user picked their own model"),
-      effort: z.enum(EFFORTS).optional().describe("Effort for model_key (defaults to the candidate's effort if the model is in the card)"),
+      model_key: z
+        .string()
+        .optional()
+        .describe("Config model key (see router_status) when the user picked their own model"),
+      effort: z
+        .enum(EFFORTS)
+        .optional()
+        .describe("Effort for model_key (defaults to the candidate's effort if the model is in the card)"),
       declined: z.boolean().optional().describe("The user refused routing / the task"),
       confirm_current: z
         .boolean()
         .optional()
-        .describe("Set true only after the user confirmed that this thread really runs `current` (needed when current_check is `unverified`; ignored on `mismatch`). Without it same_as_current stays false for an unverified `current`"),
+        .describe(
+          "Set true only after the user confirmed that this thread really runs `current` (needed when current_check is `unverified`; ignored on `mismatch`). Without it same_as_current stays false for an unverified `current`",
+        ),
       allow_actions: z
         .array(z.enum(ACTION_CLASSES))
         .optional()
@@ -213,17 +263,38 @@ server.registerTool(
     inputSchema: {
       decision_id: z.string(),
       outcome: z.enum(OUTCOMES),
-      attempt: z.number().int().min(1).optional().describe("Attempt number (1 = first run, 2+ = escalations). Default: latest attempt"),
-      model_key: z.string().optional().describe("Only if approve_executor was not called: config model key that actually ran"),
+      attempt: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("Attempt number (1 = first run, 2+ = escalations). Default: latest attempt"),
+      model_key: z
+        .string()
+        .optional()
+        .describe("Only if approve_executor was not called: config model key that actually ran"),
       effort: z.enum(EFFORTS).optional().describe("Only if approve_executor was not called: effort that actually ran"),
-      rank: z.number().int().min(1).max(3).optional().describe("Only if approve_executor was not called: rank of the candidate that ran"),
-      actual_tokens: z.number().int().positive().optional().describe("Total tokens used by the executor attempt, if known"),
+      rank: z
+        .number()
+        .int()
+        .min(1)
+        .max(3)
+        .optional()
+        .describe("Only if approve_executor was not called: rank of the candidate that ran"),
+      actual_tokens: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Total tokens used by the executor attempt, if known"),
       orchestrator_tokens: z
         .number()
         .int()
         .positive()
         .optional()
-        .describe("Tokens used by THIS (orchestrating) thread for routing and coordination, if known. Recorded once per decision; skip when the work ran in this thread"),
+        .describe(
+          "Tokens used by THIS (orchestrating) thread for routing and coordination, if known. Recorded once per decision; skip when the work ran in this thread",
+        ),
       note: z.string().optional(),
     },
   },
@@ -232,19 +303,31 @@ server.registerTool(
       const c = await cfg();
       const decision = store.getDecision(input.decision_id);
       if (!decision) return fail(`decision_id ${input.decision_id} not found`);
-      if (store.getApproval(input.decision_id)?.choice === "declined") return fail("this decision was declined by the user; there is no attempt to log");
+      if (store.getApproval(input.decision_id)?.choice === "declined")
+        return fail("this decision was declined by the user; there is no attempt to log");
       const now = new Date();
       const warnings: string[] = [];
       let attempts = store.attempts(input.decision_id);
       let n = input.attempt ?? attempts.at(-1)?.attempt_no ?? 1;
-      if (n > attempts.length + 1) return fail(`attempt ${n} does not exist; this decision has ${attempts.length} attempt(s)`);
+      if (n > attempts.length + 1)
+        return fail(`attempt ${n} does not exist; this decision has ${attempts.length} attempt(s)`);
 
       if (!store.getAttempt(input.decision_id, n)) {
         // No planned attempt: approve_executor was skipped (first attempt) or the escalation was not registered.
-        const choice = { decision_id: input.decision_id, rank: input.rank, model_key: input.model_key, effort: input.effort };
-        const planned = n === 1 ? approve(c, store, decision, choice.model_key || choice.rank ? choice : { ...choice, rank: 1 }, now) : planEscalation(c, store, decision, choice, now);
+        const choice = {
+          decision_id: input.decision_id,
+          rank: input.rank,
+          model_key: input.model_key,
+          effort: input.effort,
+        };
+        const planned =
+          n === 1
+            ? approve(c, store, decision, choice.model_key || choice.rank ? choice : { ...choice, rank: 1 }, now)
+            : planEscalation(c, store, decision, choice, now);
         if ("error" in planned) return fail(planned.error);
-        warnings.push("approve_executor was not called for this attempt; the approval was recorded from log_outcome arguments.");
+        warnings.push(
+          "approve_executor was not called for this attempt; the approval was recorded from log_outcome arguments.",
+        );
         attempts = store.attempts(input.decision_id);
         n = planned.attempt;
       }
@@ -258,9 +341,17 @@ server.registerTool(
         const perM = c.input_share * model.price.input + (1 - c.input_share) * model.price.output;
         usd = (input.actual_tokens / 1e6) * perM;
       }
-      const { attempt, duplicate } = store.finishAttempt(input.decision_id, n, { outcome: input.outcome, api_usd: usd, actual_tokens: input.actual_tokens, note: input.note }, now);
-      if (duplicate) warnings.push(`attempt ${n} was already logged as ${attempt.outcome}; nothing was changed or charged.`);
-      const orchestrator = input.orchestrator_tokens ? logOrchestrator(c, decision, input.orchestrator_tokens, now, warnings) : undefined;
+      const { attempt, duplicate } = store.finishAttempt(
+        input.decision_id,
+        n,
+        { outcome: input.outcome, api_usd: usd, actual_tokens: input.actual_tokens, note: input.note },
+        now,
+      );
+      if (duplicate)
+        warnings.push(`attempt ${n} was already logged as ${attempt.outcome}; nothing was changed or charged.`);
+      const orchestrator = input.orchestrator_tokens
+        ? logOrchestrator(c, decision, input.orchestrator_tokens, now, warnings)
+        : undefined;
       return text({
         ok: true,
         duplicate,
@@ -296,7 +387,9 @@ function logOrchestrator(c: RouterConfig, decision: DecisionRecord, tokens: numb
   const p = Object.values(c.providers).find((x) => x.providerInstanceId === cur?.providerInstanceId);
   const m = p && c.models.find((x) => x.provider === p.key && x.model === cur?.model);
   if (!m || !cur?.providerInstanceId) {
-    warnings.push("orchestrator_tokens ignored: pass `current` (providerInstanceId and model of this thread) to recommend_executor so its pool and price are known.");
+    warnings.push(
+      "orchestrator_tokens ignored: pass `current` (providerInstanceId and model of this thread) to recommend_executor so its pool and price are known.",
+    );
     return undefined;
   }
   const usd = (tokens / 1e6) * (c.input_share * m.price.input + (1 - c.input_share) * m.price.output);
@@ -316,7 +409,8 @@ function logOrchestrator(c: RouterConfig, decision: DecisionRecord, tokens: numb
     { api_usd: usd, actual_tokens: tokens },
     now,
   );
-  if (duplicate) warnings.push("orchestrator usage was already logged for this decision; nothing was changed or charged.");
+  if (duplicate)
+    warnings.push("orchestrator usage was already logged for this decision; nothing was changed or charged.");
   return { model_key: attempt.model_key, pool: attempt.pool, api_usd: round(attempt.api_usd ?? 0), duplicate };
 }
 
@@ -382,10 +476,15 @@ server.registerTool(
   "mark_rate_limited",
   {
     title: "Mark a pool as rate-limited",
-    description: "Call when a provider returns a usage/rate limit error. The pool is excluded from recommendations until the limit expires.",
+    description:
+      "Call when a provider returns a usage/rate limit error. The pool is excluded from recommendations until the limit expires.",
     inputSchema: {
       pool: z.string(),
-      minutes: z.number().int().positive().describe("Minutes until the limit resets (from the error message, or a safe guess)"),
+      minutes: z
+        .number()
+        .int()
+        .positive()
+        .describe("Minutes until the limit resets (from the error message, or a safe guess)"),
     },
   },
   async ({ pool, minutes }) => {
@@ -432,7 +531,11 @@ server.registerTool(
         learning: c.learning,
         quota_forecast: c.quota_forecast,
         paths,
-        catalog: { ...c.catalog, warnings: [...c.catalog.warnings, ...refreshWarnings], refresh: { ...refresh, ...(auto.status === "started" ? { started_now: true } : {}) } },
+        catalog: {
+          ...c.catalog,
+          warnings: [...c.catalog.warnings, ...refreshWarnings],
+          refresh: { ...refresh, ...(auto.status === "started" ? { started_now: true } : {}) },
+        },
         pools,
         budget_calibration: budgets,
         models: c.models.map((m) => ({
@@ -512,7 +615,13 @@ server.registerTool(
       const now = new Date();
       const forecastAttempts = store.forecastAttempts();
       const budgets = calibratePoolBudgets(c, forecastAttempts);
-      const forecasts = computePoolForecasts(c, poolStatuses(c, store.readState(), now), forecastAttempts, budgets, now);
+      const forecasts = computePoolForecasts(
+        c,
+        poolStatuses(c, store.readState(), now),
+        forecastAttempts,
+        budgets,
+        now,
+      );
       const evalReport = evaluateHistory(c, store, { now, maxExamples: 5 });
       return text({
         ...summary,

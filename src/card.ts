@@ -42,7 +42,8 @@ const T = {
     own: "своя `модель + effort`",
     askNone: "Выберите модель и effort сами или отмените задачу.",
     warnings: "Предупреждения",
-    currentUnverified: "`current` не проверен: данных треда (`t3_thread_read`) нет, поэтому same_as_current отключён, пока пользователь не подтвердит тред (`approve_executor` с `confirm_current=true`).",
+    currentUnverified:
+      "`current` не проверен: данных треда (`t3_thread_read`) нет, поэтому same_as_current отключён, пока пользователь не подтвердит тред (`approve_executor` с `confirm_current=true`).",
     currentMismatch: (diff: string) =>
       `\`current\` не совпадает с данными треда (${diff}). same_as_current отключён; передайте верный \`current\` (по t3_thread_read) и повторите recommend_executor, либо делегируйте.`,
   },
@@ -68,7 +69,8 @@ const T = {
     own: "own `model + effort`",
     askNone: "Pick a model and effort yourself, or cancel the task.",
     warnings: "Warnings",
-    currentUnverified: "`current` not verified: no thread data (`t3_thread_read`) to compare with, so same_as_current is disabled until the user confirms the thread (`approve_executor` with `confirm_current=true`).",
+    currentUnverified:
+      "`current` not verified: no thread data (`t3_thread_read`) to compare with, so same_as_current is disabled until the user confirms the thread (`approve_executor` with `confirm_current=true`).",
     currentMismatch: (diff: string) =>
       `\`current\` does not match the thread data (${diff}). same_as_current is disabled; pass the correct \`current\` (from t3_thread_read) and call recommend_executor again, or delegate.`,
   },
@@ -89,10 +91,7 @@ function topBlock(c: Candidate, t: (typeof T)["ru"]): string {
   const quota = c.pool.known
     ? `${icon} ${c.pool.label} **${pct(c.pool.remaining)} → ~${pct(c.pool.remaining_after)}**`
     : `${icon} ${c.pool.label}: ${t.unknown}`;
-  const flags = [
-    c.below_threshold ? `⚠️ ${t.belowThreshold}` : "",
-    c.same_as_current ? `*(${t.current})*` : "",
-  ]
+  const flags = [c.below_threshold ? `⚠️ ${t.belowThreshold}` : "", c.same_as_current ? `*(${t.current})*` : ""]
     .filter(Boolean)
     .join(" ");
   const lines = [
@@ -105,7 +104,9 @@ function topBlock(c: Candidate, t: (typeof T)["ru"]): string {
 
 function altRow(c: Candidate, t: (typeof T)["ru"]): string {
   const icon = quotaIcon(c);
-  const quota = c.pool.known ? `${icon} ${pct(c.pool.remaining)} → ~${pct(c.pool.remaining_after)}` : `${icon} ${t.unknown}`;
+  const quota = c.pool.known
+    ? `${icon} ${pct(c.pool.remaining)} → ~${pct(c.pool.remaining_after)}`
+    : `${icon} ${t.unknown}`;
   const currentTag = c.same_as_current ? ` · ${t.current}` : "";
   const fitCell = `${fit(c.fit)}${c.below_threshold ? " ⚠️" : ""}`;
   // First cell uses the candidate's real `rank`, the same one approve_executor takes.
@@ -116,7 +117,9 @@ export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLa
   const t = T[lang ?? resolveLanguage(cfg.language, rec.task.language)];
   const sections: string[] = [];
   const task = rec.task;
-  sections.push(`#### 🎯 \`${task.task_type}\` · \`${task.size}\` · ${t.risk} \`${task.risk}\` (${t.threshold} \`${rec.threshold}\`)`);
+  sections.push(
+    `#### 🎯 \`${task.task_type}\` · \`${task.size}\` · ${t.risk} \`${task.risk}\` (${t.threshold} \`${rec.threshold}\`)`,
+  );
 
   if (!rec.candidates.length) {
     sections.push(task.available !== undefined && !task.available.length ? t.noneAvailable : t.none);

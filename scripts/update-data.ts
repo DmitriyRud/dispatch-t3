@@ -13,7 +13,9 @@ if (args.includes("--help") || args.includes("-h")) {
   process.exit(0);
 }
 // Unknown flags must not fall through to a real run that rewrites the config files.
-const unknown = args.filter((a, i) => a.startsWith("-") && a !== "--dry-run" && a !== "--report" && args[i - 1] !== "--report");
+const unknown = args.filter(
+  (a, i) => a.startsWith("-") && a !== "--dry-run" && a !== "--report" && args[i - 1] !== "--report",
+);
 if (unknown.length) {
   console.error(`Unknown option: ${unknown.join(" ")}\n${USAGE}`);
   process.exit(2);
@@ -25,7 +27,11 @@ try {
   const paths = resolvePaths();
   const router = readFileSync(paths.config, "utf8");
   const benchmarks = readFileSync(paths.benchmarks, "utf8");
-  const result = await updateData(router, benchmarks, { fetch: globalThis.fetch, now: () => new Date(), timeoutMs: 30_000 });
+  const result = await updateData(router, benchmarks, {
+    fetch: globalThis.fetch,
+    now: () => new Date(),
+    timeoutMs: 30_000,
+  });
   const report = reportMarkdown(result);
   if (!dryRun) {
     if (result.router !== router) writeFileSync(paths.config, result.router);
@@ -33,7 +39,13 @@ try {
   }
   if (reportPath) writeFileSync(reportPath, report);
   console.log(report);
-  console.error(hasChanges(result) ? (dryRun ? "changes found (dry run, files not written)" : "config files updated") : "no changes");
+  console.error(
+    hasChanges(result)
+      ? dryRun
+        ? "changes found (dry run, files not written)"
+        : "config files updated"
+      : "no changes",
+  );
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);

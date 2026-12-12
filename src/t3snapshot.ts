@@ -59,7 +59,9 @@ export function parseT3Snapshot(body: any): T3Snapshot {
         type: str(o.type) ?? "unknown",
         values: choices.map((c: any) => str(c?.id)).filter((v: unknown): v is string => !!v),
         default: str(choices.find((c: any) => c?.isDefault)?.id),
-        promptInjected: (Array.isArray(o.promptInjectedValues) ? o.promptInjectedValues : []).filter((v: unknown): v is string => typeof v === "string"),
+        promptInjected: (Array.isArray(o.promptInjectedValues) ? o.promptInjectedValues : []).filter(
+          (v: unknown): v is string => typeof v === "string",
+        ),
         ...(str(o.role) ? { role: str(o.role) } : {}),
       });
     }
@@ -89,7 +91,11 @@ export interface MappedEfforts {
 }
 
 /** Provider option value → canonical effort: reverse of `effort_values`, else the value itself if it is canonical. */
-export function mapEffortValues(values: string[], promptInjected: string[], provider: Pick<ProviderConfig, "effort_values">): MappedEfforts {
+export function mapEffortValues(
+  values: string[],
+  promptInjected: string[],
+  provider: Pick<ProviderConfig, "effort_values">,
+): MappedEfforts {
   const reverse = new Map<string, Effort>();
   for (const [canon, v] of Object.entries(provider.effort_values)) if (v) reverse.set(v, canon as Effort);
   const efforts: Effort[] = [];
@@ -133,14 +139,20 @@ export interface SnapshotAnalysis {
  * - the effort option is `effort_option_id`, or else an effort-like select option (reported as a mismatch);
  * - `<base>-<level>` slugs without an effort option become efforts of `<base>` with a slug per level.
  */
-export function analyseSnapshot(snap: T3Snapshot, provider: Pick<ProviderConfig, "effort_option_id" | "effort_values">): SnapshotAnalysis {
+export function analyseSnapshot(
+  snap: T3Snapshot,
+  provider: Pick<ProviderConfig, "effort_option_id" | "effort_values">,
+): SnapshotAnalysis {
   const models: SnapshotModelInfo[] = [];
   const optionIds = new Map<string, number>();
   const rawValues = new Set<string>();
   const bySuffix = new Map<string, Array<{ level: string; slug: string; name?: string }>>();
   for (const m of snap.models) {
     const selects = m.options.filter((o) => o.type === "select");
-    const opt = selects.find((o) => o.id === provider.effort_option_id) ?? selects.find((o) => o.role === "reasoning") ?? selects.find((o) => EFFORT_LIKE.test(o.id));
+    const opt =
+      selects.find((o) => o.id === provider.effort_option_id) ??
+      selects.find((o) => o.role === "reasoning") ??
+      selects.find((o) => EFFORT_LIKE.test(o.id));
     if (opt) {
       optionIds.set(opt.id, (optionIds.get(opt.id) ?? 0) + 1);
       for (const v of opt.values) if (!opt.promptInjected.includes(v)) rawValues.add(v);
@@ -161,7 +173,11 @@ export function analyseSnapshot(snap: T3Snapshot, provider: Pick<ProviderConfig,
       for (const v of variants) models.push({ slug: v.slug, label: v.name, efforts: [], refused: [] });
       continue;
     }
-    const { efforts, refused } = mapEffortValues(variants.map((v) => v.level), [], provider);
+    const { efforts, refused } = mapEffortValues(
+      variants.map((v) => v.level),
+      [],
+      provider,
+    );
     const effortSlugs: Partial<Record<Effort, string>> = {};
     for (const v of variants) {
       const canon = mapEffortValues([v.level], [], provider).efforts[0];
@@ -190,14 +206,20 @@ export function effortMismatches(
   if (!seen.effort_option_ids.length) return out;
   const where = `providers.${provider.key}`;
   if (!seen.effort_option_ids.includes(provider.effort_option_id))
-    out.push(`${where}.effort_option_id is '${provider.effort_option_id}', T3 Code snapshot '${instanceId}' uses '${seen.effort_option_ids.join("', '")}'`);
+    out.push(
+      `${where}.effort_option_id is '${provider.effort_option_id}', T3 Code snapshot '${instanceId}' uses '${seen.effort_option_ids.join("', '")}'`,
+    );
   const offered = new Set(seen.effort_values);
   const configured = Object.entries(provider.effort_values).filter(([, v]) => !!v) as Array<[Effort, string]>;
   const missing = configured.filter(([, v]) => !offered.has(v)).map(([e, v]) => `${e}: ${v}`);
-  if (missing.length) out.push(`${where}.effort_values not offered by T3 Code snapshot '${instanceId}': ${missing.join(", ")}`);
+  if (missing.length)
+    out.push(`${where}.effort_values not offered by T3 Code snapshot '${instanceId}': ${missing.join(", ")}`);
   const known = new Set(configured.map(([, v]) => v));
   const extra = seen.effort_values.filter((v) => !known.has(v));
-  if (extra.length) out.push(`T3 Code snapshot '${instanceId}' offers effort values missing in ${where}.effort_values: ${extra.join(", ")}`);
+  if (extra.length)
+    out.push(
+      `T3 Code snapshot '${instanceId}' offers effort values missing in ${where}.effort_values: ${extra.join(", ")}`,
+    );
   return out;
 }
 

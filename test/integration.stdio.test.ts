@@ -15,7 +15,10 @@ let stateDir: string;
 
 /** Calls a tool and returns its parsed JSON payload; fails the test on transport errors. */
 async function call(name: string, args: Record<string, unknown> = {}): Promise<any> {
-  const res = (await client.callTool({ name, arguments: args })) as { content: Array<{ type: string; text: string }>; isError?: boolean };
+  const res = (await client.callTool({ name, arguments: args })) as {
+    content: Array<{ type: string; text: string }>;
+    isError?: boolean;
+  };
   const body = JSON.parse(res.content[0].text);
   return res.isError ? { isError: true, ...body } : body;
 }
@@ -33,7 +36,8 @@ before(async () => {
   raw.catalog_refresh = { ...(raw.catalog_refresh ?? {}), enabled: false };
   writeFileSync(join(dir, "router.yaml"), stringify(raw));
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("DISPATCH_") && !k.startsWith("ROUTER_")) env[k] = v;
+  for (const [k, v] of Object.entries(process.env))
+    if (v !== undefined && !k.startsWith("DISPATCH_") && !k.startsWith("ROUTER_")) env[k] = v;
   client = new Client({ name: "dispatch-integration-test", version: "0.0.0" });
   await client.connect(
     new StdioClientTransport({
@@ -53,7 +57,15 @@ describe("stdio integration", () => {
   it("lists the tools including approve_executor", async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    for (const n of ["recommend_executor", "approve_executor", "log_outcome", "router_status", "get_stats", "refresh_catalog"]) assert.ok(names.includes(n), n);
+    for (const n of [
+      "recommend_executor",
+      "approve_executor",
+      "log_outcome",
+      "router_status",
+      "get_stats",
+      "refresh_catalog",
+    ])
+      assert.ok(names.includes(n), n);
   });
 
   it("P1: empty available list → no candidates, no «ок»", async () => {
@@ -127,7 +139,11 @@ describe("stdio integration", () => {
       const rec = await call("recommend_executor", { ...feature, current, ...(thread_state ? { thread_state } : {}) });
       const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
       assert.equal(approved.same_as_current, false);
-      const out = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success", orchestrator_tokens: 20_000 });
+      const out = await call("log_outcome", {
+        decision_id: rec.decision_id,
+        outcome: "success",
+        orchestrator_tokens: 20_000,
+      });
       assert.equal(out.orchestrator ?? undefined, undefined);
       assert.ok(out.warnings.includes("orchestrator_tokens ignored: current not verified"));
       assert.equal((await call("get_stats", { decision_id: rec.decision_id })).orchestrator ?? undefined, undefined);
@@ -141,10 +157,18 @@ describe("stdio integration", () => {
     assert.equal(approved.same_as_current, false);
     const a = await call("log_outcome", { decision_id: rec.decision_id, outcome: "escalated" });
     await call("approve_executor", { decision_id: rec.decision_id, rank: 2 });
-    const b = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success", orchestrator_tokens: 20_000 });
+    const b = await call("log_outcome", {
+      decision_id: rec.decision_id,
+      outcome: "success",
+      orchestrator_tokens: 20_000,
+    });
     assert.equal(b.orchestrator.model_key, "claude-opus-5-5");
     assert.equal(b.orchestrator.duplicate, false);
-    const again = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success", orchestrator_tokens: 20_000 });
+    const again = await call("log_outcome", {
+      decision_id: rec.decision_id,
+      outcome: "success",
+      orchestrator_tokens: 20_000,
+    });
     assert.equal(again.duplicate, true);
     assert.equal(again.orchestrator.duplicate, true);
 
@@ -178,7 +202,11 @@ describe("stdio integration", () => {
     assert.equal(approved.same_as_current, false);
     assert.match(approved.next_steps, /delegate_task/);
 
-    const match = await call("recommend_executor", { ...bugfix, current: { ...current, effort: top.effort }, thread_state: { ...current, effort: top.effort } });
+    const match = await call("recommend_executor", {
+      ...bugfix,
+      current: { ...current, effort: top.effort },
+      thread_state: { ...current, effort: top.effort },
+    });
     assert.equal(match.candidates.find((c: any) => c.model_key === top.model_key).same_as_current, true);
   });
 
@@ -189,7 +217,11 @@ describe("stdio integration", () => {
 
     const c = emptyCatalog();
     setCatalogField(c, "gemini-3.8-flash", "price.input", { value: 1.5, source: "openrouter", date: "2026-11-19" });
-    setCatalogField(c, "gemini-3.8-flash", "label", { value: "Gemini 3.8 Flash", source: "openrouter", date: "2026-11-19" });
+    setCatalogField(c, "gemini-3.8-flash", "label", {
+      value: "Gemini 3.8 Flash",
+      source: "openrouter",
+      date: "2026-11-19",
+    });
     setCatalogField(c, "broken", "price.input", { value: "x" as any, source: "openrouter", date: "2026-11-19" });
     writeCatalog(join(stateDir, "catalog.json"), c);
 

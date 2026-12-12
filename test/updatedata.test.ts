@@ -5,7 +5,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
-import { arenaUrl, familyKey, llmStatsUrl, nextPayload, parseArena, parseLlmStats, parseTbench, rowKey, TBENCH_URL } from "../src/benchdata.ts";
+import {
+  arenaUrl,
+  familyKey,
+  llmStatsUrl,
+  nextPayload,
+  parseArena,
+  parseLlmStats,
+  parseTbench,
+  rowKey,
+  TBENCH_URL,
+} from "../src/benchdata.ts";
 import { buildConfig, validateConfig } from "../src/config.ts";
 import { LITELLM_URL, OPENROUTER_URL } from "../src/refresh.ts";
 import { hasChanges, reportMarkdown, updateData, type UpdateDeps } from "../src/updatedata.ts";
@@ -23,12 +33,29 @@ function nextPage(payload: string): string {
   return `<html><body><div>table</div>${push(payload.slice(0, half))}${push(payload.slice(half))}</body></html>`;
 }
 
-const tbRow = (id: string, board: string, label: string, org: string, effort: string, agent: string, accuracy: number, date: string, status = "display") =>
+const tbRow = (
+  id: string,
+  board: string,
+  label: string,
+  org: string,
+  effort: string,
+  agent: string,
+  accuracy: number,
+  date: string,
+  status = "display",
+) =>
   JSON.stringify({
     id,
     leaderboard_id: board,
     rank: 1,
-    metadata: { date, agent_org: { label: org }, model_org: { label: org }, agent_display: { label: agent }, model_display: { label }, reasoning_effort: effort },
+    metadata: {
+      date,
+      agent_org: { label: org },
+      model_org: { label: org },
+      agent_display: { label: agent },
+      model_display: { label },
+      reasoning_effort: effort,
+    },
     metrics: { accuracy, n_trials: 330 },
     status,
   });
@@ -37,16 +64,70 @@ const tbenchHtml = (title: string) =>
   nextPage(
     `1d:["$","$L1e",null,{"state":{"queries":[{"state":{"data":{"leaderboard":{"id":"${BOARD}","package_id":"3b8b0bb8-dba3-4e0d-af49-ddd07651c1a4","package":"terminal-bench/terminal-bench","name":"4-1-0","title":"${title}"},"entries":[` +
       [
-        tbRow("24f711aa-b0cc-4f09-8627-b5f70a27b73b", BOARD, "Opus 5.5", "Anthropic", "max", "Claude Code", 65.76, "2026-09-22"),
-        tbRow("a8c62ada-1715-4553-bd4b-87cbf2527290", BOARD, "Copilot Fusion", "GitHub", "max", "GitHub Copilot", 71.21, "2026-11-17"),
-        tbRow("0e9c1b7a-0000-4000-8000-000000000001", BOARD, "GPT-6.2 Astra", "OpenAI", "max", "Codex", 62.12, "2026-11-17"),
-        tbRow("0e9c1b7a-0000-4000-8000-000000000002", BOARD, "GPT-6.2 Astra", "OpenAI", "high", "Codex", 60.0, "2026-11-17"),
-        tbRow("0e9c1b7a-0000-4000-8000-000000000003", BOARD, "Opus 5.5", "Anthropic", "max", "Claude Code", 99, "2026-11-20", "hidden"),
+        tbRow(
+          "24f711aa-b0cc-4f09-8627-b5f70a27b73b",
+          BOARD,
+          "Opus 5.5",
+          "Anthropic",
+          "max",
+          "Claude Code",
+          65.76,
+          "2026-09-22",
+        ),
+        tbRow(
+          "a8c62ada-1715-4553-bd4b-87cbf2527290",
+          BOARD,
+          "Copilot Fusion",
+          "GitHub",
+          "max",
+          "GitHub Copilot",
+          71.21,
+          "2026-11-17",
+        ),
+        tbRow(
+          "0e9c1b7a-0000-4000-8000-000000000001",
+          BOARD,
+          "GPT-6.2 Astra",
+          "OpenAI",
+          "max",
+          "Codex",
+          62.12,
+          "2026-11-17",
+        ),
+        tbRow(
+          "0e9c1b7a-0000-4000-8000-000000000002",
+          BOARD,
+          "GPT-6.2 Astra",
+          "OpenAI",
+          "high",
+          "Codex",
+          60.0,
+          "2026-11-17",
+        ),
+        tbRow(
+          "0e9c1b7a-0000-4000-8000-000000000003",
+          BOARD,
+          "Opus 5.5",
+          "Anthropic",
+          "max",
+          "Claude Code",
+          99,
+          "2026-11-20",
+          "hidden",
+        ),
       ].join(",") +
       `]}}}]}}]`,
   );
 
-const llmRow = (rank: number, id: string, name: string, score: number, date: string, verified = false, org = "Anthropic") =>
+const llmRow = (
+  rank: number,
+  id: string,
+  name: string,
+  score: number,
+  date: string,
+  verified = false,
+  org = "Anthropic",
+) =>
   JSON.stringify({
     rank,
     model_id: id,
@@ -83,12 +164,27 @@ const ARENA = {
   ],
 };
 
-const or = (id: string, inUsd: number, outUsd: number) => ({ id, pricing: { prompt: String(inUsd / 1e6), completion: String(outUsd / 1e6) } });
-const ll = (inUsd: number, outUsd: number) => ({ input_cost_per_token: inUsd / 1e6, output_cost_per_token: outUsd / 1e6, mode: "chat" });
-const LITELLM = { "gpt-6.2-sol": ll(2, 10), "gemini/gemini-4-carbon": ll(2, 10), "gemini/gemini-4-argon": ll(2, 10), "claude-haiku-5-5": ll(0.1, 0.5) };
+const or = (id: string, inUsd: number, outUsd: number) => ({
+  id,
+  pricing: { prompt: String(inUsd / 1e6), completion: String(outUsd / 1e6) },
+});
+const ll = (inUsd: number, outUsd: number) => ({
+  input_cost_per_token: inUsd / 1e6,
+  output_cost_per_token: outUsd / 1e6,
+  mode: "chat",
+});
+const LITELLM = {
+  "gpt-6.2-sol": ll(2, 10),
+  "gemini/gemini-4-carbon": ll(2, 10),
+  "gemini/gemini-4-argon": ll(2, 10),
+  "claude-haiku-5-5": ll(0.1, 0.5),
+};
 const OPENROUTER = { data: [or("openai/gpt-6.2-astra", 9, 45), or("anthropic/claude-sonnet-5.5", 2, 10)] };
 
-function deps(over: Record<string, unknown | Error> = {}, tbTitle = "Terminal-Bench 4.0"): UpdateDeps & { calls: string[] } {
+function deps(
+  over: Record<string, unknown | Error> = {},
+  tbTitle = "Terminal-Bench 4.0",
+): UpdateDeps & { calls: string[] } {
   const calls: string[] = [];
   const responses: Record<string, unknown> = {
     [LITELLM_URL]: LITELLM,
@@ -117,7 +213,16 @@ describe("D6: leaderboard parsers", () => {
     const b = parseTbench(tbenchHtml("Terminal-Bench 4.1"));
     assert.equal(b.title, "Terminal-Bench 4.1");
     assert.equal(b.rows.length, 4); // the hidden row is skipped
-    assert.deepEqual(b.rows[0], { name: "Opus 5.5", org: "Anthropic", effort: "max", harness: "Claude Code", score: 65.76, kind: "independent", date: "2026-09-22", via: "tbench.ai" });
+    assert.deepEqual(b.rows[0], {
+      name: "Opus 5.5",
+      org: "Anthropic",
+      effort: "max",
+      harness: "Claude Code",
+      score: 65.76,
+      kind: "independent",
+      date: "2026-09-22",
+      via: "tbench.ai",
+    });
     assert.equal(rowKey(b.rows[0]), "claude-opus-5-5");
     assert.equal(rowKey(b.rows[2]), familyKey("gpt-6.2-astra"));
   });
@@ -141,7 +246,15 @@ describe("D6: leaderboard parsers", () => {
   it("Arena: overall rows only, the effort suffix is split off", () => {
     const b = parseArena([ARENA], "webdev");
     assert.equal(b.rows.length, 5);
-    assert.deepEqual(b.rows[1], { name: "Claude Opus 5.5", org: "anthropic", effort: "Max", score: 1830, kind: "independent", date: "2026-11-22", via: "Arena (lmarena-ai/leaderboard-dataset)" });
+    assert.deepEqual(b.rows[1], {
+      name: "Claude Opus 5.5",
+      org: "anthropic",
+      effort: "Max",
+      score: 1830,
+      kind: "independent",
+      date: "2026-11-22",
+      via: "Arena (lmarena-ai/leaderboard-dataset)",
+    });
   });
 
   it("a changed page layout is a readable error", () => {
@@ -158,7 +271,10 @@ describe("D6: update-data", () => {
     // Prices: LiteLLM before OpenRouter; the Argon promo price and unchanged prices are left alone.
     assert.deepEqual(
       r.prices.map((p) => [p.model, `${p.from.input}/${p.from.output}`, `${p.to.input}/${p.to.output}`, p.source]),
-      [["gpt-6.2-astra", "8/40", "9/45", "openrouter"], ["gemini-4-carbon", "4/20", "2/10", "litellm"]],
+      [
+        ["gpt-6.2-astra", "8/40", "9/45", "openrouter"],
+        ["gemini-4-carbon", "4/20", "2/10", "litellm"],
+      ],
     );
     assert.match(r.router, /model: gemini-4-carbon[\s\S]*?price: \{ input: 2\.0, output: 10\.0 \}/);
     // Only the changed lines differ.
@@ -172,15 +288,28 @@ describe("D6: update-data", () => {
 
     const bench = parse(r.benchmarks);
     // SWE-bench Pro (vendor aggregate): Sonnet's vendor number changed, Fable added, reference follows the leader.
-    assert.deepEqual(bench.scores["claude-sonnet-5-5"].swe_bench_pro, { value: 82.1, kind: "vendor", date: "2026-11-20", note: "llm-stats.com, self-reported (anthropic.com)" });
+    assert.deepEqual(bench.scores["claude-sonnet-5-5"].swe_bench_pro, {
+      value: 82.1,
+      kind: "vendor",
+      date: "2026-11-20",
+      note: "llm-stats.com, self-reported (anthropic.com)",
+    });
     assert.equal(bench.scores["claude-fable-5-2"].swe_bench_pro.value, 93);
     assert.equal(bench.benchmarks.swe_bench_pro.reference, 93);
     assert.equal(String(bench.benchmarks.swe_bench_pro.as_of), "2026-11-23");
     // A verified number replaces a vendor one.
-    assert.deepEqual(bench.scores["gemini-3.8-flash"].swe_bench_pro, { value: 60, kind: "independent", date: "2026-11-21", note: "llm-stats.com, verified" });
+    assert.deepEqual(bench.scores["gemini-3.8-flash"].swe_bench_pro, {
+      value: 60,
+      kind: "independent",
+      date: "2026-11-21",
+      note: "llm-stats.com, verified",
+    });
     // Arena: the best row per family; a new line aligned with its siblings.
     assert.equal(bench.scores["claude-opus-5-5"].webdev_arena.value, 1830);
-    assert.match(r.benchmarks, /\n {4}terminal_bench_science: \{ value: 68\.0[^\n]*\n {4}webdev_arena: {11}\{ value: 1757, kind: independent, date: 2026-11-22, note: "Arena \(lmarena-ai\/leaderboard-dataset\), Max effort" \}/);
+    assert.match(
+      r.benchmarks,
+      /\n {4}terminal_bench_science: \{ value: 68\.0[^\n]*\n {4}webdev_arena: {11}\{ value: 1757, kind: independent, date: 2026-11-22, note: "Arena \(lmarena-ai\/leaderboard-dataset\), Max effort" \}/,
+    );
     assert.equal(bench.benchmarks.webdev_arena.reference, 1830);
     // Terminal-Bench 4.0 is still tracked: the 4.0 board's values update the independent scores.
     assert.equal(bench.scores["claude-opus-5-5"].terminal_bench_4.value, 65.76);
@@ -192,7 +321,10 @@ describe("D6: update-data", () => {
     assert.deepEqual(validateConfig(buildConfig(parse(r.router), bench)), []);
 
     const report = reportMarkdown(r);
-    assert.match(report, /\| swe_bench_pro \| `claude-fable-5-2` \| — \| 93 \| vendor \| 2026-11-09 \| llm-stats\.com, self-reported \(anthropic\.com\) \|/);
+    assert.match(
+      report,
+      /\| swe_bench_pro \| `claude-fable-5-2` \| — \| 93 \| vendor \| 2026-11-09 \| llm-stats\.com, self-reported \(anthropic\.com\) \|/,
+    );
     assert.match(report, /\| `gemini-4-carbon` \| gemini-4-carbon \| 4 \/ 20 \| 2 \/ 10 \| litellm \|/);
     assert.ok(hasChanges(r));
   });
@@ -209,7 +341,11 @@ describe("D6: update-data", () => {
     const r = await updateData(ROUTER, BENCH, deps({}, "Terminal-Bench 4.1"));
     assert.ok(!r.scores.some((s) => s.benchmark === "terminal_bench_4"));
     assert.equal(parse(r.benchmarks).benchmarks.terminal_bench_4.reference, 65.7);
-    assert.ok(r.notices.some((n) => /terminal_bench_4: tbench\.ai now shows "Terminal-Bench 4\.1".*claude-opus-5-5 65\.76 \(max\)/.test(n)));
+    assert.ok(
+      r.notices.some((n) =>
+        /terminal_bench_4: tbench\.ai now shows "Terminal-Bench 4\.1".*claude-opus-5-5 65\.76 \(max\)/.test(n),
+      ),
+    );
     assert.match(reportMarkdown(r), /### Needs a decision/);
   });
 
@@ -218,16 +354,31 @@ describe("D6: update-data", () => {
       "swe_bench_pro:    { value: 81.3, kind: vendor, date: 2026-09-28 }",
       "swe_bench_pro:    { value: 70.0, kind: independent, date: 2026-09-28 }",
     );
-    const router = ROUTER.replace("    family: gemini-4-carbon\n", "    family: gemini-4-carbon\n    pinned: [price]\n");
+    const router = ROUTER.replace(
+      "    family: gemini-4-carbon\n",
+      "    family: gemini-4-carbon\n    pinned: [price]\n",
+    );
     const r = await updateData(router, bench, deps());
     assert.equal(parse(r.benchmarks).scores["claude-sonnet-5-5"].swe_bench_pro.value, 70);
     assert.ok(r.notices.some((n) => /claude-sonnet-5-5\.swe_bench_pro: .*keeps its independent 70/.test(n)));
     assert.ok(!r.prices.some((p) => p.model === "gemini-4-carbon"));
-    assert.ok(r.notices.some((n) => /gemini-4-carbon: litellm lists 2 \/ 10, config has 4 \/ 20 \(pinned, not changed\)/.test(n)));
+    assert.ok(
+      r.notices.some((n) =>
+        /gemini-4-carbon: litellm lists 2 \/ 10, config has 4 \/ 20 \(pinned, not changed\)/.test(n),
+      ),
+    );
   });
 
   it("a failing source is reported and the others still update", async () => {
-    const r = await updateData(ROUTER, BENCH, deps({ [TBENCH_URL]: "<html>new layout</html>", [arenaUrl("webdev", 0)]: new Error("network down"), [LITELLM_URL]: new Error("timeout") }));
+    const r = await updateData(
+      ROUTER,
+      BENCH,
+      deps({
+        [TBENCH_URL]: "<html>new layout</html>",
+        [arenaUrl("webdev", 0)]: new Error("network down"),
+        [LITELLM_URL]: new Error("timeout"),
+      }),
+    );
     assert.deepEqual(r.errors.sort(), [
       "litellm: timeout",
       "terminal_bench_4 (tbench): no Next.js data in the page (layout changed?)",
@@ -256,7 +407,15 @@ describe("D6: update-data edge cases", () => {
   it("fills a family key left without scores instead of adding a duplicate", async () => {
     // Hydrogen's only score removed: `gemini-4-hydrogen:` stays as an empty key.
     const bench = BENCH.replace(/\n {4}terminal_bench_4: \{ value: 55\.1[^\n]*/, "");
-    const r = await updateData(ROUTER, bench, deps({ [TBENCH_URL]: tbenchHtml("Terminal-Bench 4.0").replace("GPT-6.2 Astra", "Gemini 4 Hydrogen").replaceAll("OpenAI", "Google") }));
+    const r = await updateData(
+      ROUTER,
+      bench,
+      deps({
+        [TBENCH_URL]: tbenchHtml("Terminal-Bench 4.0")
+          .replace("GPT-6.2 Astra", "Gemini 4 Hydrogen")
+          .replaceAll("OpenAI", "Google"),
+      }),
+    );
     assert.equal(parse(r.benchmarks).scores["gemini-4-hydrogen"].terminal_bench_4.value, 62.12);
     assert.equal(r.benchmarks.match(/\n {2}gemini-4-hydrogen:/g)?.length, 1);
   });
@@ -264,7 +423,10 @@ describe("D6: update-data edge cases", () => {
 
 describe("D6: reference policy", () => {
   it("reference: configured follows the best configured model, not a board leader you cannot run", async () => {
-    const bench = BENCH.replace("sync: { source: tbench, board: Terminal-Bench 4.0 }", "sync: { source: tbench, board: Terminal-Bench 4.0, reference: configured }");
+    const bench = BENCH.replace(
+      "sync: { source: tbench, board: Terminal-Bench 4.0 }",
+      "sync: { source: tbench, board: Terminal-Bench 4.0, reference: configured }",
+    );
     const r = await updateData(ROUTER, bench, deps());
     // Copilot Fusion (71.21) leads the board; Opus 5.5 (65.76) is the best configured model.
     assert.equal(parse(r.benchmarks).benchmarks.terminal_bench_4.reference, 65.76);

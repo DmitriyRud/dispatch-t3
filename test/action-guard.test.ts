@@ -188,7 +188,7 @@ describe("action guard: parsing fixes", () => {
       "cat > notes.md <<EOF\nvite\nserve\nEOF",
       "cat <<-EOF\n\tnode server.js\n\tEOF",
       "python3 - <<'PY'\nprint('docker compose up')\nPY\nnpm test",
-      'cat <<EOF\nit\'s a "quote\nnode server\nEOF',
+      "cat <<EOF\nit's a \"quote\nnode server\nEOF",
       "cat <<A <<B\nvite\nA\nnpm run dev\nB",
     ];
     for (const command of bodyOnly) {
@@ -224,9 +224,18 @@ describe("action guard: parsing fixes", () => {
       assert.deepEqual(classifyToolAction("Bash", { command }), [], `expected nothing for: ${command}`);
     }
     // `dev:` with nothing after the colon is not covered by the exclusion.
-    assert.deepEqual(classifyToolAction("Bash", { command: "npm run dev" }).map((h) => h.action), ["start_process"]);
-    assert.deepEqual(classifyToolAction("Bash", { command: "npm run start" }).map((h) => h.action), ["start_process"]);
-    assert.deepEqual(classifyToolAction("Bash", { command: "npm run deploy:prod" }).map((h) => h.action), ["deploy"]);
+    assert.deepEqual(
+      classifyToolAction("Bash", { command: "npm run dev" }).map((h) => h.action),
+      ["start_process"],
+    );
+    assert.deepEqual(
+      classifyToolAction("Bash", { command: "npm run start" }).map((h) => h.action),
+      ["start_process"],
+    );
+    assert.deepEqual(
+      classifyToolAction("Bash", { command: "npm run deploy:prod" }).map((h) => h.action),
+      ["deploy"],
+    );
   });
 
   it("does not treat build, lint, test, check, and docs script variants as server starts", () => {
@@ -243,7 +252,15 @@ describe("action guard: parsing fixes", () => {
     for (const command of notServers) {
       assert.deepEqual(classifyToolAction("Bash", { command }), [], `expected nothing for: ${command}`);
     }
-    for (const command of ["npm run dev", "npm run start:prod", "npm run storybook", "npm run preview", "npm run server", "npm run serve", "pnpm start"]) {
+    for (const command of [
+      "npm run dev",
+      "npm run start:prod",
+      "npm run storybook",
+      "npm run preview",
+      "npm run server",
+      "npm run serve",
+      "pnpm start",
+    ]) {
       assert.deepEqual(
         classifyToolAction("Bash", { command }).map((h) => h.action),
         ["start_process"],
@@ -255,7 +272,11 @@ describe("action guard: parsing fixes", () => {
   it("treats kubectl rollout status and history as reads, not deploys", () => {
     assert.deepEqual(classifyToolAction("Bash", { command: "kubectl rollout status deployment/web" }), []);
     assert.deepEqual(classifyToolAction("Bash", { command: "kubectl -n prod rollout history deployment/web" }), []);
-    for (const command of ["kubectl rollout restart deployment/web", "kubectl rollout undo deployment/web", "kubectl apply -f x.yaml"]) {
+    for (const command of [
+      "kubectl rollout restart deployment/web",
+      "kubectl rollout undo deployment/web",
+      "kubectl apply -f x.yaml",
+    ]) {
       assert.deepEqual(
         classifyToolAction("Bash", { command }).map((h) => h.action),
         ["deploy"],
@@ -325,7 +346,10 @@ describe("action guard: evaluateActionGuard", () => {
   it("allows push regardless of the active step or its allowed actions", () => {
     const noStep = evaluateActionGuard("Bash", { command: "git push origin main" }, [], { now });
     assert.equal(noStep.allowed, true);
-    assert.deepEqual(noStep.detected.map((d) => d.action), ["push"]);
+    assert.deepEqual(
+      noStep.detected.map((d) => d.action),
+      ["push"],
+    );
 
     // An expired step counts as no active step.
     const expired = evaluateActionGuard(
@@ -338,9 +362,14 @@ describe("action guard: evaluateActionGuard", () => {
 
     const openStep = evaluateActionGuard("Bash", { command: "git push origin main" }, [sampleStep], { now });
     assert.equal(openStep.allowed, true);
-    assert.deepEqual(openStep.detected.map((d) => d.action), ["push"]);
+    assert.deepEqual(
+      openStep.detected.map((d) => d.action),
+      ["push"],
+    );
     assert.equal(
-      evaluateActionGuard("Bash", { command: "git push origin main" }, [{ ...sampleStep, allowed_actions: ["push"] }], { now }).allowed,
+      evaluateActionGuard("Bash", { command: "git push origin main" }, [{ ...sampleStep, allowed_actions: ["push"] }], {
+        now,
+      }).allowed,
       true,
     );
   });
@@ -368,7 +397,12 @@ describe("action guard: evaluateActionGuard", () => {
       assert.equal(d.allowed, true);
       assert.match(d.warning ?? "", /ambiguous/);
     }
-    const covered = evaluateActionGuard("Bash", { command: "tsx preview.ts" }, [{ ...sampleStep, allowed_actions: ["start_process"] }], { now });
+    const covered = evaluateActionGuard(
+      "Bash",
+      { command: "tsx preview.ts" },
+      [{ ...sampleStep, allowed_actions: ["start_process"] }],
+      { now },
+    );
     assert.equal(covered.allowed, true);
     assert.equal(covered.warning, undefined);
 
@@ -384,7 +418,14 @@ describe("action guard: evaluateActionGuard", () => {
     const expired = evaluateActionGuard(
       "Bash",
       { command: "vite" },
-      [{ ...sampleStep, created_at: "2026-12-11T08:00:00Z", approved_at: "2026-12-11T08:00:00Z", allowed_actions: ["start_process"] }],
+      [
+        {
+          ...sampleStep,
+          created_at: "2026-12-11T08:00:00Z",
+          approved_at: "2026-12-11T08:00:00Z",
+          allowed_actions: ["start_process"],
+        },
+      ],
       { now, maxAgeMinutes: 30 },
     );
     assert.equal(expired.allowed, false);
@@ -394,7 +435,14 @@ describe("action guard: evaluateActionGuard", () => {
     const reapproved = evaluateActionGuard(
       "Bash",
       { command: "vite" },
-      [{ ...sampleStep, created_at: "2026-12-11T08:00:00Z", approved_at: "2026-12-11T09:45:00Z", allowed_actions: ["start_process"] }],
+      [
+        {
+          ...sampleStep,
+          created_at: "2026-12-11T08:00:00Z",
+          approved_at: "2026-12-11T09:45:00Z",
+          allowed_actions: ["start_process"],
+        },
+      ],
       { now, maxAgeMinutes: 30 },
     );
     assert.equal(reapproved.allowed, true);
@@ -423,7 +471,9 @@ describe("action guard: evaluateActionGuard", () => {
       created_at: "2026-12-11T09:58:00Z",
       allowed_actions: [],
     };
-    const noLeak = evaluateActionGuard("Bash", { command: "npm run dev" }, [olderWithAction, newerWithoutAction], { now });
+    const noLeak = evaluateActionGuard("Bash", { command: "npm run dev" }, [olderWithAction, newerWithoutAction], {
+      now,
+    });
     assert.equal(noLeak.allowed, false);
     assert.equal(noLeak.matched_attempt_id, "d-new#1");
   });
@@ -468,7 +518,13 @@ describe("action guard: store persistence, escalation, and v4 compatibility", ()
       assert.deepEqual(esc1.allowed_actions, ["start_process", "browser_check"]);
 
       // Escalation with explicit allow_actions replaces them
-      const esc2 = planEscalation(cfg, store, decision, { decision_id: "d-act", rank: 2, allow_actions: ["start_process"] }, now);
+      const esc2 = planEscalation(
+        cfg,
+        store,
+        decision,
+        { decision_id: "d-act", rank: 2, allow_actions: ["start_process"] },
+        now,
+      );
       assert.ok(!("error" in esc2));
       assert.deepEqual(esc2.allowed_actions, ["start_process"]);
       assert.deepEqual(store.getApproval("d-act")?.allowed_actions, ["start_process"]);
@@ -528,7 +584,10 @@ describe("action guard: store persistence, escalation, and v4 compatibility", ()
 
       // Opening Store upgrades v4 -> v5 and preserves existing approval with empty allowed_actions.
       const store = new Store(dir);
-      assert.equal((store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value, "5");
+      assert.equal(
+        (store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value,
+        "5",
+      );
       assert.deepEqual(store.getApproval("d-v4")?.allowed_actions, []);
       store.close();
     } finally {
@@ -558,19 +617,31 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
         tool_name: "mcp__t3-code__tool_call",
         tool_input: { name: "preview_open", arguments: { url: "http://localhost:5173" } },
       };
-      const chromePayload = { tool_name: "mcp__claude-in-chrome__navigate", tool_input: { url: "http://localhost:5173" } };
+      const chromePayload = {
+        tool_name: "mcp__claude-in-chrome__navigate",
+        tool_input: { url: "http://localhost:5173" },
+      };
 
       // No open step: push is not guarded; an ambiguous script only warns (also in enforce mode)
       const pushPayload = { tool_name: "Bash", tool_input: { command: "git push origin main" } };
-      assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
+      assert.equal(
+        runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
+        "",
+      );
       const ambiguousOut = JSON.parse(
-        runActionGuardHook({ tool_name: "Bash", tool_input: { command: "node app.ts --once" } }, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
+        runActionGuardHook(
+          { tool_name: "Bash", tool_input: { command: "node app.ts --once" } },
+          { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" },
+        ),
       );
       assert.equal(ambiguousOut.hookSpecificOutput.permissionDecision, undefined);
       assert.match(ambiguousOut.hookSpecificOutput.additionalContext, /dispatch action guard warning/);
 
       // Ordinary test command -> always allowed (empty stdout) even with no approval
-      const testOut = runActionGuardHook(testPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" });
+      const testOut = runActionGuardHook(testPayload, {
+        DISPATCH_STATE_DIR: dir,
+        DISPATCH_ACTION_GUARD_MODE: "enforce",
+      });
       assert.equal(testOut, "");
 
       // Before approval -> enforce denies both server start and browser check
@@ -604,7 +675,10 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
         runActionGuardHook(devPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
       );
       assert.equal(deniedDefault.hookSpecificOutput.permissionDecision, "deny");
-      assert.match(deniedDefault.hookSpecificOutput.permissionDecisionReason, /not covered by the current approved step/);
+      assert.match(
+        deniedDefault.hookSpecificOutput.permissionDecisionReason,
+        /not covered by the current approved step/,
+      );
 
       const project = join(dir, "web");
       const allowEnv = {
@@ -625,7 +699,10 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
       }
 
       // Push is allowed even with an open step whose allow_actions is empty.
-      assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
+      assert.equal(
+        runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
+        "",
+      );
 
       // Re-approve with allow_actions: ["start_process"] -> dev allowed, browser still denied
       const apStart = approve(
@@ -671,7 +748,10 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
         "",
       );
       assert.equal(
-        runActionGuardHook(deferredBrowserPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }).trim(),
+        runActionGuardHook(deferredBrowserPayload, {
+          DISPATCH_STATE_DIR: dir,
+          DISPATCH_ACTION_GUARD_MODE: "enforce",
+        }).trim(),
         "",
       );
 
@@ -682,7 +762,10 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
       );
       assert.equal(afterFinish.hookSpecificOutput.permissionDecision, "deny");
       // Push is also allowed after the step closes.
-      assert.equal(runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }), "");
+      assert.equal(
+        runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
+        "",
+      );
 
       store.close();
     } finally {

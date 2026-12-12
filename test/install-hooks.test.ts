@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it } from "node:test";
@@ -21,9 +32,11 @@ it("renders templates with executable paths, installs only on request and preser
   const mockToml = 'command = "/PATH/TO/NODE22/bin/node"\nargs = ["/ABSOLUTE/PATH/TO/dispatch-t3/test.ts"]\n';
   writeFileSync(join(project, "templates/codex/config.toml"), mockToml);
 
-  const run = (...args: string[]) => execFileSync(process.execPath, [installer, ...args], {
-    env: { ...process.env, HOME: home }, encoding: "utf8",
-  });
+  const run = (...args: string[]) =>
+    execFileSync(process.execPath, [installer, ...args], {
+      env: { ...process.env, HOME: home },
+      encoding: "utf8",
+    });
   const destination = join(home, ".claude/settings.json");
   const dry = run();
   assert.ok(dry.includes(`command = "${process.execPath}"\nargs = ["${project}/test.ts"]`));
@@ -33,10 +46,15 @@ it("renders templates with executable paths, installs only on request and preser
   mkdirSync(dirname(preferredNode), { recursive: true });
   symlinkSync(process.execPath, preferredNode);
   mkdirSync(dirname(destination), { recursive: true });
-  const original = { theme: "light", hooks: { UserPromptSubmit: [
-    { hooks: [{ type: "command", command: "true" }] },
-    { hooks: [{ type: "command", command: "node " + join(project, "hooks/user-prompt-submit.mjs") }] },
-  ] } };
+  const original = {
+    theme: "light",
+    hooks: {
+      UserPromptSubmit: [
+        { hooks: [{ type: "command", command: "true" }] },
+        { hooks: [{ type: "command", command: "node " + join(project, "hooks/user-prompt-submit.mjs") }] },
+      ],
+    },
+  };
   writeFileSync(destination, JSON.stringify(original));
   const dryPreferred = run();
   assert.ok(dryPreferred.includes(`command = "${preferredNode}"`));
@@ -51,9 +69,12 @@ it("renders templates with executable paths, installs only on request and preser
   assert.deepEqual(settings.hooks.UserPromptSubmit[0], original.hooks.UserPromptSubmit[0]);
   assert.equal(settings.hooks.UserPromptSubmit.length, 2);
   const command = settings.hooks.UserPromptSubmit[1].hooks[0].command;
-  const execute = () => spawnSync("sh", ["-c", command], {
-    env: { ...process.env, HOME: home, DISPATCH_HOOK_LOG: "0" }, input: '{"prompt":"new task"}', encoding: "utf8",
-  });
+  const execute = () =>
+    spawnSync("sh", ["-c", command], {
+      env: { ...process.env, HOME: home, DISPATCH_HOOK_LOG: "0" },
+      input: '{"prompt":"new task"}',
+      encoding: "utf8",
+    });
   const ok = execute();
   assert.equal(ok.status, 0);
   assert.match(ok.stdout, /recommend_executor/);
@@ -75,9 +96,11 @@ it("renders templates with executable paths, installs only on request and preser
 it("all hooks warn and exit successfully on an unsupported Node version", () => {
   for (const hook of ["user-prompt-submit", "pre-delegate-guard", "pre-tool-action-guard"]) {
     const preload = 'Object.defineProperty(process.versions, "node", { value: "22.17.1" })';
-    const result = spawnSync(process.execPath, [
-      "--import", "data:text/javascript," + encodeURIComponent(preload), join(repo, "hooks", hook + ".mjs"),
-    ], { encoding: "utf8", input: "{}" });
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "data:text/javascript," + encodeURIComponent(preload), join(repo, "hooks", hook + ".mjs")],
+      { encoding: "utf8", input: "{}" },
+    );
     assert.equal(result.status, 0);
     assert.equal(result.stdout, "");
     assert.equal(result.stderr.trim(), warning);
@@ -90,7 +113,8 @@ it("action guard reports a failed database check and allows the call", (t) => {
   writeFileSync(join(state, "dispatch.db"), "invalid SQLite fixture");
   const result = spawnSync(process.execPath, [join(repo, "hooks/pre-tool-action-guard.mjs")], {
     env: { ...process.env, DISPATCH_STATE_DIR: state, DISPATCH_ACTION_GUARD_MODE: "enforce" },
-    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "npm run dev" } }), encoding: "utf8",
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command: "npm run dev" } }),
+    encoding: "utf8",
   });
   assert.equal(result.status, 0);
   assert.equal(result.stdout, "");

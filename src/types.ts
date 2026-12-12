@@ -236,7 +236,13 @@ export interface RouterConfig {
   options_format: "array" | "object";
   data_stale_after_days: number;
   /** Automatic quota reading for pools with a usage_source. */
-  quota_sync: { enabled: boolean; max_age_minutes: number; timeout_ms: number; quota_source_divergence_pp: number; antigravity_daemon_dir?: string };
+  quota_sync: {
+    enabled: boolean;
+    max_age_minutes: number;
+    timeout_ms: number;
+    quota_source_divergence_pp: number;
+    antigravity_daemon_dir?: string;
+  };
   /** D5: background catalog refresh from recommend_executor / router_status (see src/autorefresh.ts). */
   catalog_refresh: {
     enabled: boolean;
@@ -330,7 +336,14 @@ export interface RouterConfig {
     updated_at?: string;
     models: number;
     /** T3 Code instances known from snapshots; `auto` = added from the snapshot, not in YAML. */
-    instances: Array<{ id: string; driver: string; status: string; checked_at: string; provider: string | null; auto: boolean }>;
+    instances: Array<{
+      id: string;
+      driver: string;
+      status: string;
+      checked_at: string;
+      provider: string | null;
+      auto: boolean;
+    }>;
     /** D4: models in the sources but not in the config (with a YAML draft), and configured models the sources no longer list. */
     model_changes: import("./changes.ts").ModelChanges;
     warnings: string[];
@@ -489,7 +502,15 @@ export interface ShadowVariant {
   changed: boolean;
   /** Candidates whose fit was adjusted by own history (learning variant only). */
   learned_cells: number;
-  candidates: Array<{ rank: number; model_key: string; effort: Effort; fit: number; est_api_usd: number; exp_api_usd: number; utility: number }>;
+  candidates: Array<{
+    rank: number;
+    model_key: string;
+    effort: Effort;
+    fit: number;
+    est_api_usd: number;
+    exp_api_usd: number;
+    utility: number;
+  }>;
 }
 
 export interface ShadowInfo {

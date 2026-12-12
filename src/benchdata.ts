@@ -140,7 +140,8 @@ export function parseArena(pages: any[], category: string): Board {
   for (const body of pages) {
     for (const r of Array.isArray(body?.rows) ? body.rows : []) {
       const row = r?.row;
-      if (!row || row.category !== "overall" || typeof row.model_name !== "string" || typeof row.rating !== "number") continue;
+      if (!row || row.category !== "overall" || typeof row.model_name !== "string" || typeof row.rating !== "number")
+        continue;
       const date = isoDay(row.leaderboard_publish_date);
       if (!date) continue;
       const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(row.model_name);
@@ -159,7 +160,12 @@ export function parseArena(pages: any[], category: string): Board {
   return { title: category, rows };
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const slug = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 
 /** Family id a leaderboard row stands for: `Opus 5.5` by Anthropic → claude-opus-5-5, `GPT-6.2 Astra` → gpt-6-2-astra. */
 export function rowKey(row: Pick<BoardRow, "name" | "id" | "org">): string {

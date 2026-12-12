@@ -46,7 +46,12 @@ export interface ChangeOptions {
 
 const VENDOR_DRIVER = { anthropic: "claudeAgent", openai: "codex", google: "antigravity" } as const;
 
-const ignored = (model: string, patterns: string[]) => patterns.length > 0 && matchesWindowPatterns(model, patterns.filter((p) => !p.startsWith("!")));
+const ignored = (model: string, patterns: string[]) =>
+  patterns.length > 0 &&
+  matchesWindowPatterns(
+    model,
+    patterns.filter((p) => !p.startsWith("!")),
+  );
 
 /** Most common pool among the provider's models: a starting point for the draft. */
 function poolOf(models: ModelConfig[], provider: string): string | undefined {
@@ -67,7 +72,10 @@ export function yamlDraft(d: {
   price?: { input?: number; output?: number };
   note?: string;
 }): string {
-  const price = d.price?.input !== undefined && d.price?.output !== undefined ? `{ input: ${d.price.input}, output: ${d.price.output} }` : "{ input: 0, output: 0 }   # TODO: price per 1M tokens";
+  const price =
+    d.price?.input !== undefined && d.price?.output !== undefined
+      ? `{ input: ${d.price.input}, output: ${d.price.output} }`
+      : "{ input: 0, output: 0 }   # TODO: price per 1M tokens";
   const lines = [
     `${yamlValue(d.key)}:`,
     `  provider: ${d.provider ?? "TODO"}`,
@@ -127,7 +135,9 @@ export function modelChanges(
     if (out.some((x) => x.instance === inst && x.model === slug)) return;
     const entry = catalog.models[`${inst}/${slug}`] ?? {};
     const plain = catalog.models[slug] ?? {};
-    const efforts = ((entry.efforts?.value as string[] | undefined) ?? []).filter((e) => (EFFORTS as readonly string[]).includes(e) && p.effort_values[e as keyof typeof p.effort_values]);
+    const efforts = ((entry.efforts?.value as string[] | undefined) ?? []).filter(
+      (e) => (EFFORTS as readonly string[]).includes(e) && p.effort_values[e as keyof typeof p.effort_values],
+    );
     const key = configuredAnywhere.has(slug) ? `${p.key}-${slug}` : slug;
     out.push({
       id: `${inst}/${slug}`,
@@ -144,7 +154,10 @@ export function modelChanges(
         label: entry.label?.value as string | undefined,
         pool: poolOf(yamlModels, p.key),
         efforts,
-        price: { input: plain["price.input"]?.value as number | undefined, output: plain["price.output"]?.value as number | undefined },
+        price: {
+          input: plain["price.input"]?.value as number | undefined,
+          output: plain["price.output"]?.value as number | undefined,
+        },
       }),
     });
   };
@@ -163,7 +176,13 @@ export function modelChanges(
   }
   for (const id of catalog.listings?.openrouter?.models ?? []) {
     const conv = fromOpenRouterId(id);
-    if (!conv || configuredAnywhere.has(conv.model) || listedBySnapshot.has(conv.model) || ignored(conv.model, opts.ignore)) continue;
+    if (
+      !conv ||
+      configuredAnywhere.has(conv.model) ||
+      listedBySnapshot.has(conv.model) ||
+      ignored(conv.model, opts.ignore)
+    )
+      continue;
     const m = meta(`openrouter/${id}`);
     // Old OpenRouter models are no news: only those that appeared after the baseline are listed.
     if (m.baseline) continue;
@@ -180,7 +199,10 @@ export function modelChanges(
         provider: p?.key,
         model: conv.model,
         pool: p ? poolOf(yamlModels, p.key) : undefined,
-        price: { input: plain["price.input"]?.value as number | undefined, output: plain["price.output"]?.value as number | undefined },
+        price: {
+          input: plain["price.input"]?.value as number | undefined,
+          output: plain["price.output"]?.value as number | undefined,
+        },
         note: `from OpenRouter ${id}; check the id in orchestrator_capabilities`,
       }),
     });
@@ -199,7 +221,13 @@ export function modelChanges(
     if (!lists.length) continue;
     const ids = [m.model, ...Object.values(m.effort_slugs ?? {})];
     if (lists.some(([, l]) => ids.some((id) => l.includes(id)))) continue;
-    missing.push({ model_key: m.key, instance: inst, model: m.model, enabled: m.enabled, checked: lists.map(([n]) => n) });
+    missing.push({
+      model_key: m.key,
+      instance: inst,
+      model: m.model,
+      enabled: m.enabled,
+      checked: lists.map(([n]) => n),
+    });
   }
 
   const warnings: string[] = [];
@@ -210,7 +238,9 @@ export function modelChanges(
         "router_status.catalog.model_changes has a YAML draft for each; they are not recommended until added.",
     );
   for (const x of missing.filter((x) => x.enabled))
-    warnings.push(`${x.model_key}: model '${x.model}' is no longer listed by ${x.checked.join(", ")}; T3 Code may be unable to run it`);
+    warnings.push(
+      `${x.model_key}: model '${x.model}' is no longer listed by ${x.checked.join(", ")}; T3 Code may be unable to run it`,
+    );
   return { changes: { new: out, missing }, warnings };
 }
 
@@ -233,14 +263,19 @@ export function unknownAvailable(
   }
   for (const [inst, i] of Object.entries(catalog.instances ?? {})) for (const s of i.models) known.add(`${inst}/${s}`);
   for (const [name, l] of Object.entries(catalog.listings ?? {}))
-    if (name.startsWith("codex-models-cache/")) for (const s of l.models) known.add(`${name.slice("codex-models-cache/".length)}/${s}`);
+    if (name.startsWith("codex-models-cache/"))
+      for (const s of l.models) known.add(`${name.slice("codex-models-cache/".length)}/${s}`);
   const instances = new Set(Object.values(providers).map((p) => p.providerInstanceId));
   return [
     ...new Set(
       available
-        .filter((a) => instances.has(a.providerInstanceId) && !known.has(`${a.providerInstanceId}/${a.model}`) && !ignored(a.model, ignore))
+        .filter(
+          (a) =>
+            instances.has(a.providerInstanceId) &&
+            !known.has(`${a.providerInstanceId}/${a.model}`) &&
+            !ignored(a.model, ignore),
+        )
         .map((a) => `${a.providerInstanceId}/${a.model}`),
     ),
   ];
 }
-

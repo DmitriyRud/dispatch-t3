@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { currentWarning, renderCard, resolveLanguage } from "./card.ts";
 import { tokenHistoryKey, type TokenHistoryCell } from "./forecast.ts";
-import {
-  bayesianCandidateUpdate,
-  bayesianStatsFromCells,
-  modelTaskKey,
-  type BayesianStats,
-} from "./learning.ts";
+import { bayesianCandidateUpdate, bayesianStatsFromCells, modelTaskKey, type BayesianStats } from "./learning.ts";
 import type { StatsCell } from "./store.ts";
 import {
   EFFORTS,
@@ -85,7 +80,11 @@ export function modelQuality(cfg: RouterConfig, m: ModelConfig, taskType: TaskIn
 }
 
 /** Scores among `dated` older than `maxAgeDays` at `now` (or without a valid date), as "benchmark (date)". */
-export function staleScores(dated: Array<{ benchmark: string; date: string }>, now: Date, maxAgeDays: number): string[] {
+export function staleScores(
+  dated: Array<{ benchmark: string; date: string }>,
+  now: Date,
+  maxAgeDays: number,
+): string[] {
   return dated
     .filter(({ date }) => {
       const t = Date.parse(date);
@@ -109,7 +108,11 @@ export function quotaMargin(cfg: RouterConfig, pool: PoolStatus, now: Date): num
 
 /** Instance ids of the other configured providers. */
 export const otherInstances = (cfg: Pick<RouterConfig, "providers">, p: ProviderConfig): Set<string> =>
-  new Set(Object.values(cfg.providers).filter((x) => x.key !== p.key).map((x) => x.providerInstanceId));
+  new Set(
+    Object.values(cfg.providers)
+      .filter((x) => x.key !== p.key)
+      .map((x) => x.providerInstanceId),
+  );
 
 /** delegate_task target; a model with `effort_slugs` (Antigravity Flash) gets effort through the slug and no effort option. */
 export function buildTarget(
@@ -147,7 +150,9 @@ export function resolveInstance(
   const sameModel = task.available.filter((a) => slugs.has(a.model));
   const exact = sameModel.find((a) => a.providerInstanceId === p.providerInstanceId);
   if (exact) return exact.providerInstanceId;
-  const byDriver = sameModel.find((a) => a.driverKind && a.driverKind === p.driver_kind && !taken.has(a.providerInstanceId));
+  const byDriver = sameModel.find(
+    (a) => a.driverKind && a.driverKind === p.driver_kind && !taken.has(a.providerInstanceId),
+  );
   return byDriver ? byDriver.providerInstanceId : null;
 }
 
@@ -185,7 +190,10 @@ export function estimateCost(
 const CURRENT_FIELDS = ["providerInstanceId", "model", "effort"] as const;
 
 /** Compares `current` (the caller's claim) with `thread_state` (what t3_thread_read reported). Null when `current` is absent. */
-export function verifyCurrent(current: TaskInput["current"], threadState: TaskInput["thread_state"]): CurrentCheck | null {
+export function verifyCurrent(
+  current: TaskInput["current"],
+  threadState: TaskInput["thread_state"],
+): CurrentCheck | null {
   const given = CURRENT_FIELDS.filter((f) => current?.[f]);
   if (!given.length) return null;
   const mismatches: CurrentCheck["mismatches"] = [];
@@ -209,9 +217,20 @@ export function trustedCurrent(task: TaskInput, confirmed = false): TaskInput["c
 }
 
 /** The current thread can do the work itself only if instance, model and effort are all known and equal. */
-export function sameAsCurrent(current: TaskInput["current"], instanceId: string, model: string, effort: Effort): boolean {
-  return !!current?.providerInstanceId && !!current.model && !!current.effort &&
-    current.providerInstanceId === instanceId && current.model === model && current.effort === effort;
+export function sameAsCurrent(
+  current: TaskInput["current"],
+  instanceId: string,
+  model: string,
+  effort: Effort,
+): boolean {
+  return (
+    !!current?.providerInstanceId &&
+    !!current.model &&
+    !!current.effort &&
+    current.providerInstanceId === instanceId &&
+    current.model === model &&
+    current.effort === effort
+  );
 }
 
 export function thresholdFor(cfg: RouterConfig, task: TaskInput): number {
@@ -234,7 +253,11 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
   const maxEffortIdx = effortIndex(cfg.policy.max_effort);
   const bayesian = ctx.bayesian ?? bayesianStatsFromCells(ctx.stats);
 
-  type Draft = Omit<Candidate, "rank" | "utility" | "reasons"> & { pressure: number; imputedShare: number; share: number };
+  type Draft = Omit<Candidate, "rank" | "utility" | "reasons"> & {
+    pressure: number;
+    imputedShare: number;
+    share: number;
+  };
   const drafts: Draft[] = [];
   const fallbacks: Draft[] = [];
 
@@ -269,7 +292,10 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     const effectiveBudget = pool.forecast?.effective_budget_usd ?? cfg.pools[m.pool].window_budget_usd;
     const pressureMult = pool.forecast?.pressure_multiplier ?? 1;
     if (task.risk === "high" && m.prior < cfg.policy.high_risk_min_prior) {
-      excluded.push({ model_key: m.key, reason: `prior ${m.prior} < high_risk_min_prior ${cfg.policy.high_risk_min_prior}` });
+      excluded.push({
+        model_key: m.key,
+        reason: `prior ${m.prior} < high_risk_min_prior ${cfg.policy.high_risk_min_prior}`,
+      });
       continue;
     }
 
@@ -277,7 +303,10 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     const stale = staleScores(base.dated, ctx.now, cfg.data_stale_after_days);
     const curve = { ...cfg.default_effort_curve, ...(m.effort_curve ?? {}) };
     // Weak models: if `weak_max_effort` is not enough, escalate the model rather than the effort.
-    const capIdx = m.prior < cfg.policy.weak_prior_below ? Math.min(maxEffortIdx, effortIndex(cfg.policy.weak_max_effort)) : maxEffortIdx;
+    const capIdx =
+      m.prior < cfg.policy.weak_prior_below
+        ? Math.min(maxEffortIdx, effortIndex(cfg.policy.weak_max_effort))
+        : maxEffortIdx;
     const efforts = m.efforts.filter((e) => effortIndex(e) <= capIdx).sort((a, b) => effortIndex(a) - effortIndex(b));
     if (!efforts.length) {
       excluded.push({ model_key: m.key, reason: `no effort within policy.max_effort=${cfg.policy.max_effort}` });
@@ -314,7 +343,14 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
         est_api_usd: usd,
         exp_api_usd: usd,
         p_success,
-        pool: { key: m.pool, label: pool.label, remaining: pool.remaining, known: pool.known, remaining_after: Math.max(0, pool.remaining - share), margin },
+        pool: {
+          key: m.pool,
+          label: pool.label,
+          remaining: pool.remaining,
+          known: pool.known,
+          remaining_after: Math.max(0, pool.remaining - share),
+          margin,
+        },
         evidence: { measured: base.measured, imputed: base.imputed, stale, learned, bayesian: bayesEst },
         same_as_current: sameAsCurrent(trustedCurrent(task), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
         availability: resolveAvailability(m, p, task, instanceId),
@@ -325,7 +361,8 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     };
 
     // The reserve is checked against the remaining share *after* this task, minus a margin for estimate error.
-    const breaksReserve = (d: Draft) => task.risk !== "high" && pool.known && pool.remaining - d.share - margin < reserve;
+    const breaksReserve = (d: Draft) =>
+      task.risk !== "high" && pool.known && pool.remaining - d.share - margin < reserve;
     const reserveReason = (d: Draft) =>
       `pool ${m.pool} would drop below reserve: ${round(pool.remaining)} − task ${round(d.share)} − margin ${round(margin)} = ` +
       `${round(pool.remaining - d.share - margin)} < ${reserve}, kept for high-risk tasks`;
@@ -340,15 +377,21 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     if (minEffort) drafts.push(draft);
     else {
       fallbacks.push(draft);
-      excluded.push({ model_key: m.key, reason: `fit ${round(draft.fit)} at ${draft.effort} < threshold ${threshold}` });
+      excluded.push({
+        model_key: m.key,
+        reason: `fit ${round(draft.fit)} at ${draft.effort} < threshold ${threshold}`,
+      });
     }
   }
 
   // fallback_only models (same family via another subscription) are used only if the primary route is unavailable.
-  const primaryFamilies = new Set(drafts.filter((d) => !modelByKey(cfg, d.model_key)?.fallback_only).map((d) => d.family));
+  const primaryFamilies = new Set(
+    drafts.filter((d) => !modelByKey(cfg, d.model_key)?.fallback_only).map((d) => d.family),
+  );
   let finalists = drafts.filter((d) => {
     const keep = !(modelByKey(cfg, d.model_key)?.fallback_only && primaryFamilies.has(d.family));
-    if (!keep) excluded.push({ model_key: d.model_key, reason: "fallback_only: primary route for this model is available" });
+    if (!keep)
+      excluded.push({ model_key: d.model_key, reason: "fallback_only: primary route for this model is available" });
     return keep;
   });
   const lang = resolveLanguage(cfg.language, task.language);
@@ -356,15 +399,18 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
   if (!finalists.length && fallbacks.length) {
     fallbacks.sort((a, b) => b.fit - a.fit);
     finalists = fallbacks.slice(0, 1);
-    warnings.push(ru
-      ? "Ни одна модель не проходит порог — показан сильнейший доступный вариант. Нужна явная проверка пользователем."
-      : "No model clears the threshold — showing the strongest available option. Requires explicit user review.");
+    warnings.push(
+      ru
+        ? "Ни одна модель не проходит порог — показан сильнейший доступный вариант. Нужна явная проверка пользователем."
+        : "No model clears the threshold — showing the strongest available option. Requires explicit user review.",
+    );
   }
 
   // Expected cost of the whole task: if this attempt fails, the user escalates to the strongest finalist
   // (or retries the same model if it already is the strongest).
   const strongest = [...finalists].sort((a, b) => b.fit - a.fit || b.est_api_usd - a.est_api_usd)[0];
-  for (const d of finalists) d.exp_api_usd = d.est_api_usd + (1 - d.p_success) * (strongest?.est_api_usd ?? d.est_api_usd);
+  for (const d of finalists)
+    d.exp_api_usd = d.est_api_usd + (1 - d.p_success) * (strongest?.est_api_usd ?? d.est_api_usd);
 
   // Utility among adequate candidates: extra quality above the threshold saturates quickly,
   // cost is compared on a log scale (10× cheaper matters, 5% cheaper does not).
@@ -375,7 +421,10 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     const headroom = Math.min(1, Math.max(0, (d.fit - threshold) / cfg.policy.headroom_scale));
     const costTerm = Math.min(1, Math.log(costOf(d) / minUsd) / span);
     const utility =
-      weights.quality * headroom - weights.cost * costTerm - weights.quota * d.pressure - cfg.policy.uncertainty_penalty * d.imputedShare;
+      weights.quality * headroom -
+      weights.cost * costTerm -
+      weights.quota * d.pressure -
+      cfg.policy.uncertainty_penalty * d.imputedShare;
     return { ...d, utility };
   });
   scored.sort((a, b) => b.utility - a.utility || b.fit - a.fit);
@@ -389,56 +438,84 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
   const candidates: Candidate[] = unique.slice(0, 3).map((d, i) => {
     const reasons: string[] = [];
     if (!d.below_threshold) {
-      reasons.push(ru
-        ? `минимальный effort, проходящий порог ${threshold}: ${d.effort} (fit ${round(d.fit)})`
-        : `minimal effort that clears threshold ${threshold}: ${d.effort} (fit ${round(d.fit)})`);
+      reasons.push(
+        ru
+          ? `минимальный effort, проходящий порог ${threshold}: ${d.effort} (fit ${round(d.fit)})`
+          : `minimal effort that clears threshold ${threshold}: ${d.effort} (fit ${round(d.fit)})`,
+      );
     }
     const ratio = d.est_api_usd > 0 && leader ? round(leader.est_api_usd / d.est_api_usd, 1) : 0;
     if (i === 0 && leader && leader.model_key !== d.model_key && ratio > 1.1) {
-      reasons.push(ru
-        ? `лидер по качеству — ${leader.label} (fit ${round(leader.fit)}), но ~в ${ratio}× дороже/тяжелее для лимита`
-        : `quality leader is ${leader.label} (fit ${round(leader.fit)}) but ~${ratio}× more expensive`);
+      reasons.push(
+        ru
+          ? `лидер по качеству — ${leader.label} (fit ${round(leader.fit)}), но ~в ${ratio}× дороже/тяжелее для лимита`
+          : `quality leader is ${leader.label} (fit ${round(leader.fit)}) but ~${ratio}× more expensive`,
+      );
     }
     if (d.fit === bestFit && i === 0) reasons.push(ru ? "лучший fit среди кандидатов" : "best fit among candidates");
-    if (d.pool.known && d.pool.remaining < 0.35) reasons.push(ru ? `мало лимита в ${d.pool.label}` : `low quota left in ${d.pool.label}`);
-    if (d.evidence.imputed.length) reasons.push(ru ? `нет данных по: ${d.evidence.imputed.join(", ")} — использован приор` : `no data for: ${d.evidence.imputed.join(", ")} — prior used`);
+    if (d.pool.known && d.pool.remaining < 0.35)
+      reasons.push(ru ? `мало лимита в ${d.pool.label}` : `low quota left in ${d.pool.label}`);
+    if (d.evidence.imputed.length)
+      reasons.push(
+        ru
+          ? `нет данных по: ${d.evidence.imputed.join(", ")} — использован приор`
+          : `no data for: ${d.evidence.imputed.join(", ")} — prior used`,
+      );
     if (d.evidence.learned)
-      reasons.push(ru
-        ? `учтена ваша статистика: n=${d.evidence.learned.n}, p_успех=${round(d.p_success)} (score=${round(d.evidence.learned.score)})`
-        : `your history applied: n=${d.evidence.learned.n}, p_success=${round(d.p_success)} (score=${round(d.evidence.learned.score)})`);
+      reasons.push(
+        ru
+          ? `учтена ваша статистика: n=${d.evidence.learned.n}, p_успех=${round(d.p_success)} (score=${round(d.evidence.learned.score)})`
+          : `your history applied: n=${d.evidence.learned.n}, p_success=${round(d.p_success)} (score=${round(d.evidence.learned.score)})`,
+      );
     const { pressure: _p, imputedShare: _i, share: _s, ...rest } = d;
     return { ...rest, rank: i + 1, reasons };
   });
 
   // Global warnings.
   if (task.available === undefined) {
-    warnings.push(ru
-      ? "Список доступных моделей (available из orchestrator_capabilities) не передан: кандидаты не проверены, T3 Code может не запустить их."
-      : "No `available` list from orchestrator_capabilities: candidates are unverified and T3 Code may be unable to run them.");
+    warnings.push(
+      ru
+        ? "Список доступных моделей (available из orchestrator_capabilities) не передан: кандидаты не проверены, T3 Code может не запустить их."
+        : "No `available` list from orchestrator_capabilities: candidates are unverified and T3 Code may be unable to run them.",
+    );
   } else if (!task.available.length) {
-    warnings.push(ru
-      ? "orchestrator_capabilities не вернул ни одной модели, способной выполнить дочернюю задачу: делегировать некому."
-      : "orchestrator_capabilities returned no model that can run a child task: there is nothing to delegate to.");
+    warnings.push(
+      ru
+        ? "orchestrator_capabilities не вернул ни одной модели, способной выполнить дочернюю задачу: делегировать некому."
+        : "orchestrator_capabilities returned no model that can run a child task: there is nothing to delegate to.",
+    );
   }
   // Age of each score that actually fed a candidate in the card, not the file-wide `as_of`.
-  const stale = candidates.filter((c) => c.evidence.stale.length).map((c) => `${c.label} — ${c.evidence.stale.join(", ")}`);
+  const stale = candidates
+    .filter((c) => c.evidence.stale.length)
+    .map((c) => `${c.label} — ${c.evidence.stale.join(", ")}`);
   if (stale.length) {
-    warnings.push(ru
-      ? `Устарели оценки, повлиявшие на выбор (старше ${cfg.data_stale_after_days} дн.): ${stale.join("; ")}. Обновите config/benchmarks.yaml.`
-      : `Scores behind this choice are older than ${cfg.data_stale_after_days} days: ${stale.join("; ")}. Update config/benchmarks.yaml.`);
+    warnings.push(
+      ru
+        ? `Устарели оценки, повлиявшие на выбор (старше ${cfg.data_stale_after_days} дн.): ${stale.join("; ")}. Обновите config/benchmarks.yaml.`
+        : `Scores behind this choice are older than ${cfg.data_stale_after_days} days: ${stale.join("; ")}. Update config/benchmarks.yaml.`,
+    );
   }
   const unknownPools = [...new Set(candidates.filter((c) => !c.pool.known).map((c) => c.pool.label))];
   if (unknownPools.length) {
-    warnings.push(ru
-      ? `Остаток лимита неизвестен: ${unknownPools.join(", ")}. Сообщите его через update_quota для точного выбора.`
-      : `Remaining quota unknown: ${unknownPools.join(", ")}. Report it with update_quota.`);
+    warnings.push(
+      ru
+        ? `Остаток лимита неизвестен: ${unknownPools.join(", ")}. Сообщите его через update_quota для точного выбора.`
+        : `Remaining quota unknown: ${unknownPools.join(", ")}. Report it with update_quota.`,
+    );
   }
   const topPool = candidates[0] ? ctx.pools[candidates[0].pool.key] : undefined;
-  if (topPool?.forecast?.will_exhaust_before_reset && topPool.forecast.hours_to_exhaustion !== null && topPool.forecast.hours_to_reset !== null) {
+  if (
+    topPool?.forecast?.will_exhaust_before_reset &&
+    topPool.forecast.hours_to_exhaustion !== null &&
+    topPool.forecast.hours_to_reset !== null
+  ) {
     const f = topPool.forecast;
-    warnings.push(ru
-      ? `Высокий темп расхода ${topPool.label}: при текущем темпе (~$${f.usd_per_hour}/ч) лимит закончится через ~${f.hours_to_exhaustion} ч, раньше сброса (~${f.hours_to_reset} ч).`
-      : `High burn rate on ${topPool.label}: at ~$${f.usd_per_hour}/h quota may run out in ~${f.hours_to_exhaustion}h, before reset (~${f.hours_to_reset}h).`);
+    warnings.push(
+      ru
+        ? `Высокий темп расхода ${topPool.label}: при текущем темпе (~$${f.usd_per_hour}/ч) лимит закончится через ~${f.hours_to_exhaustion} ч, раньше сброса (~${f.hours_to_reset} ч).`
+        : `High burn rate on ${topPool.label}: at ~$${f.usd_per_hour}/h quota may run out in ~${f.hours_to_exhaustion}h, before reset (~${f.hours_to_reset}h).`,
+    );
   }
   if (currentCheck && currentCheck.status !== "verified") warnings.push(currentWarning(lang, currentCheck));
   if (task.current?.providerInstanceId) {
@@ -446,9 +523,11 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     if (cur && !cur.can_orchestrate) {
       // An unverified or contradicted `current` is only a claim: flag it instead of stating it as fact.
       const claimed = currentCheck && currentCheck.status !== "verified";
-      warnings.push(ru
-        ? `Текущий провайдер (${cur.label})${claimed ? " (по непроверенному `current`)" : ""} может не иметь delegate_task — переключите модель треда вручную.`
-        : `Current provider (${cur.label})${claimed ? " (per unverified `current`)" : ""} may lack delegate_task — switch the thread model manually.`);
+      warnings.push(
+        ru
+          ? `Текущий провайдер (${cur.label})${claimed ? " (по непроверенному `current`)" : ""} может не иметь delegate_task — переключите модель треда вручную.`
+          : `Current provider (${cur.label})${claimed ? " (per unverified `current`)" : ""} may lack delegate_task — switch the thread model manually.`,
+      );
     }
   }
 
@@ -471,7 +550,8 @@ function variant(rec: Recommendation, real: Recommendation): ShadowVariant {
   const realTop = real.candidates[0];
   return {
     top: top ? { model_key: top.model_key, effort: top.effort } : null,
-    changed: (top?.model_key ?? null) !== (realTop?.model_key ?? null) || (top?.effort ?? null) !== (realTop?.effort ?? null),
+    changed:
+      (top?.model_key ?? null) !== (realTop?.model_key ?? null) || (top?.effort ?? null) !== (realTop?.effort ?? null),
     learned_cells: rec.candidates.filter((c) => c.evidence.learned).length,
     candidates: rec.candidates.map((c) => ({
       rank: c.rank,
@@ -497,11 +577,21 @@ export function routeTask(cfg: RouterConfig, task: TaskInput, ctx: RouteContext)
   const bayesian = learnActive ? ctx.bayesian : undefined;
   const decisionId = ctx.decisionId ?? randomUUID();
   const real = recommend(cfg, task, { ...ctx, decisionId, stats, bayesian, expectedCost: costActive });
-  const shadow: ShadowInfo = { learning_mode: cfg.learning.mode, expected_cost_mode: cfg.learning.expected_cost, variants: {} };
+  const shadow: ShadowInfo = {
+    learning_mode: cfg.learning.mode,
+    expected_cost_mode: cfg.learning.expected_cost,
+    variants: {},
+  };
   if (!learnActive)
-    shadow.variants.learning = variant(recommend(cfg, task, { ...ctx, decisionId, stats: ctx.stats, bayesian: ctx.bayesian, expectedCost: costActive }), real);
+    shadow.variants.learning = variant(
+      recommend(cfg, task, { ...ctx, decisionId, stats: ctx.stats, bayesian: ctx.bayesian, expectedCost: costActive }),
+      real,
+    );
   if (cfg.learning.expected_cost === "shadow")
-    shadow.variants.expected_cost = variant(recommend(cfg, task, { ...ctx, decisionId, stats, bayesian, expectedCost: true }), real);
+    shadow.variants.expected_cost = variant(
+      recommend(cfg, task, { ...ctx, decisionId, stats, bayesian, expectedCost: true }),
+      real,
+    );
   real.shadow = shadow;
   return real;
 }

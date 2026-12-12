@@ -4,7 +4,14 @@ import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
-import { maybeRefreshCatalog, readRefreshState, refreshDue, refreshStatus, refreshStatePath, runRefresh } from "../src/autorefresh.ts";
+import {
+  maybeRefreshCatalog,
+  readRefreshState,
+  refreshDue,
+  refreshStatus,
+  refreshStatePath,
+  runRefresh,
+} from "../src/autorefresh.ts";
 import { loadConfig } from "../src/config.ts";
 import { LITELLM_URL, OPENROUTER_URL, type RefreshDeps } from "../src/refresh.ts";
 import type { RouterConfig } from "../src/types.ts";
@@ -18,7 +25,10 @@ const T0 = new Date("2026-11-20T08:00:00Z");
 const hours = (h: number) => new Date(T0.getTime() + h * 3_600_000);
 const iso = (d: Date) => d.toISOString();
 
-const or = (id: string, inUsd: number, outUsd: number) => ({ id, pricing: { prompt: String(inUsd / 1e6), completion: String(outUsd / 1e6) } });
+const or = (id: string, inUsd: number, outUsd: number) => ({
+  id,
+  pricing: { prompt: String(inUsd / 1e6), completion: String(outUsd / 1e6) },
+});
 
 /** Network: prices ok or every request failing. No ~/.t3 and no ~/.codex in this home, so those sources fail. */
 function deps(now: () => Date, network: "ok" | "down"): RefreshDeps & { home: string } {
@@ -30,7 +40,10 @@ function deps(now: () => Date, network: "ok" | "down"): RefreshDeps & { home: st
     fetch: (async (url: string) => {
       if (network === "down") throw new Error("network down");
       if (url === OPENROUTER_URL) return new Response(JSON.stringify({ data: [or("openai/gpt-6.2-sol", 2, 10)] }));
-      if (url === LITELLM_URL) return new Response(JSON.stringify({ "gpt-6.2-sol": { input_cost_per_token: 2e-6, output_cost_per_token: 1e-5, mode: "chat" } }));
+      if (url === LITELLM_URL)
+        return new Response(
+          JSON.stringify({ "gpt-6.2-sol": { input_cost_per_token: 2e-6, output_cost_per_token: 1e-5, mode: "chat" } }),
+        );
       return new Response("", { status: 404 });
     }) as typeof fetch,
   };
@@ -51,13 +64,21 @@ describe("D5: when a refresh is due", () => {
   });
 
   it("does not start a second run while one is going; a run that never finished expires", () => {
-    const running = { attempt_at: iso(T0), finished_at: iso(hours(-30)), ok_at: iso(hours(-30)), status: "ok" as const };
+    const running = {
+      attempt_at: iso(T0),
+      finished_at: iso(hours(-30)),
+      ok_at: iso(hours(-30)),
+      status: "ok" as const,
+    };
     assert.equal(refreshDue(cfg, running, hours(0.1)).status, "running");
     assert.equal(refreshDue(cfg, running, hours(1)).status, "due");
   });
 
   it("is off when catalog_refresh.enabled is false", () => {
-    assert.equal(refreshDue({ catalog_refresh: { ...cfg.catalog_refresh, enabled: false } }, {}, T0).status, "disabled");
+    assert.equal(
+      refreshDue({ catalog_refresh: { ...cfg.catalog_refresh, enabled: false } }, {}, T0).status,
+      "disabled",
+    );
   });
 });
 
@@ -97,7 +118,10 @@ describe("D5: background run", () => {
     assert.deepEqual(refreshStatus(cfg, path, now).warnings, []);
     now = hours(24 * 8);
     // A later run is due, but until one refreshes something the warning stays.
-    assert.match(refreshStatus(cfg, path, now).warnings[0], /not been refreshed for more than 7 days; last errors: .*network down/);
+    assert.match(
+      refreshStatus(cfg, path, now).warnings[0],
+      /not been refreshed for more than 7 days; last errors: .*network down/,
+    );
   });
 
   it("a run that throws is recorded as an error and does not break the caller", async () => {

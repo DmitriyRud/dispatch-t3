@@ -1,11 +1,5 @@
 // Phase 8: Bayesian p_success estimation (hierarchical Beta-Binomial) and technical-failure cleanup.
-import type {
-  ActivationCriteria,
-  BayesianConfig,
-  BayesianEstimate,
-  Outcome,
-  RouterConfig,
-} from "./types.ts";
+import type { ActivationCriteria, BayesianConfig, BayesianEstimate, Outcome, RouterConfig } from "./types.ts";
 
 /** Quality score per outcome; `blocked` is intentionally absent so external blockers never penalise model stats. */
 export const OUTCOME_SCORE: Partial<Record<Outcome, number>> = {
@@ -56,15 +50,8 @@ export const instanceModelKey = (instanceId: string, model: string) => `${instan
 
 const LANCZOS_G = 7;
 const LANCZOS_COEFFS = [
-  0.99999999999980993,
-  676.5203681218851,
-  -1259.1392167224028,
-  771.32342877765313,
-  -176.61502916214059,
-  12.507343278686905,
-  -0.13857109526572012,
-  9.9843695780195716e-6,
-  1.5056327351493116e-7,
+  0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+  12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7,
 ];
 
 /** Lanczos approximation of ln(Gamma(z)) for z > 0. */
@@ -213,7 +200,12 @@ function emptyBucket(): BayesianBucket {
   };
 }
 
-function addObservation(bucket: BayesianBucket, outcome: keyof BayesianBucket["outcomes"], score: number, w: number): void {
+function addObservation(
+  bucket: BayesianBucket,
+  outcome: keyof BayesianBucket["outcomes"],
+  score: number,
+  w: number,
+): void {
   bucket.n += 1;
   bucket.eff_n += w;
   bucket.successes += w * score;
@@ -432,20 +424,17 @@ const TECHNICAL_FAILURE_RULES: Array<{
   {
     category: "tool_unavailable",
     reason: "delegation tool unavailable or rejected by tool schema",
-    pattern:
-      /delegate_task.*(unavailable|not found|не найден)|toolsearch не нашёл|rejected by schema/i,
+    pattern: /delegate_task.*(unavailable|not found|не найден)|toolsearch не нашёл|rejected by schema/i,
   },
   {
     category: "quota_exhausted",
     reason: "provider quota or rate limit hit before task completion",
-    pattern:
-      /quota reached|failed on .*quota|rate[- ]?limit(ed)?|usage limit reached|лимит .*исчерпан/i,
+    pattern: /quota reached|failed on .*quota|rate[- ]?limit(ed)?|usage limit reached|лимит .*исчерпан/i,
   },
   {
     category: "interrupted",
     reason: "child execution was cancelled or interrupted externally",
-    pattern:
-      /interrupted before|stopped by a thread stop|task_cancel|was cancelled|бы[лл]а? остановлен/i,
+    pattern: /interrupted before|stopped by a thread stop|task_cancel|was cancelled|бы[лл]а? остановлен/i,
   },
   {
     category: "permission_or_env",

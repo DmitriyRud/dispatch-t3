@@ -1,13 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
-import {
-  OUTCOME_SCORE,
-  type DetailedOutcomeRow,
-  type FailureRowForCleanup,
-} from "./learning.ts";
+import { OUTCOME_SCORE, type DetailedOutcomeRow, type FailureRowForCleanup } from "./learning.ts";
 import { statsKey } from "./router.ts";
-import type { ActionClass, Candidate, DataVersion, DelegateTarget, Effort, Outcome, PoolStatus, Recommendation, RouterConfig, ShadowInfo } from "./types.ts";
+import type {
+  ActionClass,
+  Candidate,
+  DataVersion,
+  DelegateTarget,
+  Effort,
+  Outcome,
+  PoolStatus,
+  Recommendation,
+  RouterConfig,
+  ShadowInfo,
+} from "./types.ts";
 import { remainingFromWindows } from "./usage.ts";
 
 export { OUTCOME_SCORE };
@@ -279,13 +286,23 @@ export class Store {
         if (!cols.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
       }
       // v4: allow outcome = 'blocked' in existing databases whose CHECK constraint predates it.
-      const attemptsSql = (this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'attempts'").get() as Row | undefined)?.sql;
+      const attemptsSql = (
+        this.db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'attempts'").get() as
+          | Row
+          | undefined
+      )?.sql;
       if (typeof attemptsSql === "string" && !attemptsSql.includes("'blocked'")) {
-        const cols = (this.db.prepare("PRAGMA table_info(attempts)").all() as Row[]).map((c) => String(c.name)).join(", ");
-        this.db.exec(`ALTER TABLE attempts RENAME TO attempts_v3_migrating; ${ATTEMPTS_TABLE_SQL}; INSERT INTO attempts (${cols}) SELECT ${cols} FROM attempts_v3_migrating; DROP TABLE attempts_v3_migrating;`);
+        const cols = (this.db.prepare("PRAGMA table_info(attempts)").all() as Row[])
+          .map((c) => String(c.name))
+          .join(", ");
+        this.db.exec(
+          `ALTER TABLE attempts RENAME TO attempts_v3_migrating; ${ATTEMPTS_TABLE_SQL}; INSERT INTO attempts (${cols}) SELECT ${cols} FROM attempts_v3_migrating; DROP TABLE attempts_v3_migrating;`,
+        );
       }
       this.db
-        .prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .prepare(
+          "INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )
         .run(String(SCHEMA_VERSION));
     });
   }
@@ -322,7 +339,9 @@ export class Store {
   }
 
   private writePool(key: string, state: PoolState): void {
-    this.db.prepare("INSERT INTO pools (key, state) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET state = excluded.state").run(key, JSON.stringify(state));
+    this.db
+      .prepare("INSERT INTO pools (key, state) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET state = excluded.state")
+      .run(key, JSON.stringify(state));
   }
 
   updatePool(key: string, patch: Partial<PoolState>): PoolState {
@@ -344,7 +363,11 @@ export class Store {
 
   // ---- decisions ---------------------------------------------------------------------------------
 
-  recordDecision(rec: Recommendation, cfg: Pick<RouterConfig, "benchmarks_as_of"> & Partial<Pick<RouterConfig, "data_version">>, createdAt: Date): void {
+  recordDecision(
+    rec: Recommendation,
+    cfg: Pick<RouterConfig, "benchmarks_as_of"> & Partial<Pick<RouterConfig, "data_version">>,
+    createdAt: Date,
+  ): void {
     this.db
       .prepare(
         `INSERT INTO decisions (decision_id, created_at, task_type, size, risk, profile, threshold, task, candidates, excluded, warnings, benchmarks_as_of, shadow, data_version)
@@ -428,7 +451,9 @@ export class Store {
 
   /** Updates only the allowed_actions of an existing approval (used when an escalation grants/restricts step actions). */
   updateAllowedActions(decisionId: string, actions: ActionClass[]): void {
-    this.db.prepare("UPDATE approvals SET allowed_actions = ? WHERE decision_id = ?").run(JSON.stringify(actions), decisionId);
+    this.db
+      .prepare("UPDATE approvals SET allowed_actions = ? WHERE decision_id = ?")
+      .run(JSON.stringify(actions), decisionId);
   }
 
   // ---- attempts ----------------------------------------------------------------------------------
@@ -440,13 +465,19 @@ export class Store {
   /** Executor attempts (1, 2, …) of one decision, or of all decisions. The orchestrator row is not included. */
   attempts(decisionId?: string): AttemptRecord[] {
     const rows = decisionId
-      ? (this.db.prepare("SELECT * FROM attempts WHERE decision_id = ? AND role = 'executor' ORDER BY attempt_no").all(decisionId) as Row[])
-      : (this.db.prepare("SELECT * FROM attempts WHERE role = 'executor' ORDER BY created_at, attempt_no").all() as Row[]);
+      ? (this.db
+          .prepare("SELECT * FROM attempts WHERE decision_id = ? AND role = 'executor' ORDER BY attempt_no")
+          .all(decisionId) as Row[])
+      : (this.db
+          .prepare("SELECT * FROM attempts WHERE role = 'executor' ORDER BY created_at, attempt_no")
+          .all() as Row[]);
     return rows.map((r) => this.toAttempt(r));
   }
 
   getAttempt(decisionId: string, n: number): AttemptRecord | undefined {
-    const r = this.db.prepare("SELECT * FROM attempts WHERE decision_id = ? AND attempt_no = ?").get(decisionId, n) as Row | undefined;
+    const r = this.db.prepare("SELECT * FROM attempts WHERE decision_id = ? AND attempt_no = ?").get(decisionId, n) as
+      | Row
+      | undefined;
     return r ? this.toAttempt(r) : undefined;
   }
 
@@ -459,7 +490,8 @@ export class Store {
   planAttempt(decisionId: string, n: number, a: PlannedAttempt, now: Date, role: Role = "executor"): AttemptRecord {
     return this.tx(() => {
       const existing = this.getAttempt(decisionId, n);
-      if (existing?.outcome || existing?.finished_at) throw new Error(`attempt ${n} of ${decisionId} is already finished`);
+      if (existing?.outcome || existing?.finished_at)
+        throw new Error(`attempt ${n} of ${decisionId} is already finished`);
       const q = this.observedQuota(a.pool, now);
       this.db
         .prepare(
@@ -471,8 +503,22 @@ export class Store {
              effort = excluded.effort, target = excluded.target, quota_before = excluded.quota_before, quota_before_at = excluded.quota_before_at`,
         )
         .run(
-          attemptId(decisionId, n), decisionId, n, role, now.toISOString(), a.model_key, a.family, a.pool, a.providerInstanceId, a.model, a.effort,
-          a.task_type, a.risk, json(a.target), q?.remaining ?? null, q?.at ?? null,
+          attemptId(decisionId, n),
+          decisionId,
+          n,
+          role,
+          now.toISOString(),
+          a.model_key,
+          a.family,
+          a.pool,
+          a.providerInstanceId,
+          a.model,
+          a.effort,
+          a.task_type,
+          a.risk,
+          json(a.target),
+          q?.remaining ?? null,
+          q?.at ?? null,
         );
       return this.getAttempt(decisionId, n)!;
     });
@@ -482,7 +528,12 @@ export class Store {
    * Records the orchestrator thread's own usage for a decision (attempt 0, role `orchestrator`) and charges
    * its pool, atomically. Idempotent like `finishAttempt`: a second call returns the stored row.
    */
-  recordOrchestrator(decisionId: string, a: PlannedAttempt, r: { api_usd: number; actual_tokens: number }, now: Date): { attempt: AttemptRecord; duplicate: boolean } {
+  recordOrchestrator(
+    decisionId: string,
+    a: PlannedAttempt,
+    r: { api_usd: number; actual_tokens: number },
+    now: Date,
+  ): { attempt: AttemptRecord; duplicate: boolean } {
     return this.tx(() => {
       const existing = this.getAttempt(decisionId, ORCHESTRATOR_ATTEMPT);
       if (existing) return { attempt: existing, duplicate: true };
@@ -494,8 +545,22 @@ export class Store {
            VALUES (?, ?, ?, 'orchestrator', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
-          attemptId(decisionId, ORCHESTRATOR_ATTEMPT), decisionId, ORCHESTRATOR_ATTEMPT, now.toISOString(), a.model_key, a.family, a.pool,
-          a.providerInstanceId, a.model, a.effort, a.task_type, a.risk, json(a.target), now.toISOString(), usd, r.actual_tokens,
+          attemptId(decisionId, ORCHESTRATOR_ATTEMPT),
+          decisionId,
+          ORCHESTRATOR_ATTEMPT,
+          now.toISOString(),
+          a.model_key,
+          a.family,
+          a.pool,
+          a.providerInstanceId,
+          a.model,
+          a.effort,
+          a.task_type,
+          a.risk,
+          json(a.target),
+          now.toISOString(),
+          usd,
+          r.actual_tokens,
         );
       this.addSpend(a.pool, usd);
       return { attempt: this.getAttempt(decisionId, ORCHESTRATOR_ATTEMPT)!, duplicate: false };
@@ -504,7 +569,9 @@ export class Store {
 
   /** Removes attempts of a decision that were planned but never finished. */
   deletePlannedAttempts(decisionId: string): void {
-    this.db.prepare("DELETE FROM attempts WHERE decision_id = ? AND role = 'executor' AND outcome IS NULL").run(decisionId);
+    this.db
+      .prepare("DELETE FROM attempts WHERE decision_id = ? AND role = 'executor' AND outcome IS NULL")
+      .run(decisionId);
   }
 
   /**
@@ -528,7 +595,17 @@ export class Store {
           `UPDATE attempts SET outcome = ?, finished_at = ?, api_usd = ?, actual_tokens = ?, note = ?,
              quota_after = ?, quota_after_at = ?, quota_delta = ? WHERE attempt_id = ?`,
         )
-        .run(r.outcome, now.toISOString(), usd, r.actual_tokens ?? null, r.note ?? null, q?.remaining ?? null, q?.at ?? null, quotaDelta(a, q), a.attempt_id);
+        .run(
+          r.outcome,
+          now.toISOString(),
+          usd,
+          r.actual_tokens ?? null,
+          r.note ?? null,
+          q?.remaining ?? null,
+          q?.at ?? null,
+          quotaDelta(a, q),
+          a.attempt_id,
+        );
       this.addSpend(a.pool, usd);
       return { attempt: this.getAttempt(decisionId, n)!, duplicate: false };
     });
@@ -539,7 +616,9 @@ export class Store {
   /** Finished executor attempts, as input for `buildStats`. */
   outcomeRows(): StatsRow[] {
     return this.db
-      .prepare("SELECT providerInstanceId, model, effort, task_type, risk, outcome FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL")
+      .prepare(
+        "SELECT providerInstanceId, model, effort, task_type, risk, outcome FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL",
+      )
       .all() as StatsRow[];
   }
 
@@ -639,9 +718,14 @@ export class Store {
   summary() {
     const one = (sql: string) => (this.db.prepare(sql).get() as Row).n as number;
     const choices: Record<Choice, number> = { first: 0, alternative: 0, custom: 0, declined: 0 };
-    for (const r of this.db.prepare("SELECT choice, COUNT(*) AS n FROM approvals GROUP BY choice").all() as Row[]) choices[r.choice as Choice] = r.n;
+    for (const r of this.db.prepare("SELECT choice, COUNT(*) AS n FROM approvals GROUP BY choice").all() as Row[])
+      choices[r.choice as Choice] = r.n;
     const outcomes: Record<string, number> = {};
-    for (const r of this.db.prepare("SELECT outcome, COUNT(*) AS n FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL GROUP BY outcome").all() as Row[])
+    for (const r of this.db
+      .prepare(
+        "SELECT outcome, COUNT(*) AS n FROM attempts WHERE role = 'executor' AND outcome IS NOT NULL GROUP BY outcome",
+      )
+      .all() as Row[])
       outcomes[r.outcome] = r.n;
     return {
       decisions: one("SELECT COUNT(*) AS n FROM decisions"),
@@ -651,7 +735,10 @@ export class Store {
       escalated_decisions: one("SELECT COUNT(DISTINCT decision_id) AS n FROM attempts WHERE attempt_no > 1"),
       outcomes,
       /** All roles: executor attempts and orchestrator usage. */
-      api_usd_total: Math.round(((this.db.prepare("SELECT COALESCE(SUM(api_usd), 0) AS n FROM attempts").get() as Row).n as number) * 100) / 100,
+      api_usd_total:
+        Math.round(
+          ((this.db.prepare("SELECT COALESCE(SUM(api_usd), 0) AS n FROM attempts").get() as Row).n as number) * 100,
+        ) / 100,
     };
   }
 
@@ -659,7 +746,9 @@ export class Store {
   dataVersions(): Array<DataVersion & { decisions: number; first_at: string; last_at: string; changed: string[] }> {
     const out: Array<DataVersion & { decisions: number; first_at: string; last_at: string; changed: string[] }> = [];
     let prev: DataVersion | undefined;
-    for (const r of this.db.prepare("SELECT created_at, data_version FROM decisions WHERE data_version IS NOT NULL ORDER BY created_at").all() as Row[]) {
+    for (const r of this.db
+      .prepare("SELECT created_at, data_version FROM decisions WHERE data_version IS NOT NULL ORDER BY created_at")
+      .all() as Row[]) {
       const dv = parse<DataVersion | null>(r.data_version, null);
       if (!dv?.id) continue;
       const last = out[out.length - 1];
@@ -668,7 +757,13 @@ export class Store {
         last.last_at = r.created_at;
         continue;
       }
-      out.push({ ...dv, decisions: 1, first_at: r.created_at, last_at: r.created_at, changed: prev ? changedParts(prev, dv) : [] });
+      out.push({
+        ...dv,
+        decisions: 1,
+        first_at: r.created_at,
+        last_at: r.created_at,
+        changed: prev ? changedParts(prev, dv) : [],
+      });
       prev = dv;
     }
     return out;
@@ -682,12 +777,27 @@ export class Store {
   recommendationChanges(limit = 50) {
     type Top = { decision_id: string; at: string; first: string | null; data_version?: DataVersion };
     const last = new Map<string, Top>();
-    const out: Array<{ task_class: string; from: Top; to: Top; cause: "data_changed" | "same_data" | "unknown"; changed: string[] }> = [];
-    for (const r of this.db.prepare("SELECT decision_id, created_at, task, profile, candidates, data_version FROM decisions ORDER BY created_at").all() as Row[]) {
+    const out: Array<{
+      task_class: string;
+      from: Top;
+      to: Top;
+      cause: "data_changed" | "same_data" | "unknown";
+      changed: string[];
+    }> = [];
+    for (const r of this.db
+      .prepare(
+        "SELECT decision_id, created_at, task, profile, candidates, data_version FROM decisions ORDER BY created_at",
+      )
+      .all() as Row[]) {
       const t = parse<Partial<Recommendation["task"]>>(r.task, {});
       const cls = [t.task_type, t.size, t.risk, [...(t.needs ?? [])].sort().join("+") || "-", r.profile].join("/");
       const c = parse<Candidate[]>(r.candidates, [])[0];
-      const cur: Top = { decision_id: r.decision_id, at: r.created_at, first: c ? `${c.model_key}@${c.effort}` : null, data_version: parse(r.data_version, undefined) };
+      const cur: Top = {
+        decision_id: r.decision_id,
+        at: r.created_at,
+        first: c ? `${c.model_key}@${c.effort}` : null,
+        data_version: parse(r.data_version, undefined),
+      };
       const prev = last.get(cls);
       last.set(cls, cur);
       if (!prev || prev.first === cur.first) continue;
@@ -701,8 +811,20 @@ export class Store {
 
   /** Shadow rankings stored with decisions: how often each variant would have changed the first candidate. */
   shadowSummary() {
-    const out: Record<string, { compared: number; changed: number; with_learned_cells: number; examples: Array<{ decision_id: string; real: unknown; shadow: unknown }> }> = {};
-    for (const r of this.db.prepare("SELECT decision_id, candidates, shadow FROM decisions WHERE shadow IS NOT NULL ORDER BY created_at DESC").all() as Row[]) {
+    const out: Record<
+      string,
+      {
+        compared: number;
+        changed: number;
+        with_learned_cells: number;
+        examples: Array<{ decision_id: string; real: unknown; shadow: unknown }>;
+      }
+    > = {};
+    for (const r of this.db
+      .prepare(
+        "SELECT decision_id, candidates, shadow FROM decisions WHERE shadow IS NOT NULL ORDER BY created_at DESC",
+      )
+      .all() as Row[]) {
       const shadow = parse<ShadowInfo | null>(r.shadow, null);
       if (!shadow) continue;
       const realTop = parse<Candidate[]>(r.candidates, [])[0];
@@ -714,7 +836,11 @@ export class Store {
         if (v.changed) {
           acc.changed += 1;
           if (acc.examples.length < 5)
-            acc.examples.push({ decision_id: r.decision_id, real: realTop ? { model_key: realTop.model_key, effort: realTop.effort } : null, shadow: v.top });
+            acc.examples.push({
+              decision_id: r.decision_id,
+              real: realTop ? { model_key: realTop.model_key, effort: realTop.effort } : null,
+              shadow: v.top,
+            });
         }
       }
     }
@@ -725,8 +851,16 @@ export class Store {
   taskCosts(decisionId?: string): TaskCost[] {
     const decisions = (
       decisionId
-        ? this.db.prepare("SELECT d.*, a.choice FROM decisions d LEFT JOIN approvals a USING (decision_id) WHERE d.decision_id = ?").all(decisionId)
-        : this.db.prepare("SELECT d.*, a.choice FROM decisions d LEFT JOIN approvals a USING (decision_id) ORDER BY d.created_at").all()
+        ? this.db
+            .prepare(
+              "SELECT d.*, a.choice FROM decisions d LEFT JOIN approvals a USING (decision_id) WHERE d.decision_id = ?",
+            )
+            .all(decisionId)
+        : this.db
+            .prepare(
+              "SELECT d.*, a.choice FROM decisions d LEFT JOIN approvals a USING (decision_id) ORDER BY d.created_at",
+            )
+            .all()
     ) as Row[];
     const rows = (
       decisionId
@@ -769,14 +903,31 @@ export class Store {
 /** Groups task costs by risk × size for the pilot report. Money is rounded only here. */
 export function aggregateTaskCosts(costs: TaskCost[]) {
   const r2 = (x: number) => Math.round(x * 100) / 100;
-  const groups: Record<string, {
-    tasks: number; accepted: number; first_attempt_success: number; escalations: number;
-    executor_usd: number; orchestrator_usd: number; total_usd: number; usd_per_accepted: number | null;
-    quota_observed: Record<string, number>;
-  }> = {};
+  const groups: Record<
+    string,
+    {
+      tasks: number;
+      accepted: number;
+      first_attempt_success: number;
+      escalations: number;
+      executor_usd: number;
+      orchestrator_usd: number;
+      total_usd: number;
+      usd_per_accepted: number | null;
+      quota_observed: Record<string, number>;
+    }
+  > = {};
   for (const c of costs.filter((x) => x.attempts > 0)) {
     const g = (groups[`${c.risk ?? "?"}|${c.size ?? "?"}`] ??= {
-      tasks: 0, accepted: 0, first_attempt_success: 0, escalations: 0, executor_usd: 0, orchestrator_usd: 0, total_usd: 0, usd_per_accepted: null, quota_observed: {},
+      tasks: 0,
+      accepted: 0,
+      first_attempt_success: 0,
+      escalations: 0,
+      executor_usd: 0,
+      orchestrator_usd: 0,
+      total_usd: 0,
+      usd_per_accepted: null,
+      quota_observed: {},
     });
     g.tasks += 1;
     if (c.accepted) g.accepted += 1;
@@ -785,7 +936,8 @@ export function aggregateTaskCosts(costs: TaskCost[]) {
     g.executor_usd += c.executor_usd;
     g.orchestrator_usd += c.orchestrator_usd;
     g.total_usd += c.total_usd;
-    for (const [pool, d] of Object.entries(c.quota_observed)) g.quota_observed[pool] = (g.quota_observed[pool] ?? 0) + d;
+    for (const [pool, d] of Object.entries(c.quota_observed))
+      g.quota_observed[pool] = (g.quota_observed[pool] ?? 0) + d;
   }
   for (const g of Object.values(groups)) {
     g.usd_per_accepted = g.accepted ? r2(g.total_usd / g.accepted) : null;
@@ -813,7 +965,10 @@ export function observedRemaining(s: PoolState, now: Date): { remaining: number;
  * Observed drop of remaining share for an attempt: only when the quota was re-read after the attempt was
  * planned. A negative drop means a window reset in between and is not a usable measurement.
  */
-export function quotaDelta(a: Pick<AttemptRecord, "quota_before" | "quota_before_at">, after: { remaining: number; at: string } | undefined): number | null {
+export function quotaDelta(
+  a: Pick<AttemptRecord, "quota_before" | "quota_before_at">,
+  after: { remaining: number; at: string } | undefined,
+): number | null {
   if (a.quota_before === null || !a.quota_before_at || !after) return null;
   if (!(Date.parse(after.at) > Date.parse(a.quota_before_at))) return null;
   const d = a.quota_before - after.remaining;
@@ -855,14 +1010,32 @@ function migrateLegacyFiles(store: Store): void {
     );
     for (const e of entries.filter((x) => x.kind === "decision")) {
       const task = (e.task ?? {}) as Row;
-      insDecision.run(e.decision_id!, e.ts || new Date(0).toISOString(), task.task_type ?? null, task.size ?? null, task.risk ?? null, JSON.stringify(task), JSON.stringify(e.candidates ?? []), JSON.stringify(e.warnings ?? []));
+      insDecision.run(
+        e.decision_id!,
+        e.ts || new Date(0).toISOString(),
+        task.task_type ?? null,
+        task.size ?? null,
+        task.risk ?? null,
+        JSON.stringify(task),
+        JSON.stringify(e.candidates ?? []),
+        JSON.stringify(e.warnings ?? []),
+      );
     }
     const counter = new Map<string, number>();
     for (const e of entries.filter((x) => x.kind === "outcome")) {
       const id = e.decision_id!;
       const ts = e.ts || new Date(0).toISOString();
       // Outcomes whose decision line was lost still get a stub decision so the attempt is kept.
-      insDecision.run(id, ts, typeof e.task_type === "string" ? e.task_type : null, null, null, JSON.stringify({ task_type: e.task_type }), "[]", "[]");
+      insDecision.run(
+        id,
+        ts,
+        typeof e.task_type === "string" ? e.task_type : null,
+        null,
+        null,
+        JSON.stringify({ task_type: e.task_type }),
+        "[]",
+        "[]",
+      );
       const decision = store.getDecision(id)!;
       const cand = decision.candidates.find((c) => c.model_key === e.model_key);
       const n = (counter.get(id) ?? 0) + 1;
@@ -887,12 +1060,24 @@ function migrateLegacyFiles(store: Store): void {
            task_type, risk, target, outcome, finished_at, api_usd, actual_tokens, note)
          VALUES (?, ?, ?, 'executor', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
-        attemptId(id, n), id, n, ts,
-        String(e.model_key ?? "unknown"), String(e.family ?? "unknown"), cand?.pool.key ?? "unknown",
-        cand?.target.providerInstanceId ?? "unknown", cand?.target.model ?? "unknown", String(e.effort ?? cand?.effort ?? "unknown"),
-        String(e.task_type ?? decision.task.task_type ?? "unknown"), decision.task.risk ?? "unknown", json(cand?.target),
-        (e.outcome as string) ?? null, ts, typeof e.est_api_usd === "number" ? e.est_api_usd : null,
-        typeof e.actual_tokens === "number" ? e.actual_tokens : null, (e.note as string) ?? null,
+        attemptId(id, n),
+        id,
+        n,
+        ts,
+        String(e.model_key ?? "unknown"),
+        String(e.family ?? "unknown"),
+        cand?.pool.key ?? "unknown",
+        cand?.target.providerInstanceId ?? "unknown",
+        cand?.target.model ?? "unknown",
+        String(e.effort ?? cand?.effort ?? "unknown"),
+        String(e.task_type ?? decision.task.task_type ?? "unknown"),
+        decision.task.risk ?? "unknown",
+        json(cand?.target),
+        (e.outcome as string) ?? null,
+        ts,
+        typeof e.est_api_usd === "number" ? e.est_api_usd : null,
+        typeof e.actual_tokens === "number" ? e.actual_tokens : null,
+        (e.note as string) ?? null,
       );
     }
     renames.push(logPath);

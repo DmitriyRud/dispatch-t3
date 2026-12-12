@@ -63,7 +63,10 @@ describe("availability_fallback (Antigravity local recovery)", () => {
       },
     });
     try {
-      const input = [...baseAvailable, { providerInstanceId: "antigravity", model: "gemini-4-argon", driverKind: "antigravity" }];
+      const input = [
+        ...baseAvailable,
+        { providerInstanceId: "antigravity", model: "gemini-4-argon", driverKind: "antigravity" },
+      ];
       const res = augmentAvailable(cfg, input, { t3Home, now });
       assert.deepEqual(res.augmented, []);
       assert.equal(res.available?.length, input.length);
@@ -99,12 +102,26 @@ describe("availability_fallback (Antigravity local recovery)", () => {
       );
 
       // End-to-end with routeTask: Antigravity is not excluded as "not offered by orchestrator_capabilities".
-      const rec = routeTask(cfg, { task_summary: "Build UI component", task_type: "ui", size: "medium", risk: "normal", available: res.available }, {
-        now,
-        pools: poolStatuses(cfg, { pools: {} }, now),
-        stats: {},
-      });
-      assert.ok(!rec.excluded.some((e) => e.model_key === "gemini-4-argon" && e.reason === "not offered by orchestrator_capabilities"));
+      const rec = routeTask(
+        cfg,
+        {
+          task_summary: "Build UI component",
+          task_type: "ui",
+          size: "medium",
+          risk: "normal",
+          available: res.available,
+        },
+        {
+          now,
+          pools: poolStatuses(cfg, { pools: {} }, now),
+          stats: {},
+        },
+      );
+      assert.ok(
+        !rec.excluded.some(
+          (e) => e.model_key === "gemini-4-argon" && e.reason === "not offered by orchestrator_capabilities",
+        ),
+      );
     } finally {
       rmSync(t3Home, { recursive: true, force: true });
     }

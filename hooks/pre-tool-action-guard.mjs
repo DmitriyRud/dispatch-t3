@@ -53,9 +53,11 @@ process.stdin.on("end", async () => {
     if (
       detected.every((hit) => hit.action === "start_process") &&
       isAllowedDevCommand(payload.cwd, toolInput.command, process.env.DISPATCH_ACTION_GUARD_ALLOW)
-    ) process.exit(0);
+    )
+      process.exit(0);
 
-    const maxAgeRaw = process.env.DISPATCH_ACTION_GUARD_MAX_AGE_MINUTES ?? process.env.DISPATCH_GUARD_MAX_AGE_MINUTES ?? "30";
+    const maxAgeRaw =
+      process.env.DISPATCH_ACTION_GUARD_MAX_AGE_MINUTES ?? process.env.DISPATCH_GUARD_MAX_AGE_MINUTES ?? "30";
     const maxAgeMinutes = Number(maxAgeRaw);
     const activeSteps = await readActiveApprovedActions(resolveStateDir());
     const decision = evaluateActionGuard(toolName, toolInput, activeSteps, {

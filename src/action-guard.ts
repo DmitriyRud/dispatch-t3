@@ -124,7 +124,13 @@ export function splitShellSegments(command: string): string[] {
       cur += ch;
       continue;
     }
-    if (ch === "<" && command[i + 1] === "<" && command[i + 2] !== "<" && command[i - 1] !== "<" && !cur.includes("((")) {
+    if (
+      ch === "<" &&
+      command[i + 1] === "<" &&
+      command[i + 2] !== "<" &&
+      command[i - 1] !== "<" &&
+      !cur.includes("((")
+    ) {
       const m = HEREDOC_RE.exec(command.slice(i));
       if (m) pending.push({ word: m[2] ?? m[3] ?? m[4] ?? "", stripTabs: m[1] === "-" });
     }
@@ -261,7 +267,8 @@ function unwrapCommand(tokens: string[]): string[] {
     if (base === "timeout") {
       i++;
       while (i < tokens.length && tokens[i].startsWith("-")) {
-        if (tokens[i] === "-s" || tokens[i] === "-k" || tokens[i] === "--signal" || tokens[i] === "--kill-after") i += 2;
+        if (tokens[i] === "-s" || tokens[i] === "-k" || tokens[i] === "--signal" || tokens[i] === "--kill-after")
+          i += 2;
         else i++;
       }
       // Skip duration argument
@@ -289,7 +296,10 @@ function unwrapCommand(tokens: string[]): string[] {
       if (tokens[i] === "--") i++;
       continue;
     }
-    if ((base === "bundle" && tokens[i + 1] === "exec") || ((base === "poetry" || base === "uv" || base === "pipenv") && tokens[i + 1] === "run")) {
+    if (
+      (base === "bundle" && tokens[i + 1] === "exec") ||
+      ((base === "poetry" || base === "uv" || base === "pipenv") && tokens[i + 1] === "run")
+    ) {
       i += 2;
       continue;
     }
@@ -310,7 +320,10 @@ function unwrapCommand(tokens: string[]): string[] {
   return tokens.slice(i);
 }
 
-function firstPositional(args: readonly string[], flagsWithValue: ReadonlySet<string> = new Set()): { value?: string; rest: string[] } {
+function firstPositional(
+  args: readonly string[],
+  flagsWithValue: ReadonlySet<string> = new Set(),
+): { value?: string; rest: string[] } {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--") {
@@ -336,10 +349,50 @@ function serverScriptKind(script: string): "hard" | "soft" | null {
   return null;
 }
 
-const PKG_FLAGS_WITH_VAL = new Set(["--prefix", "-C", "--dir", "--cwd", "-w", "--workspace", "--filter", "-F", "--userconfig"]);
-const GIT_GLOBAL_FLAGS_WITH_VAL = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path", "--config-env"]);
-const NODE_FLAGS_WITH_VAL = new Set(["-r", "--require", "--import", "--loader", "--experimental-loader", "--conditions", "--env-file", "-C"]);
-const NODE_NON_SERVER_FLAGS = new Set(["-e", "--eval", "-p", "--print", "--test", "-c", "--check", "-v", "--version", "-h", "--help"]);
+const PKG_FLAGS_WITH_VAL = new Set([
+  "--prefix",
+  "-C",
+  "--dir",
+  "--cwd",
+  "-w",
+  "--workspace",
+  "--filter",
+  "-F",
+  "--userconfig",
+]);
+const GIT_GLOBAL_FLAGS_WITH_VAL = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--exec-path",
+  "--config-env",
+]);
+const NODE_FLAGS_WITH_VAL = new Set([
+  "-r",
+  "--require",
+  "--import",
+  "--loader",
+  "--experimental-loader",
+  "--conditions",
+  "--env-file",
+  "-C",
+]);
+const NODE_NON_SERVER_FLAGS = new Set([
+  "-e",
+  "--eval",
+  "-p",
+  "--print",
+  "--test",
+  "-c",
+  "--check",
+  "-v",
+  "--version",
+  "-h",
+  "--help",
+]);
 const START_SCRIPT_RE = /^(?:dev|start|serve|preview|server|storybook)(?:[:_-].*)?$/i;
 const NON_SERVER_SUFFIX_RE = /(?:^|[:_-])(?:build|lint|test|check|docs)(?=$|[:_-])/i;
 
@@ -435,7 +488,8 @@ function classifySegment(segment: string, depth: number): DetectedAction[] {
   }
   if (base === "nuxt" || base === "nuxi") {
     const { value: sub, rest } = firstPositional(args);
-    if ((sub === "dev" || sub === "start" || sub === "preview") && !isHelpOrVersion(rest)) return [{ action: "start_process", detail }];
+    if ((sub === "dev" || sub === "start" || sub === "preview") && !isHelpOrVersion(rest))
+      return [{ action: "start_process", detail }];
     return [];
   }
   if (base === "astro" || base === "svelte-kit") {
@@ -482,7 +536,8 @@ function classifySegment(segment: string, depth: number): DetectedAction[] {
   }
   if (base === "caddy") {
     const { value: sub, rest } = firstPositional(args);
-    if ((sub === "run" || sub === "start" || sub === "file-server") && !isHelpOrVersion(rest)) return [{ action: "start_process", detail }];
+    if ((sub === "run" || sub === "start" || sub === "file-server") && !isHelpOrVersion(rest))
+      return [{ action: "start_process", detail }];
     return [];
   }
   if (base === "nginx") {
@@ -514,7 +569,15 @@ function classifySegment(segment: string, depth: number): DetectedAction[] {
     if (mIdx >= 0) {
       const mod = args[mIdx + 1]?.toLowerCase() ?? "";
       const modRest = args.slice(mIdx + 2);
-      if (mod === "http.server" || mod === "uvicorn" || mod === "gunicorn" || mod === "hypercorn" || mod === "daphne" || mod === "streamlit" || mod === "aiohttp.web") {
+      if (
+        mod === "http.server" ||
+        mod === "uvicorn" ||
+        mod === "gunicorn" ||
+        mod === "hypercorn" ||
+        mod === "daphne" ||
+        mod === "streamlit" ||
+        mod === "aiohttp.web"
+      ) {
         return [{ action: "start_process", detail }];
       }
       if (mod === "flask" && firstPositional(modRest).value === "run") return [{ action: "start_process", detail }];
@@ -619,12 +682,28 @@ function classifySegment(segment: string, depth: number): DetectedAction[] {
   if (base === "vercel") {
     if (isHelpOrVersion(args)) return [];
     const { value: sub } = firstPositional(args);
-    if (sub === "deploy" || (!sub && args.includes("--prod")) || (sub && args.includes("--prod") && !["ls", "list", "env", "pull", "logs", "inspect", "domains", "whoami"].includes(sub))) {
+    if (
+      sub === "deploy" ||
+      (!sub && args.includes("--prod")) ||
+      (sub &&
+        args.includes("--prod") &&
+        !["ls", "list", "env", "pull", "logs", "inspect", "domains", "whoami"].includes(sub))
+    ) {
       return [{ action: "deploy", detail }];
     }
     return [];
   }
-  if (base === "netlify" || base === "fly" || base === "flyctl" || base === "firebase" || base === "serverless" || base === "sls" || base === "sst" || base === "cdk" || base === "kamal") {
+  if (
+    base === "netlify" ||
+    base === "fly" ||
+    base === "flyctl" ||
+    base === "firebase" ||
+    base === "serverless" ||
+    base === "sls" ||
+    base === "sst" ||
+    base === "cdk" ||
+    base === "kamal"
+  ) {
     const { value: sub, rest } = firstPositional(args);
     if (sub === "deploy" && !isHelpOrVersion(rest)) return [{ action: "deploy", detail }];
     return [];
@@ -743,14 +822,19 @@ export function evaluateActionGuard(
 
   // Hard hits block when not approved; soft (ambiguous) hits only warn.
   const requiredActions = [...new Set(guarded.filter((d) => !d.soft).map((d) => d.action))];
-  const softActions = [...new Set(guarded.filter((d) => d.soft).map((d) => d.action))].filter((a) => !requiredActions.includes(a));
+  const softActions = [...new Set(guarded.filter((d) => d.soft).map((d) => d.action))].filter(
+    (a) => !requiredActions.includes(a),
+  );
   const summary = guarded.map((d) => `${d.action} (${d.detail})`).join(", ");
   const now = opts.now ?? new Date();
   const maxAgeMs = (opts.maxAgeMinutes ?? 30) * 60_000;
 
   const warningFor = (actions: ActionClass[]): string | undefined => {
     if (!actions.length) return undefined;
-    const softSummary = detected.filter((d) => d.soft && actions.includes(d.action)).map((d) => `${d.action} (${d.detail})`).join(", ");
+    const softSummary = detected
+      .filter((d) => d.soft && actions.includes(d.action))
+      .map((d) => `${d.action} (${d.detail})`)
+      .join(", ");
     return (
       `${toolName} may trigger ${softSummary}: the script name is ambiguous, so it was not blocked. ` +
       `If it really starts a server or long-running process, it needs an approved step with allow_actions: ${JSON.stringify(actions)}.`

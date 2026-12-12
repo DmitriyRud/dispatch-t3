@@ -55,7 +55,11 @@ describe("approval card language", () => {
   it("both languages render the same structure", () => {
     const en = card("en").card_markdown;
     const ru = card("ru").card_markdown;
-    const shape = (s: string) => s.split("\n").map((l) => l.replace(/[^|>#\-*]/g, "").length > 0 ? l.charAt(0) : "").join("");
+    const shape = (s: string) =>
+      s
+        .split("\n")
+        .map((l) => (l.replace(/[^|>#\-*]/g, "").length > 0 ? l.charAt(0) : ""))
+        .join("");
     assert.equal(shape(en), shape(ru));
   });
 

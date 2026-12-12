@@ -86,14 +86,20 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
       effort,
       target: cand.target,
       // Recomputed: the card flag is false for an unverified `current` until the user confirms it.
-      same_as_current: sameAsCurrent(trustedCurrent(decision.task, input.confirm_current), cand.target.providerInstanceId, cand.target.model, effort),
+      same_as_current: sameAsCurrent(
+        trustedCurrent(decision.task, input.confirm_current),
+        cand.target.providerInstanceId,
+        cand.target.model,
+        effort,
+      ),
       warnings: [],
     };
   }
 
   // Own choice: a model outside the card, or a card model at a different effort.
   const warnings: string[] = [];
-  if (!m.efforts.includes(effort)) return { error: `${m.key} does not support effort ${effort} (supported: ${m.efforts.join(", ")})` };
+  if (!m.efforts.includes(effort))
+    return { error: `${m.key} does not support effort ${effort} (supported: ${m.efforts.join(", ")})` };
   if (!m.enabled) warnings.push(`${m.key} is disabled in config/router.yaml`);
   const p = cfg.providers[m.provider];
   let instanceId = resolveInstance(m, p, decision.task, otherInstances(cfg, p));
@@ -109,7 +115,12 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
     pool: m.pool,
     effort,
     target: buildTarget(cfg, p, instanceId, m, effort),
-    same_as_current: sameAsCurrent(trustedCurrent(decision.task, input.confirm_current), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
+    same_as_current: sameAsCurrent(
+      trustedCurrent(decision.task, input.confirm_current),
+      instanceId,
+      m.effort_slugs?.[effort] ?? m.model,
+      effort,
+    ),
     warnings,
   };
 }
@@ -121,9 +132,14 @@ function withCurrentWarning(cfg: RouterConfig, decision: DecisionRecord, ex: Exe
   if (check.status === "unverified") {
     const cur = decision.task.current;
     const matches = sameAsCurrent(cur, ex.target.providerInstanceId, ex.target.model, ex.effort);
-    if (confirmed) return ex.same_as_current ? { ...ex, warnings: [...ex.warnings, "current confirmed by the user, not verified against thread data"] } : ex;
+    if (confirmed)
+      return ex.same_as_current
+        ? { ...ex, warnings: [...ex.warnings, "current confirmed by the user, not verified against thread data"] }
+        : ex;
     // The target equals the claimed `current`, but nobody checked it: do not say "work here" without confirmation.
-    return matches ? { ...ex, warnings: [...ex.warnings, "current not verified: confirm the thread before working here"] } : ex;
+    return matches
+      ? { ...ex, warnings: [...ex.warnings, "current not verified: confirm the thread before working here"] }
+      : ex;
   }
   const w = currentWarning(resolveLanguage(cfg.language, decision.task.language), check);
   return { ...ex, warnings: [...ex.warnings, w] };
@@ -136,16 +152,47 @@ const runHint = (sameAsCurrent: boolean, n: number) =>
   `When it finishes, call log_outcome with this decision_id (attempt ${n}).`;
 
 /** Saves the user's choice for a decision that has no finished attempt yet, and (re)plans attempt 1. */
-export function approve(cfg: RouterConfig, store: Store, decision: DecisionRecord, input: ChoiceInput, now: Date): Result<Approved> {
+export function approve(
+  cfg: RouterConfig,
+  store: Store,
+  decision: DecisionRecord,
+  input: ChoiceInput,
+  now: Date,
+): Result<Approved> {
   const id = decision.decision_id;
-  if (store.attempts(id).some((a) => a.outcome)) return { error: "this decision already has a logged attempt; use approve_executor to escalate" };
+  if (store.attempts(id).some((a) => a.outcome))
+    return { error: "this decision already has a logged attempt; use approve_executor to escalate" };
 
   if (input.declined) {
     store.tx(() => {
-      store.saveApproval({ decision_id: id, approved_at: now.toISOString(), choice: "declined", rank: null, model_key: null, providerInstanceId: null, model: null, effort: null, target: null, same_as_current: false, allowed_actions: [] });
+      store.saveApproval({
+        decision_id: id,
+        approved_at: now.toISOString(),
+        choice: "declined",
+        rank: null,
+        model_key: null,
+        providerInstanceId: null,
+        model: null,
+        effort: null,
+        target: null,
+        same_as_current: false,
+        allowed_actions: [],
+      });
       store.deletePlannedAttempts(id);
     });
-    return { choice: "declined", rank: null, model_key: null, effort: null, target: null, same_as_current: false, attempt: 0, attempt_id: null, allowed_actions: [], warnings: [], next_steps: "Routing declined: do not delegate. Nothing else to log." };
+    return {
+      choice: "declined",
+      rank: null,
+      model_key: null,
+      effort: null,
+      target: null,
+      same_as_current: false,
+      attempt: 0,
+      attempt_id: null,
+      allowed_actions: [],
+      warnings: [],
+      next_steps: "Routing declined: do not delegate. Nothing else to log.",
+    };
   }
 
   const ex = resolveChoice(cfg, decision, input);
@@ -167,11 +214,23 @@ export function approve(cfg: RouterConfig, store: Store, decision: DecisionRecor
     });
     store.planAttempt(id, 1, plannedFrom(decision, ex), now);
   });
-  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: 1, attempt_id: attemptId(id, 1), allowed_actions: allowedActions, next_steps: runHint(ex.same_as_current, 1) };
+  return {
+    ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)),
+    attempt: 1,
+    attempt_id: attemptId(id, 1),
+    allowed_actions: allowedActions,
+    next_steps: runHint(ex.same_as_current, 1),
+  };
 }
 
 /** Plans the next attempt (escalation) after a logged one; the original approval is kept for statistics. */
-export function planEscalation(cfg: RouterConfig, store: Store, decision: DecisionRecord, input: ChoiceInput, now: Date): Result<Approved> {
+export function planEscalation(
+  cfg: RouterConfig,
+  store: Store,
+  decision: DecisionRecord,
+  input: ChoiceInput,
+  now: Date,
+): Result<Approved> {
   if (input.declined) return { error: "declined is only valid before the first attempt is logged" };
   const id = decision.decision_id;
   const ex = resolveChoice(cfg, decision, input);
@@ -181,16 +240,28 @@ export function planEscalation(cfg: RouterConfig, store: Store, decision: Decisi
   // An unfinished planned attempt is re-planned instead of leaving a gap.
   const n = last && !last.outcome ? last.attempt_no : attempts.length + 1;
   const allowedActions =
-    input.allow_actions !== undefined ? normaliseActions(input.allow_actions) : (store.getApproval(id)?.allowed_actions ?? []);
+    input.allow_actions !== undefined
+      ? normaliseActions(input.allow_actions)
+      : (store.getApproval(id)?.allowed_actions ?? []);
   store.tx(() => {
     if (input.allow_actions !== undefined) store.updateAllowedActions(id, allowedActions);
     store.planAttempt(id, n, plannedFrom(decision, ex), now);
   });
-  return { ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)), attempt: n, attempt_id: attemptId(id, n), allowed_actions: allowedActions, next_steps: runHint(ex.same_as_current, n) };
+  return {
+    ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)),
+    attempt: n,
+    attempt_id: attemptId(id, n),
+    allowed_actions: allowedActions,
+    next_steps: runHint(ex.same_as_current, n),
+  };
 }
 
 /** API-equivalent USD estimate of a planned attempt: the card's estimate if it was a card option, else from config. */
-export function estimateAttemptUsd(cfg: RouterConfig, decision: DecisionRecord, a: { model_key: string; effort: Effort }): number {
+export function estimateAttemptUsd(
+  cfg: RouterConfig,
+  decision: DecisionRecord,
+  a: { model_key: string; effort: Effort },
+): number {
   const cand = decision.candidates.find((c) => c.model_key === a.model_key && c.effort === a.effort);
   if (cand) return cand.est_api_usd;
   const m = cfg.models.find((x) => x.key === a.model_key);

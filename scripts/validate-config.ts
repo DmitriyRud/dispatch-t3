@@ -17,10 +17,11 @@ try {
     pool: m.pool,
     prior: m.prior,
     efforts: m.efforts.join(","),
-    auto: Object.entries(m.origin ?? {})
-      .filter(([, o]) => o.source.startsWith("catalog:"))
-      .map(([f]) => f)
-      .join(",") || "—",
+    auto:
+      Object.entries(m.origin ?? {})
+        .filter(([, o]) => o.source.startsWith("catalog:"))
+        .map(([f]) => f)
+        .join(",") || "—",
     data: Object.keys(cfg.scores[m.family] ?? {}).join(",") || "—",
   }));
   console.table(rows);

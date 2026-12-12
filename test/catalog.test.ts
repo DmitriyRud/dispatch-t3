@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
-import { CATALOG_SCHEMA, emptyCatalog, readCatalog, setCatalogField, writeCatalog, type Catalog } from "../src/catalog.ts";
+import {
+  CATALOG_SCHEMA,
+  emptyCatalog,
+  readCatalog,
+  setCatalogField,
+  writeCatalog,
+  type Catalog,
+} from "../src/catalog.ts";
 import { ROOT, buildConfig, validateConfig } from "../src/config.ts";
 
 const now = new Date("2026-11-19T12:00:00Z");
@@ -79,7 +86,9 @@ describe("D1: catalog overlay", () => {
     const m = model(cfg, "gemini-3.8-flash");
     assert.equal(m.price.input, 0.75);
     assert.equal(m.origin?.["price.input"].shadowed?.value, 1.5);
-    assert.ok(cfg.catalog.warnings.some((w) => /gemini-3\.8-flash: price\.input 1\.5 from litellm differs .* by 100%/.test(w)));
+    assert.ok(
+      cfg.catalog.warnings.some((w) => /gemini-3\.8-flash: price\.input 1\.5 from litellm differs .* by 100%/.test(w)),
+    );
   });
 
   it("a disabled model's price difference is not a warning", () => {
@@ -100,12 +109,21 @@ describe("D1: catalog overlay", () => {
     const m = model(cfg, "gemini-3.8-flash");
     assert.equal(m.price.input, 0.75);
     assert.equal(m.origin?.["price.input"].pinned, true);
-    assert.deepEqual(m.origin?.["price.input"].shadowed, { value: 0.8, source: "catalog:openrouter", date: "2026-11-19" });
+    assert.deepEqual(m.origin?.["price.input"].shadowed, {
+      value: 0.8,
+      source: "catalog:openrouter",
+      date: "2026-11-19",
+    });
   });
 
   it("a temporary price never replaces the YAML seed, without a warning while it lasts", () => {
     const c = emptyCatalog();
-    setCatalogField(c, "gemini-4-argon", "price.input", { value: 2, source: "litellm", date: "2026-11-19", expires: "2026-11-30" });
+    setCatalogField(c, "gemini-4-argon", "price.input", {
+      value: 2,
+      source: "litellm",
+      date: "2026-11-19",
+      expires: "2026-11-30",
+    });
     const cfg = build(yaml(), c);
     const m = model(cfg, "gemini-4-argon");
     assert.equal(m.price.input, 4);
@@ -121,8 +139,16 @@ describe("D1: catalog overlay", () => {
     const c = emptyCatalog();
     setCatalogField(c, "gpt-6.2-sol", "price.input", { value: 2.5, source: "litellm", date: "2026-11-19" });
     setCatalogField(c, "gpt-6.2-sol", "price.output", { value: 12, source: "litellm", date: "2026-11-19" });
-    setCatalogField(c, "gpt-6.2-sol", "efforts", { value: ["low", "medium", "high", "ultra", "turbo"], source: "codex-models-cache", date: "2026-11-19" });
-    setCatalogField(c, "gpt-6.2-sol", "label", { value: "GPT-6.2 Sol", source: "codex-models-cache", date: "2026-11-19" });
+    setCatalogField(c, "gpt-6.2-sol", "efforts", {
+      value: ["low", "medium", "high", "ultra", "turbo"],
+      source: "codex-models-cache",
+      date: "2026-11-19",
+    });
+    setCatalogField(c, "gpt-6.2-sol", "label", {
+      value: "GPT-6.2 Sol",
+      source: "codex-models-cache",
+      date: "2026-11-19",
+    });
     const cfg = build(raw, c);
     assert.deepEqual(validateConfig(cfg), []);
     const m = model(cfg, "gpt-6.2-sol");
@@ -141,8 +167,16 @@ describe("D1: catalog overlay", () => {
     delete raw.models["ag-claude-sonnet-5-5"].efforts;
     delete raw.models["claude-sonnet-5-5"].efforts;
     const c = emptyCatalog();
-    setCatalogField(c, "claude-sonnet-5-5", "efforts", { value: ["low", "medium", "high", "xhigh", "max"], source: "a", date: "2026-11-19" });
-    setCatalogField(c, "antigravity/claude-sonnet-5-5", "efforts", { value: ["low", "high"], source: "b", date: "2026-11-19" });
+    setCatalogField(c, "claude-sonnet-5-5", "efforts", {
+      value: ["low", "medium", "high", "xhigh", "max"],
+      source: "a",
+      date: "2026-11-19",
+    });
+    setCatalogField(c, "antigravity/claude-sonnet-5-5", "efforts", {
+      value: ["low", "high"],
+      source: "b",
+      date: "2026-11-19",
+    });
     const cfg = build(raw, c);
     assert.deepEqual(model(cfg, "claude-sonnet-5-5").efforts, ["low", "medium", "high", "xhigh", "max"]);
     assert.deepEqual(model(cfg, "ag-claude-sonnet-5-5").efforts, ["low", "high"]);
@@ -150,7 +184,11 @@ describe("D1: catalog overlay", () => {
 
   it("D3: ultra is a known effort, but stays above policy.max_effort", () => {
     const c = emptyCatalog();
-    setCatalogField(c, "codex/gpt-6.2-sol", "efforts", { value: ["low", "medium", "high", "xhigh", "max", "ultra"], source: "codex-models-cache", date: "2026-11-19" });
+    setCatalogField(c, "codex/gpt-6.2-sol", "efforts", {
+      value: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      source: "codex-models-cache",
+      date: "2026-11-19",
+    });
     const cfg = build(yaml(), c);
     const m = model(cfg, "gpt-6.2-sol");
     assert.deepEqual(m.efforts, ["low", "medium", "high", "xhigh", "max", "ultra"]);
@@ -174,7 +212,12 @@ describe("D1: catalog overlay", () => {
     const raw = yaml();
     delete raw.models["gemini-4-argon"].price;
     const c = emptyCatalog();
-    setCatalogField(c, "gemini-4-argon", "price.input", { value: 2, source: "openrouter", date: "2026-11-01", expires: "2026-11-18" });
+    setCatalogField(c, "gemini-4-argon", "price.input", {
+      value: 2,
+      source: "openrouter",
+      date: "2026-11-01",
+      expires: "2026-11-18",
+    });
     setCatalogField(c, "gemini-4-argon", "price.output", { value: 20, source: "openrouter", date: "2026-11-01" });
     const cfg = build(raw, c);
     assert.ok(cfg.catalog.warnings.some((w) => /gemini-4-argon\.price\.input .*expired on 2026-11-18/.test(w)));
@@ -186,8 +229,18 @@ describe("D1: catalog overlay", () => {
     const raw = yaml();
     delete raw.models["gemini-4-argon"].price;
     const c = emptyCatalog();
-    setCatalogField(c, "gemini-4-argon", "price.input", { value: 2, source: "openrouter", date: "2026-11-19", expires: "2026-11-30" });
-    setCatalogField(c, "gemini-4-argon", "price.output", { value: 10, source: "openrouter", date: "2026-11-19", expires: "2026-11-30" });
+    setCatalogField(c, "gemini-4-argon", "price.input", {
+      value: 2,
+      source: "openrouter",
+      date: "2026-11-19",
+      expires: "2026-11-30",
+    });
+    setCatalogField(c, "gemini-4-argon", "price.output", {
+      value: 10,
+      source: "openrouter",
+      date: "2026-11-19",
+      expires: "2026-11-30",
+    });
     const cfg = build(raw, c);
     const m = model(cfg, "gemini-4-argon");
     assert.equal(m.price.input, 2);

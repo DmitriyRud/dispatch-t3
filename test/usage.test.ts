@@ -34,12 +34,19 @@ const CODEX_BODY = {
     allowed: true,
     limit_reached: false,
     primary_window: { used_percent: 10, limit_window_seconds: 18000, reset_after_seconds: 17477, reset_at: 1795115876 },
-    secondary_window: { used_percent: 95, limit_window_seconds: 604800, reset_after_seconds: 73745, reset_at: 1795172145 },
+    secondary_window: {
+      used_percent: 95,
+      limit_window_seconds: 604800,
+      reset_after_seconds: 73745,
+      reset_at: 1795172145,
+    },
   },
 };
 
 type Call = { url: string; headers: Record<string, string> };
-function deps(over: Partial<UsageDeps> & { responses?: Record<string, { status: number; body?: unknown }>; keychain?: string } = {}): UsageDeps & { calls: Call[] } {
+function deps(
+  over: Partial<UsageDeps> & { responses?: Record<string, { status: number; body?: unknown }>; keychain?: string } = {},
+): UsageDeps & { calls: Call[] } {
   const calls: Call[] = [];
   const responses = over.responses ?? {};
   const fakeFetch = (async (url: string, init?: RequestInit) => {
@@ -59,13 +66,22 @@ function deps(over: Partial<UsageDeps> & { responses?: Record<string, { status: 
     calls,
   };
 }
-const claudeCreds = (expiresAt = NOW.getTime() + 3600_000) => JSON.stringify({ claudeAiOauth: { accessToken: SECRET, expiresAt, subscriptionType: "pro" } });
+const claudeCreds = (expiresAt = NOW.getTime() + 3600_000) =>
+  JSON.stringify({ claudeAiOauth: { accessToken: SECRET, expiresAt, subscriptionType: "pro" } });
 
 function writeCodexAuth(home: string) {
   mkdirSync(join(home, ".codex"), { recursive: true });
-  writeFileSync(join(home, ".codex", "auth.json"), JSON.stringify({ tokens: { access_token: SECRET, account_id: "acc-1" } }));
+  writeFileSync(
+    join(home, ".codex", "auth.json"),
+    JSON.stringify({ tokens: { access_token: SECRET, account_id: "acc-1" } }),
+  );
 }
-function writeCodexSession(home: string, day: string, name: string, events: Array<{ ts: string; primary: number; secondary: number }>) {
+function writeCodexSession(
+  home: string,
+  day: string,
+  name: string,
+  events: Array<{ ts: string; primary: number; secondary: number }>,
+) {
   const dir = join(home, ".codex", "sessions", ...day.split("/"));
   mkdirSync(dir, { recursive: true });
   const lines = [JSON.stringify({ timestamp: events[0]?.ts ?? NOW.toISOString(), type: "session_meta", payload: {} })];
@@ -101,9 +117,21 @@ describe("usage parsers", () => {
 
   it("parses Codex windows and treats limit_reached as exhausted", () => {
     const w = parseCodexUsage(CODEX_BODY);
-    assert.deepEqual(w.map((x) => [x.name, x.used]), [["5h", 0.1], ["weekly", 0.95]]);
+    assert.deepEqual(
+      w.map((x) => [x.name, x.used]),
+      [
+        ["5h", 0.1],
+        ["weekly", 0.95],
+      ],
+    );
     assert.equal(w[1].resets_at, new Date(1795172145 * 1000).toISOString());
-    const blocked = parseCodexUsage({ rate_limit: { ...CODEX_BODY.rate_limit, limit_reached: true, secondary_window: { used_percent: 99.5, reset_at: 1795172145 } } });
+    const blocked = parseCodexUsage({
+      rate_limit: {
+        ...CODEX_BODY.rate_limit,
+        limit_reached: true,
+        secondary_window: { used_percent: 99.5, reset_at: 1795172145 },
+      },
+    });
     assert.equal(blocked[1].used, 1);
   });
 });
@@ -128,8 +156,14 @@ describe("Claude Code source", () => {
     const expired = deps({ keychain: claudeCreds(NOW.getTime() - 1) });
     await assert.rejects(fetchClaudeUsage(expired), /expired/);
     assert.equal(expired.calls.length, 0);
-    const denied = deps({ keychain: claudeCreds(), responses: { [CLAUDE_USAGE_URL]: { status: 401, body: { token: SECRET } } } });
-    await assert.rejects(fetchClaudeUsage(denied), (e: Error) => e.message.includes("HTTP 401") && !e.message.includes(SECRET));
+    const denied = deps({
+      keychain: claudeCreds(),
+      responses: { [CLAUDE_USAGE_URL]: { status: 401, body: { token: SECRET } } },
+    });
+    await assert.rejects(
+      fetchClaudeUsage(denied),
+      (e: Error) => e.message.includes("HTTP 401") && !e.message.includes(SECRET),
+    );
   });
 });
 
@@ -145,7 +179,9 @@ describe("Codex source", () => {
   it("falls back to the newest rate_limits event in session logs", async () => {
     const d = deps(); // network down
     writeCodexAuth(d.home);
-    writeCodexSession(d.home, "2026/11/18", "rollout-a.jsonl", [{ ts: "2026-11-18T10:00:00.000Z", primary: 50, secondary: 60 }]);
+    writeCodexSession(d.home, "2026/11/18", "rollout-a.jsonl", [
+      { ts: "2026-11-18T10:00:00.000Z", primary: 50, secondary: 60 },
+    ]);
     writeCodexSession(d.home, "2026/11/19", "rollout-b.jsonl", [
       { ts: "2026-11-19T13:00:00.000Z", primary: 20, secondary: 90 },
       { ts: "2026-11-19T14:00:00.000Z", primary: 30, secondary: 91 },
@@ -153,7 +189,13 @@ describe("Codex source", () => {
     const snap = await fetchCodexUsage(d);
     assert.equal(snap.source, "codex-sessions");
     assert.equal(snap.observed_at, "2026-11-19T14:00:00.000Z");
-    assert.deepEqual(snap.windows.map((w) => [w.name, w.used]), [["5h", 0.3], ["weekly", 0.91]]);
+    assert.deepEqual(
+      snap.windows.map((w) => [w.name, w.used]),
+      [
+        ["5h", 0.3],
+        ["weekly", 0.91],
+      ],
+    );
   });
 
   it("reports both failures when neither source works", async () => {
@@ -165,7 +207,13 @@ describe("Codex source", () => {
 
 describe("pool sync", () => {
   const ok = () =>
-    deps({ keychain: claudeCreds(), responses: { [CLAUDE_USAGE_URL]: { status: 200, body: CLAUDE_BODY }, [CODEX_USAGE_URL]: { status: 200, body: CODEX_BODY } } });
+    deps({
+      keychain: claudeCreds(),
+      responses: {
+        [CLAUDE_USAGE_URL]: { status: 200, body: CLAUDE_BODY },
+        [CODEX_USAGE_URL]: { status: 200, body: CODEX_BODY },
+      },
+    });
 
   it("stores windows; the tightest unreset window decides remaining", async () => {
     const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-state-")));
@@ -189,7 +237,12 @@ describe("pool sync", () => {
 
     // After the weekly window resets, the still-running 5h window decides until the next sync.
     const later = new Date("2026-11-19T18:00:00Z");
-    store.updatePool("claude-pro", { windows: [{ name: "5h", used: 0.4, resets_at: "2026-11-19T19:00:00Z" }, { name: "weekly", used: 0.97, resets_at: "2026-11-19T17:00:00Z" }] });
+    store.updatePool("claude-pro", {
+      windows: [
+        { name: "5h", used: 0.4, resets_at: "2026-11-19T19:00:00Z" },
+        { name: "weekly", used: 0.97, resets_at: "2026-11-19T17:00:00Z" },
+      ],
+    });
     assert.ok(Math.abs(poolStatuses(cfg, store.readState(), later)["claude-pro"].remaining - 0.6) < 1e-9);
     // Once every window has reset, the pool is unknown again.
     assert.equal(poolStatuses(cfg, store.readState(), new Date("2026-11-19T20:00:00Z"))["claude-pro"].known, false);
@@ -209,7 +262,9 @@ describe("pool sync", () => {
     const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-state-")));
     store.updatePool("chatgpt-plus", { remaining: 0.5, reported_at: "2026-11-19T14:30:00.000Z", source: "manual" });
     const d = deps();
-    writeCodexSession(d.home, "2026/11/19", "rollout.jsonl", [{ ts: "2026-11-19T14:00:00.000Z", primary: 10, secondary: 10 }]);
+    writeCodexSession(d.home, "2026/11/19", "rollout.jsonl", [
+      { ts: "2026-11-19T14:00:00.000Z", primary: 10, secondary: 10 },
+    ]);
     const [r] = await syncPools(cfg, store, { deps: d, pools: ["chatgpt-plus"] });
     assert.equal(r.status, "stale_ignored");
     assert.equal(poolStatuses(cfg, store.readState(), NOW)["chatgpt-plus"].remaining, 0.5);
@@ -217,7 +272,15 @@ describe("pool sync", () => {
 
   it("marks an exhausted pool as rate-limited until its window resets", async () => {
     const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-state-")));
-    const d = deps({ keychain: claudeCreds(), responses: { [CLAUDE_USAGE_URL]: { status: 200, body: { ...CLAUDE_BODY, seven_day: { utilization: 100, resets_at: "2026-11-21T18:00:00Z" } } } } });
+    const d = deps({
+      keychain: claudeCreds(),
+      responses: {
+        [CLAUDE_USAGE_URL]: {
+          status: 200,
+          body: { ...CLAUDE_BODY, seven_day: { utilization: 100, resets_at: "2026-11-21T18:00:00Z" } },
+        },
+      },
+    });
     await syncPools(cfg, store, { deps: d, pools: ["claude-pro"] });
     const st = poolStatuses(cfg, store.readState(), NOW)["claude-pro"];
     assert.equal(st.rate_limited, true);
@@ -228,6 +291,9 @@ describe("pool sync", () => {
     const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-state-")));
     const off = { ...cfg, quota_sync: { ...cfg.quota_sync, enabled: false } };
     assert.deepEqual(await syncPools(off, store, { deps: ok() }), []);
-    assert.equal((await syncPools(off, store, { deps: ok(), force: true, pools: ["claude-pro"] }))[0].status, "updated");
+    assert.equal(
+      (await syncPools(off, store, { deps: ok(), force: true, pools: ["claude-pro"] }))[0].status,
+      "updated",
+    );
   });
 });

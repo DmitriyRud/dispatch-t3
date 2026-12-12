@@ -33,7 +33,12 @@ const route = (task: TaskInput, language: LanguageSetting = "en") => {
 
 function mk(task: TaskInput, id: string) {
   const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-current-")));
-  const rec = routeTask(cfg, task, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: id });
+  const rec = routeTask(cfg, task, {
+    now,
+    pools: poolStatuses(cfg, store.readState(), now),
+    stats: {},
+    decisionId: id,
+  });
   store.recordDecision(rec, cfg, now);
   return { store, decision: store.getDecision(id)! };
 }
@@ -53,20 +58,30 @@ describe("current verification", () => {
     assert.equal(verifyCurrent(c, { model: "m" })?.status, "unverified", "thread data is partial");
     const bad = verifyCurrent(c, { ...c, model: "n", effort: "low" });
     assert.equal(bad?.status, "mismatch");
-    assert.deepEqual(bad?.mismatches.map((m: { field: string }) => m.field), ["model", "effort"]);
+    assert.deepEqual(
+      bad?.mismatches.map((m: { field: string }) => m.field),
+      ["model", "effort"],
+    );
   });
 
   it("match: same_as_current kept, no warning", () => {
     const { top, current } = topCurrent();
     const rec = route({ ...bugfix, current, thread_state: current });
     assert.equal(rec.task.current_check?.status, "verified");
-    assert.equal(rec.candidates.find((c) => c.model_key === top.model_key && c.effort === top.effort)!.same_as_current, true);
+    assert.equal(
+      rec.candidates.find((c) => c.model_key === top.model_key && c.effort === top.effort)!.same_as_current,
+      true,
+    );
     assert.doesNotMatch(rec.card_markdown, /not verified|does not match/);
   });
 
   it("mismatch: same_as_current disabled, warning names the difference (en and ru)", () => {
     const { current } = topCurrent();
-    const actual = { ...current, model: "some-other-model", effort: current.effort === "low" ? ("max" as const) : ("low" as const) };
+    const actual = {
+      ...current,
+      model: "some-other-model",
+      effort: current.effort === "low" ? ("max" as const) : ("low" as const),
+    };
     const en = route({ ...bugfix, current, thread_state: actual });
     assert.equal(en.task.current_check?.status, "mismatch");
     assert.ok(en.candidates.every((c) => !c.same_as_current));
@@ -94,7 +109,13 @@ describe("current verification", () => {
   it("approval: mismatch never returns same_as_current, even for a custom choice", () => {
     const { top, current } = topCurrent();
     const bad = mk({ ...bugfix, current, thread_state: { ...current, model: "other" } }, "d1");
-    const a = approve(en, bad.store, bad.decision, { decision_id: "d1", model_key: top.model_key, effort: top.effort, confirm_current: true }, now);
+    const a = approve(
+      en,
+      bad.store,
+      bad.decision,
+      { decision_id: "d1", model_key: top.model_key, effort: top.effort, confirm_current: true },
+      now,
+    );
     assert.ok(!("error" in a));
     assert.equal(a.same_as_current, false, "confirm_current does not override a mismatch");
     assert.ok(a.warnings.some((w) => /does not match/.test(w)));
@@ -117,7 +138,13 @@ describe("current verification", () => {
     assert.equal(unver.store.getApproval("d2")!.same_as_current, false);
 
     // The user confirmed the thread: the same choice may now run here.
-    const conf = approve(en, unver.store, unver.decision, { decision_id: "d2", rank: top.rank, confirm_current: true }, now);
+    const conf = approve(
+      en,
+      unver.store,
+      unver.decision,
+      { decision_id: "d2", rank: top.rank, confirm_current: true },
+      now,
+    );
     assert.ok(!("error" in conf));
     assert.equal(conf.same_as_current, true);
     assert.ok(conf.warnings.every((w) => !/confirm the thread before/.test(w)));
@@ -126,7 +153,13 @@ describe("current verification", () => {
     // Confirming a thread that runs something else does not make a different target "current".
     const other = unver.decision.candidates.find((c) => c.rank !== top.rank);
     if (other) {
-      const o = approve(en, unver.store, unver.decision, { decision_id: "d2", rank: other.rank, confirm_current: true }, now);
+      const o = approve(
+        en,
+        unver.store,
+        unver.decision,
+        { decision_id: "d2", rank: other.rank, confirm_current: true },
+        now,
+      );
       assert.ok(!("error" in o));
       assert.equal(o.same_as_current, other.model_key === top.model_key && other.effort === top.effort);
     }
@@ -135,11 +168,18 @@ describe("current verification", () => {
   it("can_orchestrate warning marks an unverified current instead of stating it as fact", () => {
     const { current } = topCurrent();
     const p = Object.values(cfg.providers).find((x) => x.providerInstanceId === current.providerInstanceId)!;
-    const c2: RouterConfig = { ...cfg, providers: { ...cfg.providers, [p.key]: { ...p, can_orchestrate: false } }, language: "en" };
-    const run = (task: TaskInput) => recommend(c2, task, { now, pools: poolStatuses(c2, { pools: {} }, now), stats: {}, decisionId: "t" });
+    const c2: RouterConfig = {
+      ...cfg,
+      providers: { ...cfg.providers, [p.key]: { ...p, can_orchestrate: false } },
+      language: "en",
+    };
+    const run = (task: TaskInput) =>
+      recommend(c2, task, { now, pools: poolStatuses(c2, { pools: {} }, now), stats: {}, decisionId: "t" });
     const unv = run({ ...bugfix, current }).warnings.find((w) => /may lack delegate_task/.test(w));
     assert.match(unv ?? "", /per unverified `current`/);
-    const ver = run({ ...bugfix, current, thread_state: current }).warnings.find((w) => /may lack delegate_task/.test(w));
+    const ver = run({ ...bugfix, current, thread_state: current }).warnings.find((w) =>
+      /may lack delegate_task/.test(w),
+    );
     assert.ok(ver && !/unverified/.test(ver));
   });
 });

@@ -8,7 +8,14 @@ import { parse } from "yaml";
 import { readCatalog, type Catalog } from "../src/catalog.ts";
 import { unknownAvailable } from "../src/changes.ts";
 import { buildConfig, loadConfig, validateConfig } from "../src/config.ts";
-import { fromOpenRouterId, LITELLM_URL, markFirstSeen, OPENROUTER_URL, refreshCatalog, type RefreshDeps } from "../src/refresh.ts";
+import {
+  fromOpenRouterId,
+  LITELLM_URL,
+  markFirstSeen,
+  OPENROUTER_URL,
+  refreshCatalog,
+  type RefreshDeps,
+} from "../src/refresh.ts";
 import type { RouterConfig } from "../src/types.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "t3-caches");
@@ -26,21 +33,35 @@ before(async () => {
   cfg = await loadConfig({ catalog: null });
 });
 
-const or = (id: string, inUsd: number, outUsd: number) => ({ id, pricing: { prompt: String(inUsd / 1e6), completion: String(outUsd / 1e6) } });
-const OPENROUTER = { data: [or("anthropic/claude-opus-5.5", 4, 20), or("google/gemini-3.8-flash", 0.825, 4.125), or("openai/gpt-oss-120b", 0.1, 0.5)] };
+const or = (id: string, inUsd: number, outUsd: number) => ({
+  id,
+  pricing: { prompt: String(inUsd / 1e6), completion: String(outUsd / 1e6) },
+});
+const OPENROUTER = {
+  data: [
+    or("anthropic/claude-opus-5.5", 4, 20),
+    or("google/gemini-3.8-flash", 0.825, 4.125),
+    or("openai/gpt-oss-120b", 0.1, 0.5),
+  ],
+};
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "dispatch-changes-"));
   const t3 = join(home, "t3");
   mkdirSync(join(t3, "caches"), { recursive: true });
-  const write = (name: string, body: unknown) => writeFileSync(join(t3, "caches", `${name}.json`), JSON.stringify(body));
+  const write = (name: string, body: unknown) =>
+    writeFileSync(join(t3, "caches", `${name}.json`), JSON.stringify(body));
   let openrouter: unknown = OPENROUTER;
   const deps = (now: Date): RefreshDeps => ({
     home,
     env: { T3CODE_HOME: t3 },
     now: () => now,
     fetch: (async (url: string) =>
-      url === OPENROUTER_URL ? new Response(JSON.stringify(openrouter)) : url === LITELLM_URL ? new Response("{}") : new Response("", { status: 404 })) as typeof fetch,
+      url === OPENROUTER_URL
+        ? new Response(JSON.stringify(openrouter))
+        : url === LITELLM_URL
+          ? new Response("{}")
+          : new Response("", { status: 404 })) as typeof fetch,
   });
   const path = join(home, "catalog.json");
   return {
@@ -62,7 +83,21 @@ function claudeWith(at: string, extra?: { slug: string; name: string }) {
 
 describe("D4: first seen and baseline", () => {
   it("the first read of a source is the baseline; later additions are new", () => {
-    const c: Catalog = { schema: 1, models: {}, instances: { a: { driver: "x", status: "ready", models: ["m1"], effort_option_ids: [], effort_values: [], source: "t", date: "2026-11-20" } } };
+    const c: Catalog = {
+      schema: 1,
+      models: {},
+      instances: {
+        a: {
+          driver: "x",
+          status: "ready",
+          models: ["m1"],
+          effort_option_ids: [],
+          effort_values: [],
+          source: "t",
+          date: "2026-11-20",
+        },
+      },
+    };
     markFirstSeen(c, DAY1);
     assert.deepEqual(c.first_seen, { "a/m1": { at: DAY1.toISOString(), baseline: true } });
     c.instances!.a.models.push("m2");
@@ -106,8 +141,13 @@ describe("D4: new models", () => {
     await t.refresh(DAY2);
     const c = t.load(DAY2);
     const n = c.catalog.model_changes.new.find((x) => x.model === "claude-opus-6")!;
-    assert.deepEqual([n.source, n.instance, n.provider, n.label, n.baseline, n.recent], ["t3-snapshot", "claudeAgent", "claude", "Claude Opus 6", false, true]);
-    assert.ok(c.catalog.warnings.some((w) => /New models not in config\/router\.yaml: claude-opus-6 \(claudeAgent\)/.test(w)));
+    assert.deepEqual(
+      [n.source, n.instance, n.provider, n.label, n.baseline, n.recent],
+      ["t3-snapshot", "claudeAgent", "claude", "Claude Opus 6", false, true],
+    );
+    assert.ok(
+      c.catalog.warnings.some((w) => /New models not in config\/router\.yaml: claude-opus-6 \(claudeAgent\)/.test(w)),
+    );
 
     const draft = parse(n.draft);
     assert.deepEqual(draft["claude-opus-6"], {
@@ -147,13 +187,21 @@ describe("D4: new models", () => {
     const t = setup();
     t.write("claudeAgent", claudeWith("2026-11-20T07:00:00Z"));
     await t.refresh(DAY1);
-    t.setOpenRouter({ data: [...OPENROUTER.data, or("google/gemini-5-neon", 1, 5), or("anthropic/claude-opus-4.8", 5, 25)] });
+    t.setOpenRouter({
+      data: [...OPENROUTER.data, or("google/gemini-5-neon", 1, 5), or("anthropic/claude-opus-4.8", 5, 25)],
+    });
     await t.refresh(DAY2);
     const c = t.load(DAY2);
     const fromOr = c.catalog.model_changes.new.filter((x) => x.source === "openrouter");
     // claude-opus-4-8 is already listed by the Claude snapshot; gpt-oss-120b was in the baseline.
-    assert.deepEqual(fromOr.map((x) => [x.model, x.provider, x.recent]), [["gemini-5-neon", "antigravity", true]]);
-    assert.match(fromOr[0].draft, /model: gemini-5-neon {3}# from OpenRouter google\/gemini-5-neon; check the id in orchestrator_capabilities/);
+    assert.deepEqual(
+      fromOr.map((x) => [x.model, x.provider, x.recent]),
+      [["gemini-5-neon", "antigravity", true]],
+    );
+    assert.match(
+      fromOr[0].draft,
+      /model: gemini-5-neon {3}# from OpenRouter google\/gemini-5-neon; check the id in orchestrator_capabilities/,
+    );
     assert.match(fromOr[0].draft, /pool: google-ai-pro\n/);
   });
 });
@@ -168,9 +216,16 @@ describe("D4: missing models", () => {
     const c = t.load(DAY1);
     assert.deepEqual(
       c.catalog.model_changes.missing.map((m) => [m.model_key, m.enabled, m.checked.join()]),
-      [["claude-haiku-5-5", true, "t3-snapshot:claudeAgent"], ["claude-fable-5-2", false, "t3-snapshot:claudeAgent"]],
+      [
+        ["claude-haiku-5-5", true, "t3-snapshot:claudeAgent"],
+        ["claude-fable-5-2", false, "t3-snapshot:claudeAgent"],
+      ],
     );
-    assert.ok(c.catalog.warnings.some((w) => /claude-haiku-5-5: model 'claude-haiku-5-5' is no longer listed by t3-snapshot:claudeAgent/.test(w)));
+    assert.ok(
+      c.catalog.warnings.some((w) =>
+        /claude-haiku-5-5: model 'claude-haiku-5-5' is no longer listed by t3-snapshot:claudeAgent/.test(w),
+      ),
+    );
     assert.ok(!c.catalog.warnings.some((w) => /claude-fable-5-2/.test(w)));
     // Instances without a model list (Antigravity is disabled) are not checked.
     assert.ok(!c.catalog.model_changes.missing.some((m) => m.instance === "antigravity"));
@@ -190,9 +245,10 @@ describe("D4: orchestrator_capabilities", () => {
       { providerInstanceId: "cursor", model: "composer-2" },
       { providerInstanceId: "claudeAgent", model: "claude-x-image" },
     ];
-    assert.deepEqual(unknownAvailable(available, c.providers, c.models, readCatalog(t.path).catalog, c.catalog_sync.ignore_models), [
-      "claudeAgent/claude-opus-7",
-    ]);
+    assert.deepEqual(
+      unknownAvailable(available, c.providers, c.models, readCatalog(t.path).catalog, c.catalog_sync.ignore_models),
+      ["claudeAgent/claude-opus-7"],
+    );
     assert.deepEqual(unknownAvailable(undefined, c.providers, c.models, readCatalog(t.path).catalog), []);
   });
 });

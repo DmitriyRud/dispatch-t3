@@ -73,9 +73,33 @@ describe("Phase 8: Beta distribution and calibrated prior", () => {
 describe("Phase 8: hierarchical Bayesian p_success and residual fit adjustment", () => {
   it("excludes blocked attempts and aggregates cell + model×task_type levels", () => {
     const rows = [
-      { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", effort: "high", task_type: "feature", risk: "high", outcome: "success", finished_at: now.toISOString() },
-      { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", effort: "high", task_type: "feature", risk: "high", outcome: "blocked", finished_at: now.toISOString() },
-      { providerInstanceId: "claudeAgent", model: "claude-opus-5-5", effort: "low", task_type: "feature", risk: "normal", outcome: "corrected", finished_at: now.toISOString() },
+      {
+        providerInstanceId: "claudeAgent",
+        model: "claude-opus-5-5",
+        effort: "high",
+        task_type: "feature",
+        risk: "high",
+        outcome: "success",
+        finished_at: now.toISOString(),
+      },
+      {
+        providerInstanceId: "claudeAgent",
+        model: "claude-opus-5-5",
+        effort: "high",
+        task_type: "feature",
+        risk: "high",
+        outcome: "blocked",
+        finished_at: now.toISOString(),
+      },
+      {
+        providerInstanceId: "claudeAgent",
+        model: "claude-opus-5-5",
+        effort: "low",
+        task_type: "feature",
+        risk: "normal",
+        outcome: "corrected",
+        finished_at: now.toISOString(),
+      },
     ];
     const stats = buildBayesianStats(rows, { now, halfLifeDays: 60 });
     const ck = bayesianCellKey("claudeAgent", "claude-opus-5-5", "high", "feature", "high");
@@ -254,7 +278,12 @@ describe("Phase 8: technical failure classification and SQLite cleanup", () => {
     try {
       const task: TaskInput = { task_summary: "task", task_type: "bugfix", size: "small", risk: "normal" };
       const addDecision = (id: string, outcome: "success" | "failure", note: string, usd: number) => {
-        const rec = recommend(cfg, task, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: id });
+        const rec = recommend(cfg, task, {
+          now,
+          pools: poolStatuses(cfg, store.readState(), now),
+          stats: {},
+          decisionId: id,
+        });
         store.recordDecision(rec, cfg, now);
         approve(cfg, store, store.getDecision(id)!, { decision_id: id, rank: 1 }, now);
         store.finishAttempt(id, 1, { outcome, api_usd: usd, note }, now);

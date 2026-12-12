@@ -116,7 +116,10 @@ describe("Phase 6 L1 + L3: burn-rate forecast and dynamic reserve release", () =
       { now, pools, stats: {} },
     );
     assert.equal(rec.candidates[0]?.pool.key, "claude-pro");
-    assert.ok(rec.warnings.some((w) => /темп|burn rate/i.test(w)), "card warns about burn rate");
+    assert.ok(
+      rec.warnings.some((w) => /темп|burn rate/i.test(w)),
+      "card warns about burn rate",
+    );
   });
 
   it("linearly releases high-risk reserve during the final reserve_release_hours before reset", () => {

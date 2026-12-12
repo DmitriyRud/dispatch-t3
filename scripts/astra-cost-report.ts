@@ -187,8 +187,7 @@ export function buildAstraCostReport(
       first_attempt_success_count: firstAttemptSuccessCount,
       first_attempt_success_rate:
         startedDecisions.length > 0 ? round(firstAttemptSuccessCount / startedDecisions.length, 4) : null,
-      avg_retries_to_accepted:
-        acceptedDecisions > 0 ? round(totalRetriesToAccepted / acceptedDecisions, 3) : null,
+      avg_retries_to_accepted: acceptedDecisions > 0 ? round(totalRetriesToAccepted / acceptedDecisions, 3) : null,
       avg_effort_escalations_to_accepted:
         acceptedDecisions > 0 ? round(totalEscalationsToAccepted / acceptedDecisions, 3) : null,
       median_time_to_accepted_sec: medSec !== null ? round(medSec, 2) : null,

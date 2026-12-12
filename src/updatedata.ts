@@ -4,7 +4,18 @@
 // Edits are made in place by node position, so the diff shows only the changed numbers and comments survive.
 // A failing source is reported in the PR body and never stops the others.
 import { parseDocument, isMap, isPair, type Document } from "yaml";
-import { arenaUrl, familyKey, llmStatsUrl, parseArena, parseLlmStats, parseTbench, rowKey, TBENCH_URL, type Board, type BoardRow } from "./benchdata.ts";
+import {
+  arenaUrl,
+  familyKey,
+  llmStatsUrl,
+  parseArena,
+  parseLlmStats,
+  parseTbench,
+  rowKey,
+  TBENCH_URL,
+  type Board,
+  type BoardRow,
+} from "./benchdata.ts";
 import { buildConfig, validateConfig } from "./config.ts";
 import { readCatalog } from "./catalog.ts";
 import { LITELLM_URL, OPENROUTER_URL, parseLiteLLM, parseOpenRouter, sourceIds, type Price } from "./refresh.ts";
@@ -72,7 +83,9 @@ interface Edit {
 /** Applies edits from the end; insertions at the same position go by `order`, then by the order they were made. */
 function applyEdits(text: string, edits: Edit[]): string {
   let out = text;
-  const order = edits.map((e, i) => ({ e, i })).sort((a, b) => b.e.start - a.e.start || (b.e.order ?? 0) - (a.e.order ?? 0) || b.i - a.i);
+  const order = edits
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => b.e.start - a.e.start || (b.e.order ?? 0) - (a.e.order ?? 0) || b.i - a.i);
   for (const { e } of order) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
 }
@@ -81,7 +94,8 @@ const num = (n: number) => String(Math.round(n * 1000) / 1000);
 const quote = (s: string) => JSON.stringify(s);
 /** Prices as the YAML writes them: `2.0`, `0.75`. */
 const priceNum = (n: number) => (Number.isInteger(n) ? n.toFixed(1) : num(n));
-const flowScore = (s: ScoreChange["to"]) => `{ value: ${num(s.value)}, kind: ${s.kind}, date: ${s.date}, note: ${quote(s.note)} }`;
+const flowScore = (s: ScoreChange["to"]) =>
+  `{ value: ${num(s.value)}, kind: ${s.kind}, date: ${s.date}, note: ${quote(s.note)} }`;
 
 /** Value node range [start, end) at `path`, or undefined. */
 function rangeAt(doc: Document, path: string[]): [number, number] | undefined {
@@ -90,7 +104,11 @@ function rangeAt(doc: Document, path: string[]): [number, number] | undefined {
 }
 
 /** End of the last line of the map at `path` and the indentation of its keys (for inserting a sibling line). */
-function lastPairEnd(doc: Document, path: string[], text: string): { end: number; indent: string; keyWidth?: number } | undefined {
+function lastPairEnd(
+  doc: Document,
+  path: string[],
+  text: string,
+): { end: number; indent: string; keyWidth?: number } | undefined {
   const map = doc.getIn(path, true);
   if (!isMap(map) || !map.items.length) return undefined;
   const first = map.items[0];
@@ -107,11 +125,20 @@ function lastPairEnd(doc: Document, path: string[], text: string): { end: number
   // Siblings aligned like `swe_bench_pro:    { … }`: width from the first key to its value.
   const valueStart = (first.value as any)?.range?.[0];
   const sameLine = typeof valueStart === "number" && !text.slice(keyStart, valueStart).includes("\n");
-  return { end: lineEnd === -1 ? text.length : lineEnd, indent: text.slice(lineStart, keyStart), keyWidth: sameLine ? valueStart - keyStart : undefined };
+  return {
+    end: lineEnd === -1 ? text.length : lineEnd,
+    indent: text.slice(lineStart, keyStart),
+    keyWidth: sameLine ? valueStart - keyStart : undefined,
+  };
 }
 
 /** End of the line of key `key` (whose value is empty) in the map at `path`, and the key's indentation. */
-function emptyKeyEnd(doc: Document, path: string[], key: string, text: string): { end: number; indent: string } | undefined {
+function emptyKeyEnd(
+  doc: Document,
+  path: string[],
+  key: string,
+  text: string,
+): { end: number; indent: string } | undefined {
   const map = doc.getIn(path, true);
   if (!isMap(map)) return undefined;
   const pair = map.items.find((p) => isPair(p) && String((p.key as any)?.value) === key);
@@ -127,7 +154,10 @@ function emptyKeyEnd(doc: Document, path: string[], key: string, text: string): 
 /** GET with one retry on a 5xx answer or a network error (Hugging Face datasets-server returns 502 at times). */
 async function get(deps: UpdateDeps, url: string, retries = 1): Promise<Response> {
   try {
-    const res = await deps.fetch(url, { headers: { "User-Agent": "dispatch-t3 update-data" }, signal: AbortSignal.timeout(deps.timeoutMs) });
+    const res = await deps.fetch(url, {
+      headers: { "User-Agent": "dispatch-t3 update-data" },
+      signal: AbortSignal.timeout(deps.timeoutMs),
+    });
     if (res.status >= 500 && retries > 0) return get(deps, url, retries - 1);
     if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
     return res;
@@ -157,7 +187,8 @@ async function readBoard(spec: SyncSpec, deps: UpdateDeps): Promise<Board> {
   throw new Error(`unknown sync.source '${(spec as any).source}'`);
 }
 
-const noteOf = (r: BoardRow) => [r.via, r.harness ? `${r.harness} harness` : "", r.effort ? `${r.effort} effort` : ""].filter(Boolean).join(", ");
+const noteOf = (r: BoardRow) =>
+  [r.via, r.harness ? `${r.harness} harness` : "", r.effort ? `${r.effort} effort` : ""].filter(Boolean).join(", ");
 
 /** Best row per family among the configured families. */
 function bestRows(board: Board, families: string[]): Map<string, BoardRow> {
@@ -174,13 +205,27 @@ function bestRows(board: Board, families: string[]): Map<string, BoardRow> {
 
 // ---------- main ----------
 
-export async function updateData(routerText: string, benchText: string, deps: UpdateDeps, opts: { priceSources?: PriceSource[] } = {}): Promise<UpdateResult> {
+export async function updateData(
+  routerText: string,
+  benchText: string,
+  deps: UpdateDeps,
+  opts: { priceSources?: PriceSource[] } = {},
+): Promise<UpdateResult> {
   const today = deps.now().toISOString().slice(0, 10);
   const routerDoc = parseDocument(routerText);
   const benchDoc = parseDocument(benchText);
   const raw = routerDoc.toJS();
   const bench = benchDoc.toJS();
-  const result: UpdateResult = { router: routerText, benchmarks: benchText, prices: [], scores: [], references: [], notices: [], errors: [], sources: [] };
+  const result: UpdateResult = {
+    router: routerText,
+    benchmarks: benchText,
+    prices: [],
+    scores: [],
+    references: [],
+    notices: [],
+    errors: [],
+    sources: [],
+  };
   const routerEdits: Edit[] = [];
   const benchEdits: Edit[] = [];
 
@@ -203,7 +248,8 @@ export async function updateData(routerText: string, benchText: string, deps: Up
     }),
   );
   const byModel = new Map<string, Array<[string, any]>>();
-  for (const [key, m] of Object.entries<any>(raw.models ?? {})) byModel.set(m.model, [...(byModel.get(m.model) ?? []), [key, m]]);
+  for (const [key, m] of Object.entries<any>(raw.models ?? {}))
+    byModel.set(m.model, [...(byModel.get(m.model) ?? []), [key, m]]);
   for (const [model, entries] of byModel) {
     const [, first] = entries[0];
     const ids = sourceIds({ model, source_ids: first.source_ids });
@@ -217,17 +263,36 @@ export async function updateData(routerText: string, benchText: string, deps: Up
       const same = Math.abs(current.input - price.input) < 1e-9 && Math.abs(current.output - price.output) < 1e-9;
       if (same) continue;
       if (pinned.includes("price")) {
-        result.notices.push(`${key}: ${winner} lists ${price.input} / ${price.output}, config has ${current.input} / ${current.output} (pinned, not changed)`);
+        result.notices.push(
+          `${key}: ${winner} lists ${price.input} / ${price.output}, config has ${current.input} / ${current.output} (pinned, not changed)`,
+        );
         continue;
       }
       const promo = m.promo;
-      if (promo && String(promo.until) >= today && Math.abs(promo.price?.input - price.input) < 1e-9 && Math.abs(promo.price?.output - price.output) < 1e-9) continue;
+      if (
+        promo &&
+        String(promo.until) >= today &&
+        Math.abs(promo.price?.input - price.input) < 1e-9 &&
+        Math.abs(promo.price?.output - price.output) < 1e-9
+      )
+        continue;
       const range = rangeAt(routerDoc, ["models", key, "price"]);
       if (!range) continue;
-      routerEdits.push({ start: range[0], end: range[1], text: `{ input: ${priceNum(price.input)}, output: ${priceNum(price.output)} }` });
+      routerEdits.push({
+        start: range[0],
+        end: range[1],
+        text: `{ input: ${priceNum(price.input)}, output: ${priceNum(price.output)} }`,
+      });
       const existing = result.prices.find((p) => p.model === model);
       if (existing) existing.keys.push(key);
-      else result.prices.push({ model, keys: [key], from: { input: current.input, output: current.output }, to: price, source: winner });
+      else
+        result.prices.push({
+          model,
+          keys: [key],
+          from: { input: current.input, output: current.output },
+          to: price,
+          source: winner,
+        });
     }
   }
 
@@ -267,13 +332,20 @@ export async function updateData(routerText: string, benchText: string, deps: Up
         const sameValue = Math.abs(Number(cur.value) - row.score) < (b.scale === "elo" ? 0.5 : 0.05);
         if (sameValue && cur.kind === row.kind) continue;
         if (cur.kind === "independent" && row.kind !== "independent") {
-          result.notices.push(`${family}.${bkey}: ${row.via} has ${num(row.score)} (${row.kind}), the config keeps its independent ${cur.value}`);
+          result.notices.push(
+            `${family}.${bkey}: ${row.via} has ${num(row.score)} (${row.kind}), the config keeps its independent ${cur.value}`,
+          );
           continue;
         }
         const range = rangeAt(benchDoc, ["scores", family, bkey]);
         if (!range) continue;
         benchEdits.push({ start: range[0], end: range[1], text: flowScore(to) });
-        result.scores.push({ benchmark: bkey, family, from: { value: Number(cur.value), kind: String(cur.kind), date: String(cur.date) }, to });
+        result.scores.push({
+          benchmark: bkey,
+          family,
+          from: { value: Number(cur.value), kind: String(cur.kind), date: String(cur.date) },
+          to,
+        });
       } else if (pendingFamilies.has(family)) {
         const e = pendingFamilies.get(family)!;
         e.text += `\n${e.indent}  ${bkey}: ${flowScore(to)}`;
@@ -295,7 +367,13 @@ export async function updateData(routerText: string, benchText: string, deps: Up
       } else {
         const at = lastPairEnd(benchDoc, ["scores"], benchText);
         if (!at) continue;
-        const e = { start: at.end, end: at.end, text: `\n${at.indent}${family}:\n${at.indent}  ${bkey}: ${flowScore(to)}`, indent: at.indent, order: 1 };
+        const e = {
+          start: at.end,
+          end: at.end,
+          text: `\n${at.indent}${family}:\n${at.indent}  ${bkey}: ${flowScore(to)}`,
+          indent: at.indent,
+          order: 1,
+        };
         benchEdits.push(e);
         pendingFamilies.set(family, e);
         result.scores.push({ benchmark: bkey, family, to });
@@ -312,7 +390,12 @@ export async function updateData(routerText: string, benchText: string, deps: Up
       const range = rangeAt(benchDoc, ["benchmarks", bkey, "reference"]);
       if (range) {
         benchEdits.push({ start: range[0], end: range[1], text: num(leader.score) });
-        result.references.push({ benchmark: bkey, from: Number(b.reference), to: leader.score, leader: `${leader.name}${leader.effort ? ` (${leader.effort})` : ""}` });
+        result.references.push({
+          benchmark: bkey,
+          from: Number(b.reference),
+          to: leader.score,
+          leader: `${leader.name}${leader.effort ? ` (${leader.effort})` : ""}`,
+        });
         changed = true;
       }
     }
@@ -330,21 +413,44 @@ export async function updateData(routerText: string, benchText: string, deps: Up
   result.router = applyEdits(routerText, routerEdits);
   result.benchmarks = applyEdits(benchText, benchEdits);
   // Never propose a config the router would reject (or YAML that does not parse cleanly, e.g. a duplicate key).
-  for (const [name, text] of [["router.yaml", result.router], ["benchmarks.yaml", result.benchmarks]] as const) {
+  for (const [name, text] of [
+    ["router.yaml", result.router],
+    ["benchmarks.yaml", result.benchmarks],
+  ] as const) {
     const errs = parseDocument(text).errors;
     if (errs.length) throw new Error(`the updated ${name} is not valid YAML: ${errs.map((e) => e.message).join("; ")}`);
   }
-  const check = validateConfig(buildConfig(parseDocument(result.router).toJS(), parseDocument(result.benchmarks).toJS(), readCatalog(null), deps.now()));
+  const check = validateConfig(
+    buildConfig(
+      parseDocument(result.router).toJS(),
+      parseDocument(result.benchmarks).toJS(),
+      readCatalog(null),
+      deps.now(),
+    ),
+  );
   if (check.length) throw new Error(`the updated config does not validate:\n- ${check.join("\n- ")}`);
   return result;
 }
 
 /** PR body: every changed number with its source and kind, then notices and source errors. */
 export function reportMarkdown(r: UpdateResult): string {
-  const lines: string[] = ["## Weekly data update", "", "Generated by `npm run update-data`. Review every number before merging; `prior`, effort curves and `task_benchmarks` weights stay manual.", ""];
+  const lines: string[] = [
+    "## Weekly data update",
+    "",
+    "Generated by `npm run update-data`. Review every number before merging; `prior`, effort curves and `task_benchmarks` weights stay manual.",
+    "",
+  ];
   if (r.prices.length) {
-    lines.push("### API prices (config/router.yaml, $/1M tokens)", "", "| Model | Keys | Was | Now | Source |", "|---|---|---|---|---|");
-    for (const p of r.prices) lines.push(`| \`${p.model}\` | ${p.keys.join(", ")} | ${p.from.input} / ${p.from.output} | ${p.to.input} / ${p.to.output} | ${p.source} |`);
+    lines.push(
+      "### API prices (config/router.yaml, $/1M tokens)",
+      "",
+      "| Model | Keys | Was | Now | Source |",
+      "|---|---|---|---|---|",
+    );
+    for (const p of r.prices)
+      lines.push(
+        `| \`${p.model}\` | ${p.keys.join(", ")} | ${p.from.input} / ${p.from.output} | ${p.to.input} / ${p.to.output} | ${p.source} |`,
+      );
     lines.push("");
   }
   if (r.scores.length || r.references.length) {
@@ -357,16 +463,23 @@ export function reportMarkdown(r: UpdateResult): string {
     if (r.scores.length) {
       lines.push("| Benchmark | Family | Was | Now | Kind | Date | Source |", "|---|---|---|---|---|---|---|");
       for (const s of r.scores)
-        lines.push(`| ${s.benchmark} | \`${s.family}\` | ${s.from ? `${s.from.value} (${s.from.kind})` : "—"} | ${num(s.to.value)} | ${s.to.kind} | ${s.to.date} | ${s.to.note} |`);
+        lines.push(
+          `| ${s.benchmark} | \`${s.family}\` | ${s.from ? `${s.from.value} (${s.from.kind})` : "—"} | ${num(s.to.value)} | ${s.to.kind} | ${s.to.date} | ${s.to.note} |`,
+        );
       lines.push("");
     }
   }
   if (!r.prices.length && !r.scores.length && !r.references.length) lines.push("No changes.", "");
   if (r.notices.length) lines.push("### Needs a decision", "", ...r.notices.map((n) => `- ${n}`), "");
-  if (r.errors.length) lines.push("### Sources that failed (their data was left as is)", "", ...r.errors.map((e) => `- ${e}`), "");
-  lines.push("### Sources", "", ...r.sources.map((s) => `- ${s.source}: ${s.status}${s.rows !== undefined ? ` (${s.rows} rows)` : ""}`), "");
+  if (r.errors.length)
+    lines.push("### Sources that failed (their data was left as is)", "", ...r.errors.map((e) => `- ${e}`), "");
+  lines.push(
+    "### Sources",
+    "",
+    ...r.sources.map((s) => `- ${s.source}: ${s.status}${s.rows !== undefined ? ` (${s.rows} rows)` : ""}`),
+    "",
+  );
   return lines.join("\n");
 }
 
 export const hasChanges = (r: UpdateResult) => r.prices.length + r.scores.length + r.references.length > 0;
-

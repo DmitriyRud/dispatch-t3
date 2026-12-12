@@ -11,11 +11,24 @@ const API: UsageWindow[] = [
 
 describe("windowDivergence", () => {
   it("reports a window that differs by more than the threshold", () => {
-    const snap: UsageWindow[] = [{ name: "5h", used: 0.1 }, { name: "weekly", used: 0.03 }];
+    const snap: UsageWindow[] = [
+      { name: "5h", used: 0.1 },
+      { name: "weekly", used: 0.03 },
+    ];
     assert.deepEqual(windowDivergence(API, snap, 10), ["weekly: API 97% used vs T3 Code snapshot 3%"]);
   });
   it("stays silent within the threshold", () => {
-    assert.deepEqual(windowDivergence(API, [{ name: "5h", used: 0.15 }, { name: "weekly", used: 0.9 }], 10), []);
+    assert.deepEqual(
+      windowDivergence(
+        API,
+        [
+          { name: "5h", used: 0.15 },
+          { name: "weekly", used: 0.9 },
+        ],
+        10,
+      ),
+      [],
+    );
   });
   it("stays silent without snapshot windows", () => {
     assert.deepEqual(windowDivergence(API, [], 10), []);

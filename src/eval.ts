@@ -15,14 +15,7 @@ import {
 } from "./learning.ts";
 import { modelQuality, recommend, round } from "./router.ts";
 import type { EvalAttemptRow, EvalDecisionRow } from "./store.ts";
-import type {
-  Candidate,
-  ExpectedCostMode,
-  LearningMode,
-  Outcome,
-  PoolStatus,
-  RouterConfig,
-} from "./types.ts";
+import type { Candidate, ExpectedCostMode, LearningMode, Outcome, PoolStatus, RouterConfig } from "./types.ts";
 
 export interface CalibrationMetrics {
   n: number;
@@ -33,12 +26,7 @@ export interface CalibrationMetrics {
   calibration_bias: number;
 }
 
-export type ShiftVerdict =
-  | "matched_user"
-  | "baseline_failed_or_escalated"
-  | "cost_saving"
-  | "harmful"
-  | "other";
+export type ShiftVerdict = "matched_user" | "baseline_failed_or_escalated" | "cost_saving" | "harmful" | "other";
 
 export interface ShiftExample {
   decision_id: string;
@@ -540,7 +528,12 @@ export function evaluateHistory(
       const pLegacy = clamp(fitPrior, 0, 1);
       const pPrior = priorSuccessProb(fitPrior, d.threshold, bcfg);
       const pCell = bayesianCandidateUpdate(cfg, { fitPrior, threshold: d.threshold, exactCell }).p_success;
-      const pHier = bayesianCandidateUpdate(cfg, { fitPrior, threshold: d.threshold, exactCell, modelTaskCell: mtCell }).p_success;
+      const pHier = bayesianCandidateUpdate(cfg, {
+        fitPrior,
+        threshold: d.threshold,
+        exactCell,
+        modelTaskCell: mtCell,
+      }).p_success;
 
       addCal(calLegacy, pLegacy, y);
       addCal(calPrior, pPrior, y);
@@ -551,7 +544,13 @@ export function evaluateHistory(
     if (!d.candidates.length || !d.task.task_type || !d.task.size || !d.task.risk) continue;
     const pools = reconstructPools(cfg, d);
     const task = { ...d.task, profile: (d.task.profile ?? d.profile) as RouterConfig["profile"] };
-    const baseRec = recommend(cfg, task, { now: dNow, pools, stats: {}, expectedCost: false, decisionId: d.decision_id });
+    const baseRec = recommend(cfg, task, {
+      now: dNow,
+      pools,
+      stats: {},
+      expectedCost: false,
+      decisionId: d.decision_id,
+    });
     const learnRec = recommend(cfg, task, {
       now: dNow,
       pools,

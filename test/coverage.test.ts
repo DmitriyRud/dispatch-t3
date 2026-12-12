@@ -53,7 +53,11 @@ describe("pilot coverage counter (hook + readPromptCoverage)", () => {
       assert.equal(out2, "");
 
       const out3 = runHook(
-        { prompt: "Add integration tests covering webhook signature verification for all providers", session_id: "session-2", cwd: secretCwd },
+        {
+          prompt: "Add integration tests covering webhook signature verification for all providers",
+          session_id: "session-2",
+          cwd: secretCwd,
+        },
         { DISPATCH_STATE_DIR: dir, DISPATCH_HOOK_LOG: undefined },
       );
       assert.match(out3, /\[dispatch\]/);
@@ -87,7 +91,10 @@ describe("pilot coverage counter (hook + readPromptCoverage)", () => {
       assert.match(reminder, /currently approved step without adding any action/);
       assert.match(reminder, /process or server.*browser or visual check.*publishing, pushing, or deploying/);
       assert.match(reminder, /outside the approved card/);
-      assert.match(reminder, /start local services or dev servers for manual verification in the current thread without recommend_executor or delegate_task/);
+      assert.match(
+        reminder,
+        /start local services or dev servers for manual verification in the current thread without recommend_executor or delegate_task/,
+      );
     }
     for (const prompt of ["2", "Continue.", "Продолжай!"]) {
       assert.equal(runHook({ prompt }, env), "");
@@ -112,7 +119,10 @@ describe("pilot coverage counter (hook + readPromptCoverage)", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-cov-"));
     try {
       const out = runHook(
-        { prompt: "[dispatch:delegated] Implement the pagination fix and add unit tests for boundary pages", session_id: "child-1" },
+        {
+          prompt: "[dispatch:delegated] Implement the pagination fix and add unit tests for boundary pages",
+          session_id: "child-1",
+        },
         { DISPATCH_STATE_DIR: dir, DISPATCH_HOOK_LOG: undefined },
       );
       assert.equal(out, "");
@@ -130,10 +140,25 @@ describe("pilot coverage counter (hook + readPromptCoverage)", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-cov-"));
     try {
       const lines = [
-        JSON.stringify({ ts: "2026-11-20T10:00:00.000Z", source: "claude_hook", routable: true, session_hash: "aaaa1111bbbb" }),
+        JSON.stringify({
+          ts: "2026-11-20T10:00:00.000Z",
+          source: "claude_hook",
+          routable: true,
+          session_hash: "aaaa1111bbbb",
+        }),
         "not json at all",
-        JSON.stringify({ ts: "2026-11-20T10:05:00.000Z", source: "claude_hook", routable: true, session_hash: "aaaa1111bbbb" }),
-        JSON.stringify({ ts: "2026-11-20T10:06:00.000Z", source: "claude_hook", routable: false, session_hash: "cccc2222dddd" }),
+        JSON.stringify({
+          ts: "2026-11-20T10:05:00.000Z",
+          source: "claude_hook",
+          routable: true,
+          session_hash: "aaaa1111bbbb",
+        }),
+        JSON.stringify({
+          ts: "2026-11-20T10:06:00.000Z",
+          source: "claude_hook",
+          routable: false,
+          session_hash: "cccc2222dddd",
+        }),
         JSON.stringify({ wrong: "shape" }),
       ].join("\n");
       writeFileSync(join(dir, PROMPT_EVENTS_FILE), lines + "\n", "utf8");

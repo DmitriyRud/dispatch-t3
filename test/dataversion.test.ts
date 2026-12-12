@@ -53,7 +53,12 @@ describe("D7: data version", () => {
     const cfg = buildConfig(raw(), BENCH, readCatalog(null), now);
     assert.deepEqual(cfg.data_version, dataVersion(RAW, BENCH, emptyCatalog()));
     const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-dv-")));
-    const rec = routeTask(cfg, bugfix, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: "d1" });
+    const rec = routeTask(cfg, bugfix, {
+      now,
+      pools: poolStatuses(cfg, store.readState(), now),
+      stats: {},
+      decisionId: "d1",
+    });
     store.recordDecision(rec, cfg, now);
     assert.deepEqual(store.getDecision("d1")?.data_version, cfg.data_version);
   });
@@ -64,7 +69,12 @@ describe("D7: pilot analysis", () => {
   function journal() {
     const store = new Store(mkdtempSync(join(tmpdir(), "dispatch-dv-")));
     const decide = (c: RouterConfig, id: string, at: Date) => {
-      const rec = routeTask(c, bugfix, { now: at, pools: poolStatuses(c, store.readState(), at), stats: {}, decisionId: id });
+      const rec = routeTask(c, bugfix, {
+        now: at,
+        pools: poolStatuses(c, store.readState(), at),
+        stats: {},
+        decisionId: id,
+      });
       store.recordDecision(rec, c, at);
       return rec.candidates[0];
     };
@@ -78,7 +88,9 @@ describe("D7: pilot analysis", () => {
     const c2 = buildConfig(r, BENCH, readCatalog(null), now);
     const second = decide(c2, "d2", new Date("2026-11-20T11:00:00Z"));
     // Same data, but the second choice's pool is rate-limited: the choice changes for another reason.
-    store.updatePool(c2.models.find((m) => m.key === second.model_key)!.pool, { rate_limited_until: "2026-11-21T00:00:00Z" });
+    store.updatePool(c2.models.find((m) => m.key === second.model_key)!.pool, {
+      rate_limited_until: "2026-11-21T00:00:00Z",
+    });
     decide(c2, "d3", new Date("2026-11-20T12:00:00Z"));
     return { store, c1, c2 };
   }
@@ -86,7 +98,13 @@ describe("D7: pilot analysis", () => {
   it("data versions in order with what changed", () => {
     const { store, c1, c2 } = journal();
     const v = store.dataVersions();
-    assert.deepEqual(v.map((x) => [x.id, x.decisions, x.changed]), [[c1.data_version.id, 2, []], [c2.data_version.id, 2, ["config"]]]);
+    assert.deepEqual(
+      v.map((x) => [x.id, x.decisions, x.changed]),
+      [
+        [c1.data_version.id, 2, []],
+        [c2.data_version.id, 2, ["config"]],
+      ],
+    );
     assert.equal(v[0].first_at, "2026-11-20T10:00:00.000Z");
     assert.equal(v[0].last_at, "2026-11-20T10:30:00.000Z");
   });
@@ -94,10 +112,13 @@ describe("D7: pilot analysis", () => {
   it("recommendation changes say whether the data changed in between", () => {
     const { store } = journal();
     const ch = store.recommendationChanges();
-    assert.deepEqual(ch.map((x) => [x.task_class, x.from.decision_id, x.to.decision_id, x.cause, x.changed]), [
-      ["bugfix/small/normal/-/balanced", "d2", "d3", "same_data", []],
-      ["bugfix/small/normal/-/balanced", "d1b", "d2", "data_changed", ["config"]],
-    ]);
+    assert.deepEqual(
+      ch.map((x) => [x.task_class, x.from.decision_id, x.to.decision_id, x.cause, x.changed]),
+      [
+        ["bugfix/small/normal/-/balanced", "d2", "d3", "same_data", []],
+        ["bugfix/small/normal/-/balanced", "d1b", "d2", "data_changed", ["config"]],
+      ],
+    );
   });
 
   it("decisions from before schema v3 have no version: cause unknown", () => {
@@ -116,11 +137,22 @@ describe("D7: pilot analysis", () => {
     const cols = (store.db.prepare("PRAGMA table_info(decisions)").all() as Array<{ name: string }>).map((c) => c.name);
     assert.ok(cols.includes("data_version"));
     const cfg = buildConfig(raw(), BENCH, readCatalog(null), now);
-    const rec = routeTask(cfg, bugfix, { now, pools: poolStatuses(cfg, store.readState(), now), stats: {}, decisionId: "new" });
+    const rec = routeTask(cfg, bugfix, {
+      now,
+      pools: poolStatuses(cfg, store.readState(), now),
+      stats: {},
+      decisionId: "new",
+    });
     rec.candidates[0] = { ...rec.candidates[0], model_key: "claude-sonnet-5-5" };
     store.recordDecision(rec, cfg, now);
     assert.equal(store.getDecision("old")?.data_version, undefined);
-    assert.deepEqual(store.recommendationChanges().map((x) => x.cause), ["unknown"]);
-    assert.deepEqual(store.dataVersions().map((x) => x.decisions), [1]);
+    assert.deepEqual(
+      store.recommendationChanges().map((x) => x.cause),
+      ["unknown"],
+    );
+    assert.deepEqual(
+      store.dataVersions().map((x) => x.decisions),
+      [1],
+    );
   });
 });

@@ -56,7 +56,11 @@ const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : NaN);
 export type DueStatus = "disabled" | "running" | "backoff" | "fresh" | "due";
 
 /** Whether a background refresh should start now, and when the next one is due. */
-export function refreshDue(cfg: Pick<RouterConfig, "catalog_refresh">, state: RefreshState, now: Date): { status: DueStatus; next_at?: string } {
+export function refreshDue(
+  cfg: Pick<RouterConfig, "catalog_refresh">,
+  state: RefreshState,
+  now: Date,
+): { status: DueStatus; next_at?: string } {
   const r = cfg.catalog_refresh;
   if (!r.enabled) return { status: "disabled" };
   const t = now.getTime();
@@ -105,7 +109,14 @@ export async function runRefresh(
     });
     return report;
   } catch (e) {
-    writeRefreshState(catalogPath, { ...prev, attempt_at: started, finished_at: deps.now().toISOString(), status: "error", errors: [(e as Error).message], trigger });
+    writeRefreshState(catalogPath, {
+      ...prev,
+      attempt_at: started,
+      finished_at: deps.now().toISOString(),
+      status: "error",
+      errors: [(e as Error).message],
+      trigger,
+    });
     throw e;
   }
 }
@@ -124,7 +135,11 @@ export interface AutoRefreshResult {
  * Starts a background refresh if one is due. Never throws and never waits for the network:
  * the run's result shows up on the next call (the config is re-read every call).
  */
-export function maybeRefreshCatalog(cfg: RouterConfig, catalogPath: string, deps: RefreshDeps = defaultRefreshDeps()): AutoRefreshResult {
+export function maybeRefreshCatalog(
+  cfg: RouterConfig,
+  catalogPath: string,
+  deps: RefreshDeps = defaultRefreshDeps(),
+): AutoRefreshResult {
   try {
     if (inFlight.has(catalogPath)) return { status: "running" };
     const due = refreshDue(cfg, readRefreshState(catalogPath), deps.now());

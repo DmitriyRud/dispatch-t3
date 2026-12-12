@@ -7,7 +7,14 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname } from "node:path";
 import { z } from "zod";
 import { effortMismatches } from "./t3snapshot.ts";
-import { EFFORTS, type Effort, type FieldOrigin, type ModelConfig, type PoolConfig, type ProviderConfig } from "./types.ts";
+import {
+  EFFORTS,
+  type Effort,
+  type FieldOrigin,
+  type ModelConfig,
+  type PoolConfig,
+  type ProviderConfig,
+} from "./types.ts";
 
 export const CATALOG_SCHEMA = 1;
 
@@ -138,22 +145,33 @@ export function readCatalog(path: string | null): LoadedCatalog {
     return result;
   }
   if (typeof raw.updated_at === "string") result.catalog.updated_at = raw.updated_at;
-  for (const [key, schema] of [["listings", listingSchema], ["first_seen", firstSeenSchema]] as const) {
+  for (const [key, schema] of [
+    ["listings", listingSchema],
+    ["first_seen", firstSeenSchema],
+  ] as const) {
     if (raw[key] === undefined) continue;
     const out: Record<string, any> = {};
     for (const [id, v] of Object.entries<any>(raw[key] && typeof raw[key] === "object" ? raw[key] : {})) {
       const parsed = schema.safeParse(v);
       if (parsed.success) out[id] = parsed.data;
-      else result.errors.push(`catalog ${key}.${id}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`);
+      else
+        result.errors.push(
+          `catalog ${key}.${id}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`,
+        );
     }
     (result.catalog as any)[key] = out;
   }
   if (raw.instances !== undefined) {
     const instances: Record<string, CatalogInstance> = {};
-    for (const [id, v] of Object.entries<any>(raw.instances && typeof raw.instances === "object" ? raw.instances : {})) {
+    for (const [id, v] of Object.entries<any>(
+      raw.instances && typeof raw.instances === "object" ? raw.instances : {},
+    )) {
       const parsed = instanceSchema.safeParse(v);
       if (parsed.success) instances[id] = parsed.data;
-      else result.errors.push(`catalog instances.${id}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`);
+      else
+        result.errors.push(
+          `catalog instances.${id}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`,
+        );
     }
     result.catalog.instances = instances;
   }
@@ -171,7 +189,9 @@ export function readCatalog(path: string | null): LoadedCatalog {
       }
       const parsed = schema.safeParse(value);
       if (!parsed.success) {
-        result.errors.push(`catalog models.${id}.${field}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`);
+        result.errors.push(
+          `catalog models.${id}.${field}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`,
+        );
         continue;
       }
       model[field as CatalogField] = parsed.data as CatalogEntry;
@@ -196,10 +216,16 @@ export function setCatalogField(catalog: Catalog, id: string, field: CatalogFiel
   return catalog;
 }
 
-const isExpired = (e: CatalogEntry, now: Date) => !!e.expires && e.expires.slice(0, 10) < now.toISOString().slice(0, 10);
+const isExpired = (e: CatalogEntry, now: Date) =>
+  !!e.expires && e.expires.slice(0, 10) < now.toISOString().slice(0, 10);
 
 /** Catalog entry for a model field: provider-specific key first, then the plain model id. */
-function lookup(catalog: Catalog, providerInstanceId: string | undefined, model: string, field: CatalogField): CatalogEntry | undefined {
+function lookup(
+  catalog: Catalog,
+  providerInstanceId: string | undefined,
+  model: string,
+  field: CatalogField,
+): CatalogEntry | undefined {
   const keys = providerInstanceId ? [`${providerInstanceId}/${model}`, model] : [model];
   for (const k of keys) {
     const e = catalog.models[k]?.[field];
@@ -216,7 +242,11 @@ const originOf = (e: CatalogEntry, extra: Partial<FieldOrigin> = {}): FieldOrigi
 });
 
 const pinKey = (field: CatalogField) =>
-  (field.startsWith("price.") ? "price" : field === "effort_slugs" ? "efforts" : field) as ModelConfig["pinned"][number];
+  (field.startsWith("price.")
+    ? "price"
+    : field === "effort_slugs"
+      ? "efforts"
+      : field) as ModelConfig["pinned"][number];
 const priceSide = (field: CatalogField) => (field === "price.input" ? "input" : "output");
 const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
 
@@ -251,7 +281,9 @@ export function applyCatalog(
           origin[field] = { source: "default", pinned: true, shadowed: { value: e.value, ...originOf(e) } };
           continue;
         }
-        const slugs = Object.fromEntries(Object.entries(e.value as Record<string, string>).filter(([k]) => m.efforts.includes(k as Effort)));
+        const slugs = Object.fromEntries(
+          Object.entries(e.value as Record<string, string>).filter(([k]) => m.efforts.includes(k as Effort)),
+        );
         if (Object.keys(slugs).length) {
           m.effort_slugs = slugs;
           origin[field] = originOf(e);
@@ -277,11 +309,14 @@ export function applyCatalog(
       if (field === "efforts") {
         const values = e.value as string[];
         // Only levels the router knows and the provider can pass on (effort_values); a catalog must not break the config.
-        const ok = (v: string): v is Effort => (EFFORTS as readonly string[]).includes(v) && !!provider?.effort_values[v as Effort];
+        const ok = (v: string): v is Effort =>
+          (EFFORTS as readonly string[]).includes(v) && !!provider?.effort_values[v as Effort];
         const known = values.filter(ok);
         const dropped = values.filter((v) => !ok(v));
         if (!known.length) {
-          warnings.push(`catalog ${m.model}.efforts (${e.source}) has no effort levels the router and provider know: ${values.join(", ")}`);
+          warnings.push(
+            `catalog ${m.model}.efforts (${e.source}) has no effort levels the router and provider know: ${values.join(", ")}`,
+          );
           origin[field] = { ...base, shadowed, note: "no usable effort levels in the catalog" };
           continue;
         }
@@ -289,7 +324,9 @@ export function applyCatalog(
         m.efforts = known;
         origin[field] = originOf(e, {
           ...(seed && before.join() !== known.join() ? { seed: before } : {}),
-          ...(dropped.length ? { note: `levels unknown to the router or provider ignored: ${dropped.join(", ")}` } : {}),
+          ...(dropped.length
+            ? { note: `levels unknown to the router or provider ignored: ${dropped.join(", ")}` }
+            : {}),
         });
       } else if (field === "label") {
         const before = m.label;
@@ -308,11 +345,16 @@ export function applyCatalog(
           }
           if (change > maxPriceChange + 1e-9) {
             // Disabled models do not affect choices: the difference is only visible in router_status.
-            if (m.enabled) warnings.push(
-              `${m.key}: ${field} ${next} from ${e.source} differs from config/router.yaml (${current}) by ${pct(change)}, ` +
-                `more than ${pct(maxPriceChange)}; not applied. Check the price and update the YAML (or pin it).`,
-            );
-            origin[field] = { source: "yaml", shadowed, note: `differs by ${pct(change)}, above catalog_sync.max_price_change` };
+            if (m.enabled)
+              warnings.push(
+                `${m.key}: ${field} ${next} from ${e.source} differs from config/router.yaml (${current}) by ${pct(change)}, ` +
+                  `more than ${pct(maxPriceChange)}; not applied. Check the price and update the YAML (or pin it).`,
+              );
+            origin[field] = {
+              source: "yaml",
+              shadowed,
+              note: `differs by ${pct(change)}, above catalog_sync.max_price_change`,
+            };
             continue;
           }
         }
@@ -350,7 +392,9 @@ export function applyInstances(
     const seen = instances[p.providerInstanceId];
     if (!seen) continue;
     if (seen.driver !== p.driver_kind)
-      warnings.push(`providers.${p.key}: driver_kind is '${p.driver_kind}', T3 Code snapshot '${p.providerInstanceId}' has driver '${seen.driver}'`);
+      warnings.push(
+        `providers.${p.key}: driver_kind is '${p.driver_kind}', T3 Code snapshot '${p.providerInstanceId}' has driver '${seen.driver}'`,
+      );
     else warnings.push(...effortMismatches(p.providerInstanceId, seen, p));
   }
   if (!autoInstances) return warnings;
@@ -360,7 +404,14 @@ export function applyInstances(
     const template = yamlProviders.find((p) => p.driver_kind === seen.driver);
     if (!template) continue;
     const key = providers[id] ? `t3:${id}` : id;
-    const provider: ProviderConfig = { ...template, key, label: seen.label ?? id, providerInstanceId: id, effort_values: { ...template.effort_values }, auto_instance: true };
+    const provider: ProviderConfig = {
+      ...template,
+      key,
+      label: seen.label ?? id,
+      providerInstanceId: id,
+      effort_values: { ...template.effort_values },
+      auto_instance: true,
+    };
     providers[key] = provider;
     warnings.push(...effortMismatches(id, seen, provider));
     const shared = !!seen.group_key && seen.group_key === instances[template.providerInstanceId]?.group_key;
@@ -379,7 +430,15 @@ export function applyInstances(
         };
       }
       const mkey = `${m.key}@${id}`;
-      models.push({ ...m, key: mkey, provider: key, pool, efforts: [...m.efforts], price: { ...m.price }, auto_instance: id });
+      models.push({
+        ...m,
+        key: mkey,
+        provider: key,
+        pool,
+        efforts: [...m.efforts],
+        price: { ...m.price },
+        auto_instance: id,
+      });
       yamlHas.set(mkey, new Set(yamlHas.get(m.key)));
     }
   }

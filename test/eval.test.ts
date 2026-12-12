@@ -37,11 +37,26 @@ function seedDecision(
 ) {
   const created = new Date(baseTime.getTime() + opts.minutesOffset * 60_000);
   const finished = new Date(created.getTime() + 30_000);
-  const task: TaskInput = { task_summary: `task ${opts.id}`, task_type: opts.task_type, size: opts.size, risk: opts.risk };
-  const rec = recommend(cfg, task, { now: created, pools: poolStatuses(cfg, store.readState(), created), stats: {}, decisionId: opts.id });
+  const task: TaskInput = {
+    task_summary: `task ${opts.id}`,
+    task_type: opts.task_type,
+    size: opts.size,
+    risk: opts.risk,
+  };
+  const rec = recommend(cfg, task, {
+    now: created,
+    pools: poolStatuses(cfg, store.readState(), created),
+    stats: {},
+    decisionId: opts.id,
+  });
   store.recordDecision(rec, cfg, created);
   approve(cfg, store, store.getDecision(opts.id)!, { decision_id: opts.id, rank: opts.rank ?? 1 }, created);
-  store.finishAttempt(opts.id, 1, { outcome: opts.outcome, api_usd: rec.candidates[0]?.est_api_usd ?? 0.1, note: opts.note }, finished);
+  store.finishAttempt(
+    opts.id,
+    1,
+    { outcome: opts.outcome, api_usd: rec.candidates[0]?.est_api_usd ?? 0.1, note: opts.note },
+    finished,
+  );
 }
 
 describe("Phase 8: walk-forward causal eval and readiness gate", () => {
@@ -51,10 +66,20 @@ describe("Phase 8: walk-forward causal eval and readiness gate", () => {
     const store = new Store(dir);
     try {
       for (let i = 0; i < 6; i++) {
-        seedDecision(cfg, store, { id: `d${i}`, minutesOffset: i * 5, task_type: "bugfix", size: "small", risk: "normal", outcome: "success" });
+        seedDecision(cfg, store, {
+          id: `d${i}`,
+          minutesOffset: i * 5,
+          task_type: "bugfix",
+          size: "small",
+          risk: "normal",
+          outcome: "success",
+        });
       }
       const traces: EvalTraceRow[] = [];
-      const report = evaluateHistory(cfg, store, { now: new Date("2026-12-09T14:00:00Z"), onDecision: (r) => traces.push(r) });
+      const report = evaluateHistory(cfg, store, {
+        now: new Date("2026-12-09T14:00:00Z"),
+        onDecision: (r) => traces.push(r),
+      });
       assert.equal(report.dataset.decisions, 6);
       assert.equal(report.dataset.non_blocked_attempts, 6);
       assert.equal(report.dataset.learned_cells, 1);
@@ -89,7 +114,14 @@ describe("Phase 8: walk-forward causal eval and readiness gate", () => {
       let idx = 0;
       for (const [task_type, size, risk] of classes) {
         for (let k = 0; k < 6; k++) {
-          seedDecision(cfg, store, { id: `ok-${idx}`, minutesOffset: idx * 5, task_type, size, risk, outcome: "success" });
+          seedDecision(cfg, store, {
+            id: `ok-${idx}`,
+            minutesOffset: idx * 5,
+            task_type,
+            size,
+            risk,
+            outcome: "success",
+          });
           idx++;
         }
       }
@@ -145,7 +177,14 @@ describe("Phase 8: walk-forward causal eval and readiness gate", () => {
     const store = new Store(dir);
     try {
       // First decision runs cleanly; then 15 later failures happen in the same cell.
-      seedDecision(cfg, store, { id: "first", minutesOffset: 0, task_type: "bugfix", size: "small", risk: "normal", outcome: "success" });
+      seedDecision(cfg, store, {
+        id: "first",
+        minutesOffset: 0,
+        task_type: "bugfix",
+        size: "small",
+        risk: "normal",
+        outcome: "success",
+      });
       for (let i = 1; i <= 15; i++) {
         seedDecision(cfg, store, {
           id: `fail-${i}`,
@@ -158,10 +197,16 @@ describe("Phase 8: walk-forward causal eval and readiness gate", () => {
         });
       }
       const traces: EvalTraceRow[] = [];
-      evaluateHistory(cfg, store, { now: new Date(baseTime.getTime() + 400 * 60_000), onDecision: (r) => traces.push(r) });
+      evaluateHistory(cfg, store, {
+        now: new Date(baseTime.getTime() + 400 * 60_000),
+        onDecision: (r) => traces.push(r),
+      });
       assert.equal(traces[0].decision_id, "first");
       assert.equal(traces[0].learning_changed, false, "earliest decision must not see future failures");
-      assert.ok(traces.slice(6).some((t) => t.learning_changed), "later decisions react after >= min_outcomes_for_learning failures");
+      assert.ok(
+        traces.slice(6).some((t) => t.learning_changed),
+        "later decisions react after >= min_outcomes_for_learning failures",
+      );
     } finally {
       store.close();
     }
@@ -180,10 +225,38 @@ describe("Phase 8: walk-forward causal eval and readiness gate", () => {
       total_cells: 40,
     };
     const calibration: LearningEvalReport["calibration"] = {
-      legacy_fit: { n: 170, brier: 0.055, log_loss: 0.3, mean_predicted: 0.82, mean_observed: 0.94, calibration_bias: -0.12 },
-      calibrated_prior: { n: 170, brier: 0.032, log_loss: 0.23, mean_predicted: 0.9, mean_observed: 0.94, calibration_bias: -0.04 },
-      bayesian_cell: { n: 170, brier: 0.031, log_loss: 0.225, mean_predicted: 0.91, mean_observed: 0.94, calibration_bias: -0.03 },
-      bayesian_hierarchical: { n: 170, brier: 0.03, log_loss: 0.22, mean_predicted: 0.915, mean_observed: 0.94, calibration_bias: -0.025 },
+      legacy_fit: {
+        n: 170,
+        brier: 0.055,
+        log_loss: 0.3,
+        mean_predicted: 0.82,
+        mean_observed: 0.94,
+        calibration_bias: -0.12,
+      },
+      calibrated_prior: {
+        n: 170,
+        brier: 0.032,
+        log_loss: 0.23,
+        mean_predicted: 0.9,
+        mean_observed: 0.94,
+        calibration_bias: -0.04,
+      },
+      bayesian_cell: {
+        n: 170,
+        brier: 0.031,
+        log_loss: 0.225,
+        mean_predicted: 0.91,
+        mean_observed: 0.94,
+        calibration_bias: -0.03,
+      },
+      bayesian_hierarchical: {
+        n: 170,
+        brier: 0.03,
+        log_loss: 0.22,
+        mean_predicted: 0.915,
+        mean_observed: 0.94,
+        calibration_bias: -0.025,
+      },
     };
     const goodPolicy = {
       compared_decisions: 200,

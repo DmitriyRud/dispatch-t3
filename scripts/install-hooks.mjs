@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -44,7 +53,8 @@ function sameHook(existing, wanted) {
   const hookStart = wanted.command.indexOf(" " + shellQuote(root) + "/hooks/");
   if (hookStart !== -1) {
     const suffix = wanted.command.slice(hookStart);
-    if (existing.command.endsWith(suffix) && /^'(?:[^']|'\\'')+'$/.test(existing.command.slice(0, -suffix.length))) return true;
+    if (existing.command.endsWith(suffix) && /^'(?:[^']|'\\'')+'$/.test(existing.command.slice(0, -suffix.length)))
+      return true;
   }
   // Older templates used a plain Node invocation without a diagnostic fallback.
   const file = wanted.command.match(/\/hooks\/([\w-]+\.mjs) \|\| /)?.[1];
@@ -61,13 +71,15 @@ function installClaude(rendered) {
   settings.hooks ??= {};
   if (typeof settings.hooks !== "object" || Array.isArray(settings.hooks)) throw new Error("Invalid hooks");
   for (const [event, groups] of Object.entries(JSON.parse(rendered).hooks)) {
-    const current = settings.hooks[event] ??= [];
+    const current = (settings.hooks[event] ??= []);
     if (!Array.isArray(current)) throw new Error("Invalid hook event");
     for (const group of groups) {
       const missing = [];
       for (const hook of group.hooks) {
-        const existingHook = current.filter((g) => g.matcher === group.matcher)
-          .flatMap((g) => g.hooks ?? []).find((h) => sameHook(h, hook));
+        const existingHook = current
+          .filter((g) => g.matcher === group.matcher)
+          .flatMap((g) => g.hooks ?? [])
+          .find((h) => sameHook(h, hook));
         if (existingHook) existingHook.command = hook.command;
         else missing.push(hook);
       }
@@ -78,7 +90,8 @@ function installClaude(rendered) {
   const temporary = target + "." + randomUUID() + ".tmp";
   try {
     writeFileSync(temporary, JSON.stringify(settings, null, 2) + "\n", {
-      flag: "wx", mode: existing ? statSync(target).mode & 0o777 : 0o600,
+      flag: "wx",
+      mode: existing ? statSync(target).mode & 0o777 : 0o600,
     });
     renameSync(temporary, target);
   } finally {
@@ -99,7 +112,10 @@ try {
 } catch (error) {
   // Parser errors can include fragments of the user's global settings.
   const message = error.message;
-  console.error(message === nodeWarning || message.startsWith("Usage:") ? message :
-    "Dispatch hook installer could not read the templates or update Claude settings. Check the paths, permissions and JSON format.");
+  console.error(
+    message === nodeWarning || message.startsWith("Usage:")
+      ? message
+      : "Dispatch hook installer could not read the templates or update Claude settings. Check the paths, permissions and JSON format.",
+  );
   process.exitCode = 1;
 }
