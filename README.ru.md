@@ -54,6 +54,17 @@ npm run check   # lint + typecheck + валидация конфига + тес�
 npm run demo    # рекомендации для нескольких типовых задач
 ```
 
+### Архивы релизов
+
+В каждом опубликованном релизе на [GitHub Releases](https://github.com/DmitriyRud/dispatch-t3/releases) есть `dispatch-t3-<version>.tar.gz` и `.zip`, SBOM в формате CycloneDX (`dispatch-t3-<version>.cdx.json`), `release-manifest.json`, `SHA256SUMS` и аттестация происхождения сборки. Скачайте архив вместе с `SHA256SUMS` и проверьте его перед распаковкой:
+
+```bash
+sha256sum --check SHA256SUMS --ignore-missing          # macOS: shasum -a 256 --check SHA256SUMS --ignore-missing
+gh attestation verify dispatch-t3-<version>.tar.gz -R DmitriyRud/dispatch-t3
+```
+
+Архивы не подписаны (нет нотаризации Apple и Authenticode): целостность и происхождение подтверждают контрольные суммы и аттестация. Подробности: [SECURITY.md](SECURITY.md#release-verification--distribution-boundaries).
+
 ## Подключение к T3 Code
 
 T3 Code запускает агентов через их родные харнессы, поэтому MCP-сервер регистрируется **в каждом провайдере**, из треда которого вы будете оркестрировать. Везде замените `/ABSOLUTE/PATH/TO` на путь к репозиторию.

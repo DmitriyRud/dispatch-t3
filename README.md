@@ -52,6 +52,17 @@ npm run check   # lint + typecheck + config validation + tests
 npm run demo    # recommendations for a few typical tasks
 ```
 
+### Release archives
+
+Each published release on [GitHub Releases](https://github.com/DmitriyRud/dispatch-t3/releases) carries `dispatch-t3-<version>.tar.gz` and `.zip`, a CycloneDX SBOM (`dispatch-t3-<version>.cdx.json`), `release-manifest.json`, `SHA256SUMS` and a build provenance attestation. Download the archive together with `SHA256SUMS` and check it before unpacking:
+
+```bash
+sha256sum --check SHA256SUMS --ignore-missing          # macOS: shasum -a 256 --check SHA256SUMS --ignore-missing
+gh attestation verify dispatch-t3-<version>.tar.gz -R DmitriyRud/dispatch-t3
+```
+
+Archives are unsigned script bundles (no Apple notarization or Authenticode): the checksums and the attestation confirm integrity and origin. Details: [SECURITY.md](SECURITY.md#release-verification--distribution-boundaries).
+
 ## Connecting to T3 Code
 
 T3 Code runs agents through their native harnesses, so the MCP server is registered **in every provider** whose threads you will orchestrate from. Replace `/ABSOLUTE/PATH/TO` with the path to the repository everywhere.

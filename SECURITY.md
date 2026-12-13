@@ -114,6 +114,9 @@ Dispatch is an **advisory model-and-effort selection tool** for the user's own l
   sha256sum --check SHA256SUMS --ignore-missing
   gh attestation verify dispatch-t3-<version>.tar.gz -R DmitriyRud/dispatch-t3
   ```
+- **Release flow:** pushing an annotated `v*` tag runs `release.yml` in `publish` mode. The tag must point to a commit on `main`, and its version must match `package.json` and have a `CHANGELOG.md` entry. The `publish` job runs in the `release` environment, which requires owner approval. Assets are uploaded to a draft release, checked against `release-manifest.json` and `SHA256SUMS` (existing assets are never overwritten), and only then published.
+- **Draft and dry-run:** `workflow_dispatch` with `mode=draft` builds and uploads to a draft release without publishing; `mode=dry-run` builds and tests without touching GitHub Releases.
+- **Site rebuild:** after a public (non-prerelease) `publish`, the `notify-site` job calls the Cloudflare Workers Builds Deploy Hook, stored as a secret in the `site-deploy` environment, and `confirm-site` checks that the version appears on methodgrain.dev/downloads/. Prerelease tags, drafts and dry-runs do not trigger a site rebuild.
 - **Unsigned script bundle:** Dispatch ships TypeScript/JavaScript source executed by the user's system `node` binary rather than a compiled executable; release archives are not Apple Developer ID signed/notarized or Authenticode signed (`signing: unsigned`, `notarization: not-applicable`). Checksums and GitHub attestations verify artifact integrity and build provenance, not OS code-signing trust.
 
 ### Repository Governance Settings (Maintainer Checklist)
@@ -125,5 +128,5 @@ The following GitHub repository settings are managed manually by the repository 
   - Tag ruleset matching `v*`: restrict creation to repository admin/owner; block tag deletion and force-updates.
   - Branch ruleset on `main`: require pull requests and passing CI checks before merge; block force-pushes and branch deletion.
 - **Actions security:** Keep default `GITHUB_TOKEN` permissions read-only; optionally enable "Require actions to be pinned to a full-length commit SHA".
-- **Environments:** Configure `release` (used only by the `publish` job) and `site-deploy` (holding `CLOUDFLARE_DEPLOY_HOOK_URL`, used only by `notify-site`/`confirm-site`).
-- **Immutable releases:** Enable immutable releases in repository settings after completing dry-run and draft release testing.
+- **Environments:** `release` (used only by the `publish` job, requires owner approval, deployments allowed from `v*` tags and `v*` branches) and `site-deploy` (holds the Deploy Hook secret, used only by `notify-site`/`confirm-site`, deployments allowed from the `main` branch and `v*` tags).
+- **Immutable releases:** enabled for the repository. Releases published before it was enabled are not immutable.
