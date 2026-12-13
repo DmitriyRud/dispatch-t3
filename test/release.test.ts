@@ -18,6 +18,29 @@ function runNode(scriptRelPath: string, args: string[], env?: NodeJS.ProcessEnv)
 }
 
 describe("release tooling", () => {
+  it("resolve-mode: prerelease tags on push run dry-run, stable tags publish, dispatch is unchanged", async () => {
+    const { resolveMode } = (await import(pathToFileURL(join(ROOT, "scripts/release/resolve-mode.mjs")).href)) as {
+      resolveMode: (a: { eventName: string; tag: string; inputMode: string }) => string;
+    };
+    const push = (tag: string) => resolveMode({ eventName: "push", tag, inputMode: "" });
+    assert.equal(push("v0.3.0"), "publish");
+    assert.equal(push("v0.2.1"), "publish");
+    assert.equal(push("v0.3.0-rc.1"), "dry-run");
+    assert.equal(push("v0.3.0-alpha.2"), "dry-run");
+    assert.equal(push("v0.3.0-beta.1"), "dry-run");
+    // not a valid tag per validate-tag: fails closed instead of publishing
+    assert.throws(() => push("v0.3.0-rcx"));
+    assert.throws(() => push("v0.3.0-rc"));
+    for (const mode of ["publish", "dry-run", "recover", "backfill"]) {
+      assert.equal(resolveMode({ eventName: "workflow_dispatch", tag: "v0.3.0-rc.1", inputMode: mode }), mode);
+    }
+    const cli = (env: Record<string, string>) =>
+      runNode("scripts/release/resolve-mode.mjs", [], { ...process.env, ...env }).trim();
+    assert.equal(cli({ EVENT_NAME: "push", REF_NAME: "v0.3.0-rc.1", INPUT_MODE: "" }), "dry-run");
+    assert.equal(cli({ EVENT_NAME: "push", REF_NAME: "v0.3.0", INPUT_MODE: "" }), "publish");
+    assert.equal(cli({ EVENT_NAME: "workflow_dispatch", REF_NAME: "main", INPUT_MODE: "recover" }), "recover");
+  });
+
   it("package.json files manifest excludes scripts/update-data.ts and forbidden dev files", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       files?: string[];

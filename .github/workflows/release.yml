@@ -72,11 +72,11 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin main:refs/remotes/origin/main
 
+          # Prerelease tags on push run as dry-run; only stable tags publish.
+          MODE="$(node scripts/release/resolve-mode.mjs)"
           if [ "$EVENT_NAME" = "push" ]; then
-            MODE="publish"
             TAG="$REF_NAME"
           else
-            MODE="$INPUT_MODE"
             TAG="$INPUT_TAG"
           fi
 
