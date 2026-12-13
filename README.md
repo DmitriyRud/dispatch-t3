@@ -1,5 +1,7 @@
 # Dispatch for T3 Code
 
+<img src="docs/assets/logo.svg" alt="Dispatch logo" width="96">
+
 **English | [Русский](README.ru.md)**
 
 *Formerly `t3-executor-router`. An unofficial project, not affiliated with the T3 Code team.*

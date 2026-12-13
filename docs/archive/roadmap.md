@@ -2,7 +2,7 @@
 
 A live work plan with current status, so that work can continue in new sessions. The product roadmap by version is in [docs/ROADMAP.md](../ROADMAP.md).
 
-**Updated:** 2026-12-11 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is exempt from step approval. The hook reminder exempts manual local service starts, and the action guard supports project-specific dev commands. GPT-6.3 Astra is enabled in `config/router.yaml` (it appears in the T3 Code Codex snapshot since 2026-12-11). After phase 9 the source of the Usage-tab tokens in T3 Code was checked (pingdotgg/t3code: tokens come from the providers' transcript files; the thread→session link in the T3 Code database is confirmed for Claude, the session→transcript link is not confirmed). The `actual_tokens` branch is on hold and the field stays empty.
+**Updated:** 2026-12-13 · **Current phase:** Phase 9 complete. Post-phase work covers current-thread verification, the approval boundary for new routing steps, the `PreToolUse` action guard, and the decision to keep `agreement_non_regression` as is (learning stays in shadow mode). Push is exempt from step approval. The hook reminder exempts manual local service starts, and the action guard supports project-specific dev commands. GPT-6.3 Astra is enabled in `config/router.yaml` (it appears in the T3 Code Codex snapshot since 2026-12-11). After phase 9 the source of the Usage-tab tokens in T3 Code was checked (pingdotgg/t3code: tokens come from the providers' transcript files; the thread→session link in the T3 Code database is confirmed for Claude, the session→transcript link is not confirmed). The `actual_tokens` branch is on hold and the field stays empty.
 
 > The IDs used below (P1–P4, U1–U5, D1–D9, L1–L4, O1–O3) were Cyrillic letters (П, У, Д, Л, О) in the original Russian plan. The session log at the end is kept in Russian as history and still uses the Cyrillic forms.
 
@@ -15,7 +15,7 @@ A live work plan with current status, so that work can continue in new sessions.
 - **Local documents outside git:** `autopilot.md` (problem statement, risks, MVP success criteria) and `audit.md` (the pre-pilot audit of 2026-11-19). Both exist only in the local folder and are excluded in `.gitignore`. All audit findings are carried over below.
 - **Rules for agents:** the root has `AGENTS.md` (language, git, personal data, Node). Codex and Antigravity read it; Claude Code sees the same rules through its memory.
 - **Language:** the project is now in English (phase 9). `README.ru.md` is the Russian README; the approval card is English by default with Russian (`language: ru`) as an option; the session log below stays in Russian as history. Communication with the user and `AGENTS.md` remain in Russian.
-- **Environment:** Node ≥ 22.18. The version is set in `.nvmrc`; switch like this: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Full check: `npm run check` (typecheck, validate, tests; currently 249 tests pass).
+- **Environment:** Node ≥ 22.18. The version is set in `.nvmrc`; switch like this: `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use`. Full check: `npm run check` (typecheck, validate, tests; currently 254 tests pass).
 
 ## Phases
 
