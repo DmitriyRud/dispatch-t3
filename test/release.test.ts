@@ -126,11 +126,11 @@ describe("release tooling", () => {
     execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, stdio: "pipe" });
   });
 
-  it("buildTarExtractArgs runs win32 tar from the archive directory without --force-local and preserves POSIX arguments", () => {
+  it("buildTarExtractArgs runs win32 tar from the archive directory without --force-local, preserves POSIX arguments, and win32 zip selects Expand-Archive", () => {
     const smokeUrl = pathToFileURL(join(ROOT, "scripts/release/smoke.mjs")).href;
     const script = `
       import assert from "node:assert/strict";
-      import { buildTarExtractArgs } from ${JSON.stringify(smokeUrl)};
+      import { buildTarExtractArgs, selectExtractor, buildExpandArchiveCommand } from ${JSON.stringify(smokeUrl)};
 
       const winArchive = "D:\\\\a\\\\dispatch-t3\\\\dispatch-t3\\\\dist-release\\\\dispatch-t3-0.2.0.zip";
       const winDest = "C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\dispatch-smoke-e2nX8o";
@@ -160,6 +160,28 @@ describe("release tooling", () => {
         }
       }
       assert.throws(() => buildTarExtractArgs("/tmp/a.7z", "7z", "/tmp/out", "linux"), /Unsupported format: 7z/);
+
+      // Extractor selection: win32 zip uses PowerShell Expand-Archive; tar.gz stays on tar everywhere.
+      assert.equal(selectExtractor("zip", "win32"), "powershell");
+      assert.equal(selectExtractor("tar.gz", "win32"), "tar");
+      assert.equal(selectExtractor("zip", "darwin"), "unzip-or-tar");
+      assert.equal(selectExtractor("zip", "linux"), "unzip-or-tar");
+      assert.equal(selectExtractor("tar.gz", "darwin"), "tar");
+      assert.equal(selectExtractor("tar.gz", "linux"), "tar");
+      assert.throws(() => selectExtractor("7z", "win32"), /Unsupported format: 7z/);
+
+      const ps = buildExpandArchiveCommand(winArchive, winDest);
+      assert.equal(ps.command, "powershell.exe");
+      assert.deepEqual(ps.args.slice(0, 3), ["-NoProfile", "-NonInteractive", "-Command"]);
+      assert.equal(ps.args.length, 4);
+      const psScript = ps.args[3];
+      assert.ok(
+        psScript.includes("Expand-Archive -LiteralPath " + "$" + "env:SMOKE_ARCHIVE -DestinationPath " + "$" + "env:SMOKE_DEST -Force"),
+        psScript,
+      );
+      assert.ok(psScript.includes("-ErrorAction Stop"), psScript);
+      assert.ok(!psScript.includes(winArchive) && !psScript.includes(winDest), "paths must not be inlined in the script");
+      assert.deepEqual(ps.env, { SMOKE_ARCHIVE: winArchive, SMOKE_DEST: winDest });
     `;
     execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, stdio: "pipe" });
   });

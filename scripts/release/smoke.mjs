@@ -81,21 +81,55 @@ function runTarExtract(archivePath, format, destDir, platform) {
   execFileSync("tar", args, cwd === undefined ? { stdio: "pipe" } : { stdio: "pipe", cwd });
 }
 
+/**
+ * Picks the extraction tool for an archive format on a platform.
+ * - "tar": tar.gz on every platform (see buildTarExtractArgs).
+ * - "powershell": zip on win32. The runner's bsdtar-based tar.exe rejects zip
+ *   archives ("This does not look like a tar archive"), so Expand-Archive is used.
+ * - "unzip-or-tar": zip on macOS/Linux, unzip with a tar fallback.
+ */
+export function selectExtractor(format, platform = process.platform) {
+  if (format === "tar.gz") return "tar";
+  if (format === "zip") return platform === "win32" ? "powershell" : "unzip-or-tar";
+  throw new Error(`Unsupported format: ${format}`);
+}
+
+/**
+ * Builds the PowerShell Expand-Archive call for a win32 zip. Paths go through
+ * environment variables, so the script text never contains them and no quoting
+ * is needed. Run without a shell.
+ */
+export function buildExpandArchiveCommand(archivePath, destDir) {
+  return {
+    command: "powershell.exe",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$ErrorActionPreference = 'Stop'; " +
+        "Expand-Archive -LiteralPath $env:SMOKE_ARCHIVE -DestinationPath $env:SMOKE_DEST -Force -ErrorAction Stop",
+    ],
+    env: { SMOKE_ARCHIVE: archivePath, SMOKE_DEST: destDir },
+  };
+}
+
+function runExpandArchive(archivePath, destDir) {
+  const { command, args, env } = buildExpandArchiveCommand(archivePath, destDir);
+  execFileSync(command, args, { stdio: "pipe", env: { ...process.env, ...env } });
+}
+
 function extractArchive(archivePath, format, destDir, platform = process.platform) {
-  if (format === "tar.gz") {
+  const extractor = selectExtractor(format, platform);
+  if (extractor === "tar") {
     runTarExtract(archivePath, format, destDir, platform);
-  } else if (format === "zip") {
-    if (platform === "win32") {
-      runTarExtract(archivePath, format, destDir, platform);
-    } else {
-      try {
-        execFileSync("unzip", ["-q", archivePath, "-d", destDir], { stdio: "pipe" });
-      } catch {
-        runTarExtract(archivePath, format, destDir, platform);
-      }
-    }
+  } else if (extractor === "powershell") {
+    runExpandArchive(archivePath, destDir);
   } else {
-    throw new Error(`Unsupported format: ${format}`);
+    try {
+      execFileSync("unzip", ["-q", archivePath, "-d", destDir], { stdio: "pipe" });
+    } catch {
+      runTarExtract(archivePath, format, destDir, platform);
+    }
   }
 }
 
