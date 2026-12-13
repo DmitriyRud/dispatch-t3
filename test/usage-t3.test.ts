@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { before, describe, it } from "node:test";
 import { parse } from "yaml";
 import { readCatalog } from "../src/catalog.ts";
-import { buildConfig, loadConfig, validateConfig } from "../src/config.ts";
+import { buildConfig, validateConfig } from "../src/config.ts";
 import { refreshCatalog } from "../src/refresh.ts";
 import { Store, poolStatuses } from "../src/store.ts";
 import type { RouterConfig } from "../src/types.ts";
@@ -15,9 +15,9 @@ import { matchesWindowPatterns, parseT3UsageLimits, syncPools, type UsageDeps } 
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "t3-caches");
 const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
-const ROOT = join(import.meta.dirname, "..");
-const RAW = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
-const BENCH = parse(readFileSync(join(ROOT, "config", "benchmarks.yaml"), "utf8"));
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
 
 // 20 minutes after the fixture snapshots were checked.
 const NOW = new Date("2026-11-19T20:03:00Z");
@@ -76,7 +76,7 @@ const antigravity = () => ({
 
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(structuredClone(RAW), BENCH, readCatalog(null), new Date());
 });
 
 function setup(snapshots: Record<string, unknown>) {

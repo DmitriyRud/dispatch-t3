@@ -167,21 +167,24 @@ pools:
     windows: 5h refresh + weekly
     reserve: 0.10
     window_budget_usd: 5
-    usage_source: t3_snapshot
+    usage_source: [antigravity_hub, t3_snapshot]
+    usage_models: ["Gemini*", "Orchestrator (Neon)", "!Gemini 4 Argon*", "!Gemini 4 Carbon*"]
     usage_windows: ["gemini-*", "!gemini-argon-*", "!gemini-carbon-*"]
   google-ai-pro-argon:
     label: Google AI Pro — Gemini 4 Argon
     windows: weekly only (separate bucket)
     reserve: 0.20
     window_budget_usd: 15
-    usage_source: t3_snapshot
+    usage_source: [antigravity_hub, t3_snapshot]
+    usage_models: ["Gemini 4 Argon*", "Orchestrator (Argon)"]
     usage_windows: ["gemini-argon-*"]
   google-ai-pro-partner:
     label: Google AI Pro — Claude & GPT (Antigravity)
     windows: shared partner-model bucket
     reserve: 0.10
     window_budget_usd: 5
-    usage_source: t3_snapshot
+    usage_source: [antigravity_hub, t3_snapshot]
+    usage_models: ["Claude*", "GPT*"]
     usage_windows: ["3p-*", "claude-*", "gpt-*"]   # claude-*/gpt-*: older accounts report per-model-family quotas
 
 # prior: subjective tier (0..1) used where a benchmark is missing; shrinks vendor-reported scores.

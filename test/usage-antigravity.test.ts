@@ -8,14 +8,14 @@ import { join } from "node:path";
 import { before, describe, it } from "node:test";
 import { parse } from "yaml";
 import { readCatalog } from "../src/catalog.ts";
-import { buildConfig, loadConfig, validateConfig } from "../src/config.ts";
+import { buildConfig, validateConfig } from "../src/config.ts";
 import { Store } from "../src/store.ts";
 import type { RouterConfig } from "../src/types.ts";
 import { AGY_STATUS_PATH, hubWindows, parseHubQuotas, readHubFiles, syncPools, type UsageDeps } from "../src/usage.ts";
 
-const ROOT = join(import.meta.dirname, "..");
-const RAW = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
-const BENCH = parse(readFileSync(join(ROOT, "config", "benchmarks.yaml"), "utf8"));
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
 const NOW = new Date("2026-11-19T22:10:00Z");
 
 const GEMINI_5H = { remainingFraction: 0.9, resetTime: "2026-11-20T02:12:51Z" };
@@ -51,7 +51,7 @@ const STATUS = {
 
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(structuredClone(RAW), BENCH, readCatalog(null), new Date());
 });
 
 interface Call {
