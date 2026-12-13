@@ -1,8 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 
@@ -330,11 +339,21 @@ function buildDeterministicZip(entries, mtimeEpoch) {
   return Buffer.concat([...localParts, centralBuf, eocd]);
 }
 
-const NPM_BIN = process.platform === "win32" ? "npm.cmd" : "npm";
+// Run npm through node (no shell, no npm.cmd) so it works the same on Windows.
+function resolveNpmCli() {
+  const fromEnv = process.env.npm_execpath;
+  if (fromEnv && /npm-cli\.[cm]?js$/.test(fromEnv) && existsSync(fromEnv)) return fromEnv;
+  const fallback = join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+  if (existsSync(fallback)) return fallback;
+  throw new Error(`Cannot locate npm-cli.js: npm_execpath is not set to npm-cli.js and ${fallback} does not exist.`);
+}
+
+function runNpm(args, opts) {
+  return execFileSync(process.execPath, [resolveNpmCli(), ...args], opts);
+}
 
 function generateSbomAndLicenses(stageDir, { version, commit, commitIso }) {
-  const rawSbom = execFileSync(
-    NPM_BIN,
+  const rawSbom = runNpm(
     ["sbom", "--package-lock-only", "--omit=dev", "--sbom-format", "cyclonedx", "--sbom-type", "application"],
     { cwd: stageDir, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
@@ -402,7 +421,7 @@ export function buildReleasePackage({ ref = "HEAD", version, outDir = "dist-rele
     execFileSync("tar", ["-xf", "-", "-C", stageDir], { input: tarStream });
 
     // Install production-only dependencies with lifecycle scripts disabled.
-    execFileSync(NPM_BIN, ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
+    runNpm(["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
       cwd: stageDir,
       stdio: "pipe",
     });
