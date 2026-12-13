@@ -1,7 +1,7 @@
 # Contributing
 
 - Node ≥ 22.18 (TypeScript runs directly, no build step).
-- `npm install && npm run check` — typecheck, config validation and tests.
+- `npm install && npm run check` — lint, format check, typecheck, config validation and tests (the same steps as CI).
 - Code: only "erasable" TypeScript (no `enum`, `namespace`, parameter properties) — a Node type-stripping requirement.
 - Code, code comments, MCP tool descriptions, the skill and `templates/AGENTS.md` are written in English.
 - Documentation is written in English. `README.ru.md` is the Russian version of `README.md`: when you change the README, update both files and keep the language switcher at the top of each.

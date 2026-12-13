@@ -35,7 +35,7 @@
 
 > Карточка по умолчанию выводится на английском; для русской поставьте `language: ru` в `config/router.yaml` или передайте `language: "ru"` в `recommend_executor`. Пример выше показан в русском варианте.
 
-> **Статус: 0.1, рекомендатель.** Роутер только советует. Вызовет ли агент инструмент, зависит от инструкций и модели. Принудительный роутинг внутри T3 Code — в [ROADMAP](docs/ROADMAP.md).
+> **Статус: 0.2.0, рекомендатель с инженерным укреплением** (линтер, проверка форматирования, CI, офлайн-бенчмарк, ADR). Роутер только советует. Вызовет ли агент инструмент, зависит от инструкций и модели. Принудительный роутинг внутри T3 Code — в [ROADMAP](docs/ROADMAP.md).
 
 ## Что учитывается
 
@@ -69,7 +69,7 @@
 git clone https://github.com/DmitriyRud/dispatch-t3.git
 cd dispatch-t3
 npm install
-npm run check   # typecheck + валидация конфига + тесты
+npm run check   # lint + typecheck + валидация конфига + тесты
 npm run demo    # рекомендации для нескольких типовых задач
 ```
 
@@ -170,9 +170,14 @@ T3 Code запускает агентов через их родные харн�
 ## Разработка
 
 ```bash
+npm run check          # lint + typecheck + validate + тесты
+npm run lint
+npm run format:check   # форматирование Biome (также в CI)
 npm run typecheck
 npm test
 npm run validate
+npm run eval:synthetic     # офлайн-бенчмарк роутера на синтетических задачах
+npm run astra-cost-report  # отчёт о стоимости gpt-6.3-astra (только чтение)
 ```
 
-См. [CONTRIBUTING.md](CONTRIBUTING.md). Лицензия: [MIT](LICENSE).
+См. [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), записи архитектурных решений в [docs/adr/README.md](docs/adr/README.md) и [docs/engineering-evidence.md](docs/engineering-evidence.md). Лицензия: [MIT](LICENSE).

@@ -33,7 +33,7 @@ Example output from `npm run demo` (`Fix off-by-one in pagination`, without live
 **Your choice:** “ok” (#1) · `2` / `3` · own `model + effort`
 ````
 
-> **Status: 0.1, advisor.** The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
+> **Status: 0.2.0, advisor with engineering hardening** (lint, format check, CI, offline benchmark, ADRs). The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
 
 ## What it takes into account
 
@@ -67,7 +67,7 @@ Requires Node.js **≥ 22.18**: TypeScript runs directly, no build step.
 git clone https://github.com/DmitriyRud/dispatch-t3.git
 cd dispatch-t3
 npm install
-npm run check   # typecheck + config validation + tests
+npm run check   # lint + typecheck + config validation + tests
 npm run demo    # recommendations for a few typical tasks
 ```
 
@@ -168,9 +168,14 @@ Environment variables: `DISPATCH_CONFIG`, `DISPATCH_BENCHMARKS`, `DISPATCH_CATAL
 ## Development
 
 ```bash
+npm run check          # lint + typecheck + validate + tests
+npm run lint
+npm run format:check   # Biome formatting (also run in CI)
 npm run typecheck
 npm test
 npm run validate
+npm run eval:synthetic     # offline synthetic benchmark of the router
+npm run astra-cost-report  # read-only cost report for gpt-6.3-astra
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). License: [MIT](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), the architecture decision records in [docs/adr/README.md](docs/adr/README.md) and [docs/engineering-evidence.md](docs/engineering-evidence.md). License: [MIT](LICENSE).

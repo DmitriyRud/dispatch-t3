@@ -45,7 +45,7 @@ Archived development notes and the historical session log (in Russian) are kept 
 - **Model calibration (`gpt-6.3-astra`)** — collect sufficient shadow-mode attempts on `low` and `medium` effort (`npm run astra-cost-report`) to confirm or recalibrate the inherited `prior` and effort curve.
 - **Automated `actual_tokens` capture** — populate `attempts.actual_tokens` automatically once the T3 Code thread-to-provider-transcript link is confirmed across providers (the blending math in `src/forecast.ts` is already implemented).
 - **Automated escalation ladder recommendations** — suggest structured escalation paths (same provider with higher effort → next ranked candidate → strongest eligible model) directly after a failed or corrected attempt.
-- **Repository-specific evaluation datasets** — expand offline evaluation fixtures and task sets to calibrate new models and policy changes reproducibly without relying on a local `dispatch.db`.
+- **Repository-specific evaluation datasets** — the baseline offline synthetic benchmark (`npm run eval:synthetic`) is already implemented; expand offline evaluation fixtures and task sets to calibrate new models and policy changes reproducibly without relying on a local `dispatch.db`.
 - **Server-side enforced routing in T3 Code (Path B)** — virtual "Auto" provider, server-side `delegate_task` interception, and native approval card in the T3 Code UI (designed in [T3_INTEGRATION_DESIGN.md](T3_INTEGRATION_DESIGN.md); requires an upstream `pingdotgg/t3code` PR or fork).
 
 ---
