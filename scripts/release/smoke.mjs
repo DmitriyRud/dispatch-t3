@@ -3,7 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateReleaseManifest } from "./manifest.mjs";
 import { FORBIDDEN_PATHS } from "./package.mjs";
@@ -57,17 +57,41 @@ export function verifyChecksums(dir) {
   }
 }
 
-function extractArchive(archivePath, format, destDir) {
+/**
+ * Builds the tar extraction call. On win32 the archive is passed by basename
+ * with cwd set to its directory, so a drive-letter path (D:\...) is never
+ * parsed as a remote host:path. The destination stays absolute via -C.
+ */
+export function buildTarExtractArgs(archivePath, format, destDir, platform = process.platform) {
+  if (format !== "tar.gz" && format !== "zip") {
+    throw new Error(`Unsupported format: ${format}`);
+  }
+  const modeFlag = format === "tar.gz" ? "-xzf" : "-xf";
+  if (platform === "win32") {
+    return {
+      args: [modeFlag, win32.basename(archivePath), "-C", destDir],
+      cwd: win32.dirname(archivePath),
+    };
+  }
+  return { args: [modeFlag, archivePath, "-C", destDir], cwd: undefined };
+}
+
+function runTarExtract(archivePath, format, destDir, platform) {
+  const { args, cwd } = buildTarExtractArgs(archivePath, format, destDir, platform);
+  execFileSync("tar", args, cwd === undefined ? { stdio: "pipe" } : { stdio: "pipe", cwd });
+}
+
+function extractArchive(archivePath, format, destDir, platform = process.platform) {
   if (format === "tar.gz") {
-    execFileSync("tar", ["-xzf", archivePath, "-C", destDir], { stdio: "pipe" });
+    runTarExtract(archivePath, format, destDir, platform);
   } else if (format === "zip") {
-    if (process.platform === "win32") {
-      execFileSync("tar", ["-xf", archivePath, "-C", destDir], { stdio: "pipe" });
+    if (platform === "win32") {
+      runTarExtract(archivePath, format, destDir, platform);
     } else {
       try {
         execFileSync("unzip", ["-q", archivePath, "-d", destDir], { stdio: "pipe" });
       } catch {
-        execFileSync("tar", ["-xf", archivePath, "-C", destDir], { stdio: "pipe" });
+        runTarExtract(archivePath, format, destDir, platform);
       }
     }
   } else {

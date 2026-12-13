@@ -126,6 +126,44 @@ describe("release tooling", () => {
     execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, stdio: "pipe" });
   });
 
+  it("buildTarExtractArgs runs win32 tar from the archive directory without --force-local and preserves POSIX arguments", () => {
+    const smokeUrl = pathToFileURL(join(ROOT, "scripts/release/smoke.mjs")).href;
+    const script = `
+      import assert from "node:assert/strict";
+      import { buildTarExtractArgs } from ${JSON.stringify(smokeUrl)};
+
+      const winArchive = "D:\\\\a\\\\dispatch-t3\\\\dispatch-t3\\\\dist-release\\\\dispatch-t3-0.2.0.zip";
+      const winDest = "C:\\\\Users\\\\RUNNER~1\\\\AppData\\\\Local\\\\Temp\\\\dispatch-smoke-e2nX8o";
+
+      const winZip = buildTarExtractArgs(winArchive, "zip", winDest, "win32");
+      assert.deepEqual(winZip, {
+        args: ["-xf", "dispatch-t3-0.2.0.zip", "-C", winDest],
+        cwd: "D:\\\\a\\\\dispatch-t3\\\\dispatch-t3\\\\dist-release",
+      });
+      assert.deepEqual(
+        buildTarExtractArgs("D:\\\\a\\\\dispatch-t3-0.2.0.tar.gz", "tar.gz", winDest, "win32"),
+        { args: ["-xzf", "dispatch-t3-0.2.0.tar.gz", "-C", winDest], cwd: "D:\\\\a" },
+      );
+      assert.deepEqual(
+        buildTarExtractArgs("/tmp/dispatch-t3-0.2.0.zip", "zip", "/tmp/out", "darwin"),
+        { args: ["-xf", "/tmp/dispatch-t3-0.2.0.zip", "-C", "/tmp/out"], cwd: undefined },
+      );
+      assert.deepEqual(
+        buildTarExtractArgs("/tmp/dispatch-t3-0.2.0.tar.gz", "tar.gz", "/tmp/out", "linux"),
+        { args: ["-xzf", "/tmp/dispatch-t3-0.2.0.tar.gz", "-C", "/tmp/out"], cwd: undefined },
+      );
+      for (const platform of ["win32", "darwin", "linux"]) {
+        for (const format of ["zip", "tar.gz"]) {
+          const archive = platform === "win32" ? winArchive : "/tmp/dispatch-t3-0.2.0.zip";
+          const { args } = buildTarExtractArgs(archive, format, winDest, platform);
+          assert.ok(!args.includes("--force-local"), \`--force-local must not be passed on \${platform}\`);
+        }
+      }
+      assert.throws(() => buildTarExtractArgs("/tmp/a.7z", "7z", "/tmp/out", "linux"), /Unsupported format: 7z/);
+    `;
+    execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, stdio: "pipe" });
+  });
+
   it("produces deterministic tar.gz and zip bundles, valid manifest, and passes smoke tests", () => {
     const work = mkdtempSync(join(tmpdir(), "dispatch-release-test-"));
     const out1 = join(work, "run1");
