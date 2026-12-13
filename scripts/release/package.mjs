@@ -330,9 +330,11 @@ function buildDeterministicZip(entries, mtimeEpoch) {
   return Buffer.concat([...localParts, centralBuf, eocd]);
 }
 
+const NPM_BIN = process.platform === "win32" ? "npm.cmd" : "npm";
+
 function generateSbomAndLicenses(stageDir, { version, commit, commitIso }) {
   const rawSbom = execFileSync(
-    "npm",
+    NPM_BIN,
     ["sbom", "--package-lock-only", "--omit=dev", "--sbom-format", "cyclonedx", "--sbom-type", "application"],
     { cwd: stageDir, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
@@ -400,7 +402,7 @@ export function buildReleasePackage({ ref = "HEAD", version, outDir = "dist-rele
     execFileSync("tar", ["-xf", "-", "-C", stageDir], { input: tarStream });
 
     // Install production-only dependencies with lifecycle scripts disabled.
-    execFileSync("npm", ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
+    execFileSync(NPM_BIN, ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
       cwd: stageDir,
       stdio: "pipe",
     });
