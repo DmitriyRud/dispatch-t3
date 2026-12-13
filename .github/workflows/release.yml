@@ -125,9 +125,9 @@ jobs:
             git show "${COMMIT}:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
             node scripts/release/changelog-notes.mjs --version "$VERSION" --changelog "$RUNNER_TEMP/CHANGELOG.md" >/dev/null
           else
-            # dry-run or draft test: allow testing HEAD before cutting a tag
+            # dry-run or draft test: test HEAD unless an explicit existing tag was requested
             ALLOW_UNRELEASED="true"
-            if [ "$TAG_EXISTS" -eq 1 ]; then
+            if [ -n "${INPUT_TAG:-}" ] && [ "$TAG_EXISTS" -eq 1 ]; then
               REF="refs/tags/${TAG}"
               COMMIT="$(git rev-parse "${REF}^{commit}")"
             else

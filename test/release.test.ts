@@ -4,12 +4,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { ROOT } from "../src/config.ts";
 
-function runNode(scriptRelPath: string, args: string[]): string {
+function runNode(scriptRelPath: string, args: string[], env?: NodeJS.ProcessEnv): string {
   return execFileSync(process.execPath, [join(ROOT, scriptRelPath), ...args], {
     cwd: ROOT,
+    env: env ?? process.env,
     encoding: "utf8",
     maxBuffer: 32 * 1024 * 1024,
   });
@@ -62,13 +64,81 @@ describe("release tooling", () => {
     assert.ok(fallback.trim().length > 0);
   });
 
+  it("resolveNpmCli locates npm-cli.js across npm_execpath, POSIX prefix/lib, and Windows execDir", () => {
+    const pkgUrl = pathToFileURL(join(ROOT, "scripts/release/package.mjs")).href;
+    const script = `
+      import assert from "node:assert/strict";
+      import { resolveNpmCli } from ${JSON.stringify(pkgUrl)};
+
+      // 1. Live resolution without npm_execpath works against the local Node install.
+      const live = resolveNpmCli({ env: {} });
+      assert.match(live, /npm-cli\\.[cm]?js$/);
+
+      // 2. npm_execpath takes precedence when it matches npm-cli.[cm]?js and exists.
+      assert.equal(
+        resolveNpmCli({
+          env: { npm_execpath: "/custom/npm/bin/npm-cli.mjs" },
+          execPath: "/opt/hostedtoolcache/node/22.18.0/x64/bin/node",
+          platform: "linux",
+          exists: (p) => p === "/custom/npm/bin/npm-cli.mjs",
+        }),
+        "/custom/npm/bin/npm-cli.mjs",
+      );
+
+      // 3. Hosted Linux runner layout (<prefix>/lib/node_modules/npm/bin/npm-cli.js).
+      assert.equal(
+        resolveNpmCli({
+          env: {},
+          execPath: "/opt/hostedtoolcache/node/22.18.0/x64/bin/node",
+          platform: "linux",
+          exists: (p) => p === "/opt/hostedtoolcache/node/22.18.0/x64/lib/node_modules/npm/bin/npm-cli.js",
+        }),
+        "/opt/hostedtoolcache/node/22.18.0/x64/lib/node_modules/npm/bin/npm-cli.js",
+      );
+
+      // 4. Windows layout (<execDir>/node_modules/npm/bin/npm-cli.js).
+      assert.equal(
+        resolveNpmCli({
+          env: {},
+          execPath: "C:\\\\hostedtoolcache\\\\windows\\\\node\\\\22.18.0\\\\x64\\\\node.exe",
+          platform: "win32",
+          exists: (p) => p === "C:\\\\hostedtoolcache\\\\windows\\\\node\\\\22.18.0\\\\x64\\\\node_modules\\\\npm\\\\bin\\\\npm-cli.js",
+        }),
+        "C:\\\\hostedtoolcache\\\\windows\\\\node\\\\22.18.0\\\\x64\\\\node_modules\\\\npm\\\\bin\\\\npm-cli.js",
+      );
+
+      // 5. Missing everywhere throws an error listing all checked candidates.
+      assert.throws(
+        () =>
+          resolveNpmCli({
+            env: { npm_execpath: "/missing/npm-cli.js" },
+            execPath: "/opt/hostedtoolcache/node/22.18.0/x64/bin/node",
+            platform: "linux",
+            exists: () => false,
+          }),
+        (err) =>
+          err instanceof Error &&
+          err.message.includes("/missing/npm-cli.js") &&
+          err.message.includes("/opt/hostedtoolcache/node/22.18.0/x64/lib/node_modules/npm/bin/npm-cli.js") &&
+          err.message.includes("/opt/hostedtoolcache/node/22.18.0/x64/bin/node_modules/npm/bin/npm-cli.js"),
+      );
+    `;
+    execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, stdio: "pipe" });
+  });
+
   it("produces deterministic tar.gz and zip bundles, valid manifest, and passes smoke tests", () => {
     const work = mkdtempSync(join(tmpdir(), "dispatch-release-test-"));
     const out1 = join(work, "run1");
     const out2 = join(work, "run2");
     try {
+      const envWithoutNpmExecpath = { ...process.env };
+      delete envWithoutNpmExecpath.npm_execpath;
       const res1 = JSON.parse(
-        runNode("scripts/release/package.mjs", ["--ref", "HEAD", "--version", "0.2.0", "--out-dir", out1]),
+        runNode(
+          "scripts/release/package.mjs",
+          ["--ref", "HEAD", "--version", "0.2.0", "--out-dir", out1],
+          envWithoutNpmExecpath,
+        ),
       ) as {
         commit: string;
         commitIso: string;
