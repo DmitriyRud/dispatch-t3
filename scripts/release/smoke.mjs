@@ -57,17 +57,27 @@ export function verifyChecksums(dir) {
   }
 }
 
-function extractArchive(archivePath, format, destDir) {
+export function buildTarExtractArgs(archivePath, format, destDir, platform = process.platform) {
+  if (format !== "tar.gz" && format !== "zip") {
+    throw new Error(`Unsupported format: ${format}`);
+  }
+  const modeFlag = format === "tar.gz" ? "-xzf" : "-xf";
+  return platform === "win32"
+    ? ["--force-local", modeFlag, archivePath, "-C", destDir]
+    : [modeFlag, archivePath, "-C", destDir];
+}
+
+function extractArchive(archivePath, format, destDir, platform = process.platform) {
   if (format === "tar.gz") {
-    execFileSync("tar", ["-xzf", archivePath, "-C", destDir], { stdio: "pipe" });
+    execFileSync("tar", buildTarExtractArgs(archivePath, format, destDir, platform), { stdio: "pipe" });
   } else if (format === "zip") {
-    if (process.platform === "win32") {
-      execFileSync("tar", ["-xf", archivePath, "-C", destDir], { stdio: "pipe" });
+    if (platform === "win32") {
+      execFileSync("tar", buildTarExtractArgs(archivePath, format, destDir, platform), { stdio: "pipe" });
     } else {
       try {
         execFileSync("unzip", ["-q", archivePath, "-d", destDir], { stdio: "pipe" });
       } catch {
-        execFileSync("tar", ["-xf", archivePath, "-C", destDir], { stdio: "pipe" });
+        execFileSync("tar", buildTarExtractArgs(archivePath, format, destDir, platform), { stdio: "pipe" });
       }
     }
   } else {
