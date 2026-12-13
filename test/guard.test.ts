@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
+import { removeTmpDir } from "./helpers/tmp.ts";
 import { approve } from "../src/approval.ts";
 import { ROOT, buildConfig } from "../src/config.ts";
 import { evaluateDelegateGuard, type ApprovedAttemptRow } from "../src/guard.ts";
@@ -125,6 +126,7 @@ describe("Phase 7 (Path A): evaluateDelegateGuard", () => {
 describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
   it("enforces approved targets from dispatch.db, warns in warn mode, and blocks after finishAttempt", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-guard-"));
+    let store: Store | undefined;
     try {
       const cfg = buildConfig(
         parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8")),
@@ -132,7 +134,7 @@ describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
         undefined,
         new Date(),
       );
-      const store = new Store(dir);
+      store = new Store(dir);
       const liveNow = new Date();
       const rec = recommend(
         cfg,
@@ -199,7 +201,8 @@ describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
       );
       assert.equal(off, "");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      store?.close();
+      removeTmpDir(dir);
     }
   });
 });

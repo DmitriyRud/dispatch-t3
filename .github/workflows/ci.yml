@@ -5,25 +5,81 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
+
+env:
+  NPM_CONFIG_FUND: "false"
 
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    name: Check (${{ matrix.os }} · Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    continue-on-error: ${{ matrix.experimental }}
     strategy:
+      fail-fast: false
       matrix:
-        node: ["22.x", "24.x"]
+        include:
+          - os: ubuntu-latest
+            node: "22.x"
+            experimental: false
+          - os: ubuntu-latest
+            node: "24.x"
+            experimental: false
+          - os: macos-latest
+            node: "22.x"
+            experimental: false
+          - os: macos-latest
+            node: "24.x"
+            experimental: false
+          # Windows remains experimental/unverified until CI and manual checks pass.
+          - os: windows-latest
+            node: "22.x"
+            experimental: true
+          - os: windows-latest
+            node: "24.x"
+            experimental: true
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
       - run: npm ci --no-audit --no-fund
-      - run: npm audit --audit-level=high
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == '22.x'
+        run: npm audit --audit-level=high
+      - if: matrix.os == 'ubuntu-latest' && matrix.node == '22.x'
+        run: npm audit signatures
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run validate
       - run: npm test
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (checksum-verified)
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan full git history
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .

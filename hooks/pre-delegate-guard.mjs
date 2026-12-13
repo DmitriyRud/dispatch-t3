@@ -8,7 +8,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkHookNode } from "./lib/node-version.mjs";
 
 checkHookNode();
@@ -39,7 +39,9 @@ process.stdin.on("end", async () => {
 
   try {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-    const { evaluateDelegateGuard, readPendingApprovedAttempts } = await import(join(root, "src", "guard.ts"));
+    const { evaluateDelegateGuard, readPendingApprovedAttempts } = await import(
+      pathToFileURL(join(root, "src", "guard.ts")).href
+    );
     const maxAgeMinutes = Number(process.env.DISPATCH_GUARD_MAX_AGE_MINUTES ?? "30");
     const pending = await readPendingApprovedAttempts(resolveStateDir());
     const decision = evaluateDelegateGuard(payload?.tool_input ?? {}, pending, {

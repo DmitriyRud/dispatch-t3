@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://methodgrain.dev/schemas/release-manifest.v1.schema.json",
+  "title": "Methodgrain ReleaseManifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "product",
+    "release",
+    "runtime",
+    "platforms",
+    "assets",
+    "integrity",
+    "install"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "product": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "repository"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        }
+      }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "tag", "commit", "channel", "date", "releaseUrl", "notes"],
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-(alpha|beta|rc)\\.[0-9]+)?$"
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+(-(alpha|beta|rc)\\.[0-9]+)?$"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["stable", "beta", "alpha", "rc"]
+        },
+        "date": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "releaseUrl": {
+          "type": "string",
+          "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/tag/v[0-9]+\\.[0-9]+\\.[0-9]+(-(alpha|beta|rc)\\.[0-9]+)?$"
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "minVersion"],
+      "properties": {
+        "kind": {
+          "const": "node"
+        },
+        "minVersion": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        }
+      }
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["os", "arch", "minOsVersion", "status", "verifiedOn"],
+        "properties": {
+          "os": {
+            "type": "string",
+            "enum": ["macos", "windows", "linux"]
+          },
+          "arch": {
+            "type": "string",
+            "enum": ["any", "arm64", "x64"]
+          },
+          "minOsVersion": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["verified", "unverified"]
+          },
+          "verifiedOn": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type",
+          "format",
+          "os",
+          "arch",
+          "size",
+          "sha256",
+          "url",
+          "signing",
+          "notarization"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+$"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["portable-archive"]
+          },
+          "format": {
+            "type": "string",
+            "enum": ["tar.gz", "zip"]
+          },
+          "os": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": ["macos", "windows", "linux"]
+            }
+          },
+          "arch": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": ["any", "arm64", "x64"]
+            }
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/releases/download/v[0-9]+\\.[0-9]+\\.[0-9]+(-(alpha|beta|rc)\\.[0-9]+)?/[A-Za-z0-9._-]+$"
+          },
+          "signing": {
+            "type": "string",
+            "enum": ["unsigned", "signed"]
+          },
+          "notarization": {
+            "type": "string",
+            "enum": ["not-applicable", "notarized", "unnotarized"]
+          }
+        }
+      }
+    },
+    "integrity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checksums", "sbom", "sbomFormat", "provenance", "verifyCommand"],
+      "properties": {
+        "checksums": {
+          "const": "SHA256SUMS"
+        },
+        "sbom": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]+\\.cdx\\.json$"
+        },
+        "sbomFormat": {
+          "const": "CycloneDX"
+        },
+        "provenance": {
+          "const": "github-artifact-attestation"
+        },
+        "verifyCommand": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "install": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docsUrl"],
+      "properties": {
+        "docsUrl": {
+          "type": "string",
+          "pattern": "^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(#.+)?$"
+        }
+      }
+    }
+  }
+}

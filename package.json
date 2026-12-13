@@ -9,6 +9,24 @@
     "node": ">=22.18.0"
   },
   "main": "src/index.ts",
+  "files": [
+    "src",
+    "config",
+    "hooks",
+    "templates",
+    "skills",
+    "scripts/install-hooks.mjs",
+    "scripts/validate-config.ts",
+    "scripts/refresh-catalog.ts",
+    "scripts/demo.ts",
+    "package.json",
+    "package-lock.json",
+    "LICENSE",
+    "README.md",
+    "README.ru.md",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
   "scripts": {
     "start": "node src/index.ts",
     "demo": "node scripts/demo.ts",
@@ -24,7 +42,11 @@
     "format": "biome format --write src scripts hooks test",
     "format:check": "biome format src scripts hooks test",
     "typecheck": "tsc --noEmit",
-    "check": "npm run lint && npm run format:check && npm run typecheck && npm run validate && npm test"
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm run validate && npm test",
+    "release:package": "node scripts/release/package.mjs",
+    "release:manifest": "node scripts/release/manifest.mjs",
+    "release:smoke": "node scripts/release/smoke.mjs",
+    "release:verify": "node scripts/release/verify-release.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.0",
