@@ -12,9 +12,9 @@ import { routeTask } from "../src/router.ts";
 import { Store, changedParts, poolStatuses } from "../src/store.ts";
 import type { RouterConfig, TaskInput } from "../src/types.ts";
 
-const ROOT = join(import.meta.dirname, "..");
-const RAW = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
-const BENCH = parse(readFileSync(join(ROOT, "config", "benchmarks.yaml"), "utf8"));
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
 const raw = () => structuredClone(RAW);
 const now = new Date("2026-11-20T12:00:00Z");
 const bugfix: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };

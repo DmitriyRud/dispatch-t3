@@ -7,7 +7,7 @@ import { before, describe, it } from "node:test";
 import { parse } from "yaml";
 import { readCatalog, type Catalog } from "../src/catalog.ts";
 import { unknownAvailable } from "../src/changes.ts";
-import { buildConfig, loadConfig, validateConfig } from "../src/config.ts";
+import { buildConfig, validateConfig } from "../src/config.ts";
 import {
   fromOpenRouterId,
   LITELLM_URL,
@@ -20,9 +20,9 @@ import type { RouterConfig } from "../src/types.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "t3-caches");
 const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
-const ROOT = join(import.meta.dirname, "..");
-const RAW = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
-const BENCH = parse(readFileSync(join(ROOT, "config", "benchmarks.yaml"), "utf8"));
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
 const raw = () => structuredClone(RAW);
 
 const DAY1 = new Date("2026-11-20T08:00:00Z");
@@ -30,7 +30,7 @@ const DAY2 = new Date("2026-11-22T08:00:00Z");
 
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(raw(), BENCH, readCatalog(null), new Date());
 });
 
 const or = (id: string, inUsd: number, outUsd: number) => ({
