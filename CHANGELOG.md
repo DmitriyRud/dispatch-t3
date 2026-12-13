@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.2.1 — 2026-12-13
+
+### Added
+- Release packaging, manifest schema, smoke tests, and release CI workflow (`release:package`, `release:manifest`, `release:smoke`, `release:verify`).
+
+### Changed
+- Updated `README.md` and `README.ru.md` with the English DevOps demo card screenshot.
+
+### Fixed
+- Windows compatibility across hooks, release packaging, smoke archive extraction (`.tar.gz` and `.zip`), and tests (file URL imports, SQLite handle cleanup, path assertions, LF line endings).
+
 ## 0.2.0 — 2026-12-13
 
 ### Release 0.2.0 — Engineering Hardening
