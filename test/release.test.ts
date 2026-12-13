@@ -126,7 +126,7 @@ describe("release tooling", () => {
     execFileSync(process.execPath, ["--input-type=module", "-e", script], { cwd: ROOT, stdio: "pipe" });
   });
 
-  it("buildTarExtractArgs runs win32 tar from the archive directory without --force-local, preserves POSIX arguments, and win32 zip selects Expand-Archive", () => {
+  it("buildTarExtractArgs runs win32 tar from the archive directory without --force-local, preserves POSIX arguments, and win32 zip selects PowerShell ZipFile.ExtractToDirectory", () => {
     const smokeUrl = pathToFileURL(join(ROOT, "scripts/release/smoke.mjs")).href;
     const script = `
       import assert from "node:assert/strict";
@@ -161,7 +161,7 @@ describe("release tooling", () => {
       }
       assert.throws(() => buildTarExtractArgs("/tmp/a.7z", "7z", "/tmp/out", "linux"), /Unsupported format: 7z/);
 
-      // Extractor selection: win32 zip uses PowerShell Expand-Archive; tar.gz stays on tar everywhere.
+      // Extractor selection: win32 zip uses PowerShell ZipFile.ExtractToDirectory; tar.gz stays on tar everywhere.
       assert.equal(selectExtractor("zip", "win32"), "powershell");
       assert.equal(selectExtractor("tar.gz", "win32"), "tar");
       assert.equal(selectExtractor("zip", "darwin"), "unzip-or-tar");
@@ -175,12 +175,16 @@ describe("release tooling", () => {
       assert.deepEqual(ps.args.slice(0, 3), ["-NoProfile", "-NonInteractive", "-Command"]);
       assert.equal(ps.args.length, 4);
       const psScript = ps.args[3];
+      assert.ok(psScript.includes("$" + "ErrorActionPreference = 'Stop'"), psScript);
+      assert.ok(psScript.includes("Add-Type -AssemblyName System.IO.Compression.FileSystem"), psScript);
       assert.ok(
-        psScript.includes("Expand-Archive -LiteralPath " + "$" + "env:SMOKE_ARCHIVE -DestinationPath " + "$" + "env:SMOKE_DEST -ErrorAction Stop"),
+        psScript.includes(
+          "[System.IO.Compression.ZipFile]::ExtractToDirectory(" + "$" + "env:SMOKE_ARCHIVE, " + "$" + "env:SMOKE_DEST)",
+        ),
         psScript,
       );
+      assert.ok(!psScript.includes("Expand-Archive"), psScript);
       assert.ok(!psScript.includes("-Force"), psScript);
-      assert.ok(psScript.includes("-ErrorAction Stop"), psScript);
       assert.ok(!psScript.includes(winArchive) && !psScript.includes(winDest), "paths must not be inlined in the script");
       assert.deepEqual(ps.env, { SMOKE_ARCHIVE: winArchive, SMOKE_DEST: winDest });
     `;

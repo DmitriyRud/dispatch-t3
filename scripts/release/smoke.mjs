@@ -85,7 +85,9 @@ function runTarExtract(archivePath, format, destDir, platform) {
  * Picks the extraction tool for an archive format on a platform.
  * - "tar": tar.gz on every platform (see buildTarExtractArgs).
  * - "powershell": zip on win32. The runner's bsdtar-based tar.exe rejects zip
- *   archives ("This does not look like a tar archive"), so Expand-Archive is used.
+ *   archives ("This does not look like a tar archive"), and Expand-Archive
+ *   calls a 3-arg ExtractToDirectory overload missing on the runner's .NET, so
+ *   ZipFile::ExtractToDirectory(source, dest) is invoked directly.
  * - "unzip-or-tar": zip on macOS/Linux, unzip with a tar fallback.
  */
 export function selectExtractor(format, platform = process.platform) {
@@ -95,9 +97,9 @@ export function selectExtractor(format, platform = process.platform) {
 }
 
 /**
- * Builds the PowerShell Expand-Archive call for a win32 zip. Paths go through
- * environment variables, so the script text never contains them and no quoting
- * is needed. Run without a shell.
+ * Builds the PowerShell ZipFile.ExtractToDirectory call for a win32 zip. Paths
+ * go through environment variables, so the script text never contains them and
+ * no quoting is needed. Run without a shell.
  */
 export function buildExpandArchiveCommand(archivePath, destDir) {
   return {
@@ -107,7 +109,8 @@ export function buildExpandArchiveCommand(archivePath, destDir) {
       "-NonInteractive",
       "-Command",
       "$ErrorActionPreference = 'Stop'; " +
-        "Expand-Archive -LiteralPath $env:SMOKE_ARCHIVE -DestinationPath $env:SMOKE_DEST -ErrorAction Stop",
+        "Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+        "[System.IO.Compression.ZipFile]::ExtractToDirectory($env:SMOKE_ARCHIVE, $env:SMOKE_DEST)",
     ],
     env: { SMOKE_ARCHIVE: archivePath, SMOKE_DEST: destDir },
   };
