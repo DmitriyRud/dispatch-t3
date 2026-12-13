@@ -10,9 +10,9 @@
 
 В начале каждой новой задачи агент описывает её (тип, размер, риск, что нужно), вызывает `recommend_executor` и показывает карточку. Вы отвечаете «ок», выбираете альтернативу или называете свой вариант. После одобрения задача уходит через `delegate_task` с явными `providerInstanceId`, `model` и effort.
 
-![Пример карточки Dispatch](docs/assets/dispatch-card-bugfix-en.png)
+![Пример карточки Dispatch](docs/assets/dispatch-card-devops-en.png)
 
-Пример карточки из `npm run demo` (bugfix, small)
+Пример карточки для задачи devops (`risk: high`)
 
 > Карточка по умолчанию выводится на английском; для русской поставьте `language: ru` в `config/router.yaml` или передайте `language: "ru"` в `recommend_executor`. Пример выше показан в русском варианте.
 

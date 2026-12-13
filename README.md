@@ -10,9 +10,9 @@
 
 At the start of every new task the agent describes it (type, size, risk, needs), calls `recommend_executor` and shows a card. You reply "ok", pick an alternative, or name your own option. Once approved, the task goes out through `delegate_task` with an explicit `providerInstanceId`, `model` and effort.
 
-![Example Dispatch approval card](docs/assets/dispatch-card-bugfix-en.png)
+![Example Dispatch approval card](docs/assets/dispatch-card-devops-en.png)
 
-Example card from `npm run demo` (bugfix, small task)
+Example card from a devops task (`risk: high`)
 
 > **Status: 0.2.0, advisor with engineering hardening** (lint, format check, CI, offline benchmark, ADRs). The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
 
