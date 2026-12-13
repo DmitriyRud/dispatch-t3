@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
-import { loadConfig } from "../src/config.ts";
+import { parse } from "yaml";
+import { readCatalog } from "../src/catalog.ts";
+import { buildConfig } from "../src/config.ts";
 import { Store, poolStatuses } from "../src/store.ts";
 import type { RouterConfig } from "../src/types.ts";
 import {
@@ -102,9 +104,13 @@ function writeCodexSession(
   writeFileSync(join(dir, name), lines.join("\n") + "\n");
 }
 
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
+
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(structuredClone(RAW), BENCH, readCatalog(null), new Date());
 });
 
 describe("usage parsers", () => {

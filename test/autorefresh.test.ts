@@ -1,9 +1,10 @@
 // D5: background catalog refresh.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
+import { parse } from "yaml";
 import {
   maybeRefreshCatalog,
   readRefreshState,
@@ -12,13 +13,18 @@ import {
   refreshStatePath,
   runRefresh,
 } from "../src/autorefresh.ts";
-import { loadConfig } from "../src/config.ts";
+import { readCatalog } from "../src/catalog.ts";
+import { buildConfig } from "../src/config.ts";
 import { LITELLM_URL, OPENROUTER_URL, type RefreshDeps } from "../src/refresh.ts";
 import type { RouterConfig } from "../src/types.ts";
 
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
+
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(structuredClone(RAW), BENCH, readCatalog(null), new Date());
 });
 
 const T0 = new Date("2026-11-20T08:00:00Z");

@@ -1,18 +1,24 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
+import { parse } from "yaml";
 import { approve, planEscalation } from "../src/approval.ts";
-import { loadConfig } from "../src/config.ts";
+import { readCatalog } from "../src/catalog.ts";
+import { buildConfig } from "../src/config.ts";
 import { DatabaseSync } from "node:sqlite";
 import { recommend, routeTask, statsKey } from "../src/router.ts";
 import { Store, aggregateTaskCosts, buildStats, poolStatuses, quotaDelta } from "../src/store.ts";
 import type { RouterConfig, TaskInput } from "../src/types.ts";
 
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
+
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(structuredClone(RAW), BENCH, readCatalog(null), new Date());
 });
 
 const tmp = () => mkdtempSync(join(tmpdir(), "dispatch-store-"));

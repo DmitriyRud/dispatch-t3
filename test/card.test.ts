@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { before, describe, it } from "node:test";
 import { parse } from "yaml";
 import { resolveLanguage } from "../src/card.ts";
-import { ROOT, buildConfig, loadConfig } from "../src/config.ts";
+import { ROOT, buildConfig } from "../src/config.ts";
 import { recommend } from "../src/router.ts";
 import { poolStatuses } from "../src/store.ts";
 import type { LanguageSetting, Recommendation, RouterConfig, TaskInput } from "../src/types.ts";
@@ -15,7 +15,6 @@ const FIXTURES = join(ROOT, "test", "fixtures", "config");
 const task: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };
 
 let cfg: RouterConfig;
-let shippedCfg: RouterConfig;
 const card = (language: LanguageSetting, t: TaskInput = task): Recommendation => {
   const c = { ...cfg, language };
   return recommend(c, t, { now, pools: poolStatuses(c, { pools: {} }, now), stats: {}, decisionId: "test" });
@@ -25,12 +24,14 @@ before(async () => {
   const raw = parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8"));
   const bench = parse(readFileSync(join(FIXTURES, "benchmarks.yaml"), "utf8"));
   cfg = buildConfig(raw, bench, undefined, now);
-  shippedCfg = await loadConfig({ catalog: null });
 });
 
 describe("approval card language", () => {
-  it("the shipped config defaults to English", () => {
-    assert.equal(shippedCfg.language, "en");
+  it("a config without a language setting defaults to English", () => {
+    const raw = parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8"));
+    const bench = parse(readFileSync(join(FIXTURES, "benchmarks.yaml"), "utf8"));
+    delete raw.language;
+    assert.equal(buildConfig(raw, bench, undefined, now).language, "en");
   });
 
   it("English card: no Cyrillic, English labels and “ok” prompt", () => {

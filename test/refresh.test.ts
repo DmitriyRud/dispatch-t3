@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
+import { parse } from "yaml";
 import { readCatalog } from "../src/catalog.ts";
-import { buildConfig, loadConfig } from "../src/config.ts";
+import { buildConfig } from "../src/config.ts";
 import {
   LITELLM_URL,
   OPENROUTER_URL,
@@ -17,9 +18,13 @@ import {
 } from "../src/refresh.ts";
 import type { RouterConfig } from "../src/types.ts";
 
+const CONFIG = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG, "benchmarks.yaml"), "utf8"));
+
 let cfg: RouterConfig;
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(structuredClone(RAW), BENCH, readCatalog(null), new Date());
 });
 
 const now = new Date("2026-11-19T12:00:00Z");

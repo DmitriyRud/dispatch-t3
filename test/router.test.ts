@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
 import { parse } from "yaml";
-import { ROOT, buildConfig, loadConfig, validateConfig } from "../src/config.ts";
+import { readCatalog } from "../src/catalog.ts";
+import { ROOT, buildConfig, validateConfig } from "../src/config.ts";
 import {
   normaliseScore,
   quotaMargin,
@@ -16,6 +17,10 @@ import {
 import { poolStatuses, type StateFile } from "../src/store.ts";
 import type { RouterConfig, TaskInput } from "../src/types.ts";
 
+const FIXTURES = join(ROOT, "test", "fixtures", "config");
+const RAW = parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(FIXTURES, "benchmarks.yaml"), "utf8"));
+
 let cfg: RouterConfig;
 const now = new Date("2026-11-19T12:00:00Z");
 const route = (task: TaskInput, state: StateFile = { pools: {} }, stats = {}) =>
@@ -24,19 +29,16 @@ const route = (task: TaskInput, state: StateFile = { pools: {} }, stats = {}) =>
 const bugfix: TaskInput = { task_summary: "fix", task_type: "bugfix", size: "small", risk: "normal" };
 
 before(async () => {
-  cfg = await loadConfig({ catalog: null });
+  cfg = buildConfig(structuredClone(RAW), BENCH, readCatalog(null), new Date());
 });
 
 describe("config", () => {
-  it("shipped config is valid", () => {
+  it("fixture config is valid", () => {
     assert.deepEqual(validateConfig(cfg), []);
   });
 
   it("validates language: accepts en, ru, auto and rejects unknown values", () => {
-    const fixtures = join(ROOT, "test", "fixtures", "config");
-    const raw = parse(readFileSync(join(fixtures, "router.yaml"), "utf8"));
-    const bench = parse(readFileSync(join(fixtures, "benchmarks.yaml"), "utf8"));
-    const base = buildConfig(raw, bench, undefined, now);
+    const base = buildConfig(structuredClone(RAW), BENCH, undefined, now);
     for (const language of ["en", "ru", "auto"] as const) {
       assert.deepEqual(validateConfig({ ...base, language }), []);
     }

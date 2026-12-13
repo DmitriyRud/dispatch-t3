@@ -6,13 +6,20 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { ROOT } from "../src/config.ts";
 
+const FIXTURES = join(ROOT, "test", "fixtures", "config");
+
 describe("Reproducibility: isolated demo and synthetic benchmark", () => {
   it("runs scripts/demo.ts cleanly with an empty DISPATCH_STATE_DIR", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-demo-isolated-"));
     try {
       const out = execFileSync(process.execPath, [join(ROOT, "scripts", "demo.ts")], {
         encoding: "utf8",
-        env: { ...process.env, DISPATCH_STATE_DIR: dir },
+        env: {
+          ...process.env,
+          DISPATCH_STATE_DIR: dir,
+          DISPATCH_CONFIG: join(FIXTURES, "router.yaml"),
+          DISPATCH_BENCHMARKS: join(FIXTURES, "benchmarks.yaml"),
+        },
       });
       assert.match(out, /isolated via DISPATCH_STATE_DIR/);
       assert.match(out, /=== Fix off-by-one in pagination/);
