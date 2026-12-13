@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkHookNode } from "./lib/node-version.mjs";
 
 checkHookNode();
@@ -44,7 +44,7 @@ process.stdin.on("end", async () => {
   try {
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const { classifyToolAction, evaluateActionGuard, isAllowedDevCommand, readActiveApprovedActions } = await import(
-      join(root, "src", "action-guard.ts")
+      pathToFileURL(join(root, "src", "action-guard.ts")).href
     );
 
     // Fast path: skip opening SQLite when the tool call triggers no guarded action class.
