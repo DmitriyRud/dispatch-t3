@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-13
+
+### Release 0.2.0 — Engineering Hardening
+- Offline synthetic benchmark (`npm run eval:synthetic`) and a state-isolated `npm run demo`.
+- Biome linter and formatter (`npm run lint`, `npm run format:check`); `any` replaced with `unknown` plus type guards.
+- Hardened CI workflow and `SECURITY.md` threat model.
+- Mermaid architecture diagrams, retrospective ADRs, and engineering evidence docs.
+- Dispatch logo variants shown in the README.
+- Server version is now read from `package.json` instead of being hardcoded.
+
 ### Phase 9 — English Localization & Post-Phase 9 Hardening
 - Quota source divergence warning: warns in `warnings` when a direct provider API reading (`claude_code` / `codex`) and the T3 Code snapshot disagree on the same window by more than `quota_sync.quota_source_divergence_pp` (default `10` percentage points); direct API remains authoritative (`test/quota-divergence.test.ts`).
 - GPT-6.3 Astra added and enabled in Codex catalog (`config/router.yaml`, `config/benchmarks.yaml`, available in T3 Code Codex snapshots as of 2026-12-11) along with a read-only cost report CLI (`scripts/astra-cost-report.ts`, `npm run astra-cost-report`).

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import pkg from "../package.json" with { type: "json" };
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -29,7 +30,7 @@ import {
   type RouterConfig,
 } from "./types.ts";
 
-const VERSION = "0.1.0";
+const VERSION: string = pkg.version;
 const paths = resolvePaths();
 const store = new Store(paths.stateDir);
 
