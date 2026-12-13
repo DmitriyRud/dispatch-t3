@@ -10,28 +10,9 @@
 
 В начале каждой новой задачи агент описывает её (тип, размер, риск, что нужно), вызывает `recommend_executor` и показывает карточку. Вы отвечаете «ок», выбираете альтернативу или называете свой вариант. После одобрения задача уходит через `delegate_task` с явными `providerInstanceId`, `model` и effort.
 
-Пример карточки (задача `Fix off-by-one in pagination` из `npm run demo` при `language: ru`, без живых лимитов и списка `available`):
+![Пример карточки Dispatch](docs/assets/dispatch-card-bugfix-en.png)
 
-````markdown
-#### 🎯 `bugfix` · `small` · риск `normal` (порог `0.75`)
-
-> ### ★ 1. Claude Opus 5.5 · `low` *(Claude Code)*
-> **Fit `0.84`** · `~$0.15` (~24k ток.) · ⚪ Claude Pro: неизвестен
-> - минимальный effort, проходящий порог 0.75: low (fit 0.84)
-> - лучший fit среди кандидатов
-
-**Альтернативы:**
-| # | Модель | Effort | Fit | Цена | Лимит |
-|---|---|---|---|---|---|
-| **2** | Gemini 4 Neon *(Antigravity)* | `low` | 0.81 | ~$0.12 | ⚪ неизвестен |
-| **3** | Claude Sonnet 5.5 *(Claude Code)* | `low` | 0.78 | ~$0.08 | ⚪ неизвестен |
-
-⚠️ **Предупреждения:**
-- Список доступных моделей (available из orchestrator_capabilities) не передан: кандидаты не проверены, T3 Code может не запустить их.
-- Остаток лимита неизвестен: Claude Pro, Google AI Pro (Antigravity). Сообщите его через update_quota для точного выбора.
-
-**Ваш выбор:** «ок» (№1) · `2` / `3` · своя `модель + effort`
-````
+Пример карточки из `npm run demo` (bugfix, small)
 
 > Карточка по умолчанию выводится на английском; для русской поставьте `language: ru` в `config/router.yaml` или передайте `language: "ru"` в `recommend_executor`. Пример выше показан в русском варианте.
 

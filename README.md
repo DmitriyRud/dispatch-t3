@@ -10,28 +10,9 @@
 
 At the start of every new task the agent describes it (type, size, risk, needs), calls `recommend_executor` and shows a card. You reply "ok", pick an alternative, or name your own option. Once approved, the task goes out through `delegate_task` with an explicit `providerInstanceId`, `model` and effort.
 
-Example output from `npm run demo` (`Fix off-by-one in pagination`, without live quota or `available` list):
+![Example Dispatch approval card](docs/assets/dispatch-card-bugfix-en.png)
 
-````markdown
-#### 🎯 `bugfix` · `small` · risk `normal` (threshold `0.75`)
-
-> ### ★ 1. Claude Opus 5.5 · `low` *(Claude Code)*
-> **Fit `0.84`** · `~$0.15` (~24k tok) · ⚪ Claude Pro: unknown
-> - minimal effort that clears threshold 0.75: low (fit 0.84)
-> - best fit among candidates
-
-**Alternatives:**
-| # | Model | Effort | Fit | Cost | Quota |
-|---|---|---|---|---|---|
-| **2** | Gemini 4 Neon *(Antigravity)* | `low` | 0.81 | ~$0.12 | ⚪ unknown |
-| **3** | Claude Sonnet 5.5 *(Claude Code)* | `low` | 0.78 | ~$0.08 | ⚪ unknown |
-
-⚠️ **Warnings:**
-- No `available` list from orchestrator_capabilities: candidates are unverified and T3 Code may be unable to run them.
-- Remaining quota unknown: Claude Pro, Google AI Pro (Antigravity). Report it with update_quota.
-
-**Your choice:** “ok” (#1) · `2` / `3` · own `model + effort`
-````
+Example card from `npm run demo` (bugfix, small task)
 
 > **Status: 0.2.0, advisor with engineering hardening** (lint, format check, CI, offline benchmark, ADRs). The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
 
