@@ -51,7 +51,7 @@ catalog_sync:
   # draft; those first seen within new_model_days also show up in recommendation warnings. Models already listed the
   # first time a source was read are the baseline, not news. Configured models a model list no longer has are warned about.
   new_model_days: 14
-  ignore_models: ["*image*", "*audio*", "*banana*"]   # globs: never reported as new
+  ignore_models: ["*image*", "*audio*", "*banana*", claude-mythos-5, claude-mythos-5-1, claude-mythos-5-2, gpt-5.6-cyber]   # globs: never reported as new
 
 # Background catalog refresh: recommend_executor and router_status start refresh_catalog in the background
 # (never waiting for it) when the last refresh is older than interval_hours; the result applies from the next call.
@@ -161,7 +161,8 @@ providers:
     providerInstanceId: codex
     driver_kind: codex
     effort_option_id: reasoningEffort          # Codex models expose `reasoningEffort` (t3code #32850)
-    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh, max: max, ultra: ultra }
+    # `persistent` is chosen only for tasks that need a long-lived session, not for ordinary tasks.
+    effort_values: { low: low, medium: medium, high: high, xhigh: xhigh, max: max, ultra: ultra, persistent: persistent }
   claude:
     label: Claude Code
     providerInstanceId: claudeAgent
@@ -331,6 +332,7 @@ models:
 
   # ---------------- Antigravity (Google AI Pro, paid — not trial) ----------------
   gemini-4-argon:
+    enabled: false
     provider: antigravity
     model: gemini-4-argon
     label: Gemini 4 Argon
@@ -362,6 +364,7 @@ models:
     price: { input: 1.5, output: 7.5 }
     capabilities: [vision, terminal]
   gemini-3.8-flash:
+    enabled: false
     provider: antigravity
     model: gemini-3.8-flash
     label: Gemini 3.8 Flash

@@ -154,10 +154,10 @@ describe("D2: price sources", () => {
     assert.match(entry?.note ?? "", /promo price until 2026-11-30/);
 
     const raw = (await import("yaml")).parse(
-      readFileSync(join(import.meta.dirname, "..", "config", "router.yaml"), "utf8"),
+      readFileSync(join(import.meta.dirname, "fixtures", "config", "router.yaml"), "utf8"),
     );
     const bench = (await import("yaml")).parse(
-      readFileSync(join(import.meta.dirname, "..", "config", "benchmarks.yaml"), "utf8"),
+      readFileSync(join(import.meta.dirname, "fixtures", "config", "benchmarks.yaml"), "utf8"),
     );
     const during = buildConfig(raw, bench, readCatalog(path), now);
     assert.equal(during.models.find((m) => m.key === "gemini-4-argon")!.price.input, 4);
@@ -182,10 +182,10 @@ describe("D2: price sources", () => {
     });
     assert.equal(readCatalog(path).catalog.models["gemini-4-argon"]["price.input"]?.expires, undefined);
     const raw = (await import("yaml")).parse(
-      readFileSync(join(import.meta.dirname, "..", "config", "router.yaml"), "utf8"),
+      readFileSync(join(import.meta.dirname, "fixtures", "config", "router.yaml"), "utf8"),
     );
     const bench = (await import("yaml")).parse(
-      readFileSync(join(import.meta.dirname, "..", "config", "benchmarks.yaml"), "utf8"),
+      readFileSync(join(import.meta.dirname, "fixtures", "config", "benchmarks.yaml"), "utf8"),
     );
     const c = buildConfig(raw, bench, readCatalog(path), later);
     assert.equal(c.models.find((m) => m.key === "gemini-4-argon")!.price.input, 4);

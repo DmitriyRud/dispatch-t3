@@ -141,7 +141,7 @@ providers:
     label: Antigravity
     providerInstanceId: antigravity
     driver_kind: antigravity
-    effort_option_id: thinking_level           # Antigravity exposes `thinking_level`; UI: Low/Medium/High/Extra
+    effort_option_id: thought_level            # T3 Code snapshot (agy 1.5.12): `thought_level`, role reasoning
     effort_values: { low: low, medium: medium, high: high, xhigh: xhigh }   # verify value of "Extra"
     can_orchestrate: false                     # t3code #37911: delegate_task may be dropped in Antigravity threads
 

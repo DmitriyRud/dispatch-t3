@@ -30,7 +30,7 @@ before(async () => {
   const dir = mkdtempSync(join(tmpdir(), "dispatch-it-"));
   stateDir = join(dir, "state");
   // Same config as shipped, but without reading real Claude Code / Codex logins.
-  const raw = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
+  const raw = parse(readFileSync(join(import.meta.dirname, "fixtures", "config", "router.yaml"), "utf8"));
   raw.quota_sync = { ...(raw.quota_sync ?? {}), enabled: false };
   // …and without the background catalog refresh (network, real ~/.t3 and ~/.codex).
   raw.catalog_refresh = { ...(raw.catalog_refresh ?? {}), enabled: false };
@@ -43,7 +43,12 @@ before(async () => {
     new StdioClientTransport({
       command: process.execPath,
       args: [join(ROOT, "src", "index.ts")],
-      env: { ...env, DISPATCH_STATE_DIR: stateDir, DISPATCH_CONFIG: join(dir, "router.yaml") },
+      env: {
+        ...env,
+        DISPATCH_STATE_DIR: stateDir,
+        DISPATCH_CONFIG: join(dir, "router.yaml"),
+        DISPATCH_BENCHMARKS: join(import.meta.dirname, "fixtures", "config", "benchmarks.yaml"),
+      },
       stderr: "ignore",
     }),
   );

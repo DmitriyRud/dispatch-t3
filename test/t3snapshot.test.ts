@@ -16,15 +16,17 @@ import type { RouterConfig } from "../src/types.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "t3-caches");
 const fixture = (name: string) => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), "utf8"));
-const ROOT = join(import.meta.dirname, "..");
-const RAW = parse(readFileSync(join(ROOT, "config", "router.yaml"), "utf8"));
-const BENCH = parse(readFileSync(join(ROOT, "config", "benchmarks.yaml"), "utf8"));
+const CONFIG_DIR = join(import.meta.dirname, "fixtures", "config");
+const RAW = parse(readFileSync(join(CONFIG_DIR, "router.yaml"), "utf8"));
+const BENCH = parse(readFileSync(join(CONFIG_DIR, "benchmarks.yaml"), "utf8"));
 const raw = () => structuredClone(RAW);
 
 const now = new Date("2026-11-20T08:00:00Z");
 
 let cfg: RouterConfig;
 before(async () => {
+  process.env.DISPATCH_CONFIG = join(CONFIG_DIR, "router.yaml");
+  process.env.DISPATCH_BENCHMARKS = join(CONFIG_DIR, "benchmarks.yaml");
   cfg = await loadConfig({ catalog: null });
 });
 
