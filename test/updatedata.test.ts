@@ -355,8 +355,8 @@ describe("D6: update-data", () => {
       "swe_bench_pro:    { value: 70.0, kind: independent, date: 2026-09-28 }",
     );
     const router = ROUTER.replace(
-      "    family: gemini-4-carbon\n",
-      "    family: gemini-4-carbon\n    pinned: [price]\n",
+      /    family: gemini-4-carbon(\r?\n)/,
+      "    family: gemini-4-carbon$1    pinned: [price]$1",
     );
     const r = await updateData(router, bench, deps());
     assert.equal(parse(r.benchmarks).scores["claude-sonnet-5-5"].swe_bench_pro.value, 70);

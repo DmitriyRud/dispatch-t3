@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, resolve } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 
@@ -340,12 +340,28 @@ function buildDeterministicZip(entries, mtimeEpoch) {
 }
 
 // Run npm through node (no shell, no npm.cmd) so it works the same on Windows.
-function resolveNpmCli() {
-  const fromEnv = process.env.npm_execpath;
-  if (fromEnv && /npm-cli\.[cm]?js$/.test(fromEnv) && existsSync(fromEnv)) return fromEnv;
-  const fallback = join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
-  if (existsSync(fallback)) return fallback;
-  throw new Error(`Cannot locate npm-cli.js: npm_execpath is not set to npm-cli.js and ${fallback} does not exist.`);
+export function resolveNpmCli({
+  env = process.env,
+  execPath = process.execPath,
+  platform = process.platform,
+  exists = existsSync,
+} = {}) {
+  const pathMod = platform === "win32" ? win32 : posix;
+  const candidates = [];
+  const fromEnv = env.npm_execpath;
+  if (fromEnv && /npm-cli\.[cm]?js$/.test(fromEnv)) {
+    candidates.push(fromEnv);
+  }
+  const execDir = pathMod.dirname(execPath);
+  if (platform !== "win32") {
+    candidates.push(pathMod.join(execDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"));
+  }
+  candidates.push(pathMod.join(execDir, "node_modules", "npm", "bin", "npm-cli.js"));
+
+  for (const candidate of candidates) {
+    if (exists(candidate)) return candidate;
+  }
+  throw new Error(`Cannot locate npm-cli.js; checked candidates: ${candidates.join(", ")}`);
 }
 
 function runNpm(args, opts) {
