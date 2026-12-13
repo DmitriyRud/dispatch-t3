@@ -126,6 +126,7 @@ describe("Phase 7 (Path A): evaluateDelegateGuard", () => {
 describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
   it("enforces approved targets from dispatch.db, warns in warn mode, and blocks after finishAttempt", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-guard-"));
+    let store: Store | undefined;
     try {
       const cfg = buildConfig(
         parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8")),
@@ -133,7 +134,7 @@ describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
         undefined,
         new Date(),
       );
-      const store = new Store(dir);
+      store = new Store(dir);
       const liveNow = new Date();
       const rec = recommend(
         cfg,
@@ -200,6 +201,7 @@ describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
       );
       assert.equal(off, "");
     } finally {
+      store?.close();
       removeTmpDir(dir);
     }
   });

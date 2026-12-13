@@ -23,7 +23,7 @@ const warning = "Dispatch hook: Node 22.18+ required";
 const escaped = (value: string) => JSON.stringify(value).slice(1, -1);
 
 it("renders templates with executable paths, installs only on request and preserves other Claude settings", (t) => {
-  const dir = mkdtempSync(join(realpathSync(tmpdir()), "dispatch-install-"));
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), "dispatch-install-"));
   t.after(() => removeTmpDir(dir));
   const project = join(dir, "developer's project");
   const home = join(dir, "test home");
@@ -37,13 +37,18 @@ it("renders templates with executable paths, installs only on request and preser
 
   const run = (...args: string[]) =>
     execFileSync(process.execPath, [installer, ...args], {
-      env: { ...process.env, HOME: home },
+      env: { ...process.env, HOME: home, USERPROFILE: home },
       encoding: "utf8",
     });
   const destination = join(home, ".claude/settings.json");
   const dry = run();
   assert.ok(dry.includes(`command = "${escaped(process.execPath)}"\nargs = ["${escaped(project)}/test.ts"]`));
   assert.equal(existsSync(destination), false);
+  if (process.platform === "win32") {
+    // The rest relies on POSIX behaviour: an extensionless symlinked `node`, and `sh -c` to run the hook command.
+    t.skip("nvm symlink and sh-based hook execution are POSIX-only");
+    return;
+  }
 
   const preferredNode = join(home, ".nvm/versions/node/v22.18.0/bin/node");
   mkdirSync(dirname(preferredNode), { recursive: true });

@@ -483,9 +483,10 @@ describe("action guard: evaluateActionGuard", () => {
 describe("action guard: store persistence, escalation, and v4 compatibility", () => {
   it("persists allow_actions via approve, defaults to empty, and updates/preserves on escalation", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-action-store-"));
+    let store: Store | undefined;
     try {
       const cfg = loadFixtureConfig();
-      const store = new Store(dir);
+      store = new Store(dir);
       const rec = recommend(
         cfg,
         { task_summary: "Implement widget", task_type: "feature", size: "small", risk: "normal" },
@@ -529,15 +530,15 @@ describe("action guard: store persistence, escalation, and v4 compatibility", ()
       assert.ok(!("error" in esc2));
       assert.deepEqual(esc2.allowed_actions, ["start_process"]);
       assert.deepEqual(store.getApproval("d-act")?.allowed_actions, ["start_process"]);
-
-      store.close();
     } finally {
+      store?.close();
       removeTmpDir(dir);
     }
   });
 
   it("reads an unmigrated v4 database safely and upgrades it to v5 on Store open", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-action-v4-"));
+    let store: Store | undefined;
     try {
       const { DatabaseSync } = await import("node:sqlite");
       const db = new DatabaseSync(join(dir, "dispatch.db"));
@@ -584,14 +585,14 @@ describe("action guard: store persistence, escalation, and v4 compatibility", ()
       assert.deepEqual(rows[0].allowed_actions, []);
 
       // Opening Store upgrades v4 -> v5 and preserves existing approval with empty allowed_actions.
-      const store = new Store(dir);
+      store = new Store(dir);
       assert.equal(
         (store.db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string }).value,
         "5",
       );
       assert.deepEqual(store.getApproval("d-v4")?.allowed_actions, []);
-      store.close();
     } finally {
+      store?.close();
       removeTmpDir(dir);
     }
   });
@@ -600,9 +601,10 @@ describe("action guard: store persistence, escalation, and v4 compatibility", ()
 describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
   it("enforces approved actions from dispatch.db, supports warn/off modes, and expires after finishAttempt", () => {
     const dir = mkdtempSync(join(tmpdir(), "dispatch-action-hook-"));
+    let store: Store | undefined;
     try {
       const cfg = loadFixtureConfig();
-      const store = new Store(dir);
+      store = new Store(dir);
       const liveNow = new Date();
       const rec = recommend(
         cfg,
@@ -767,9 +769,8 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
         runActionGuardHook(pushPayload, { DISPATCH_STATE_DIR: dir, DISPATCH_ACTION_GUARD_MODE: "enforce" }),
         "",
       );
-
-      store.close();
     } finally {
+      store?.close();
       removeTmpDir(dir);
     }
   });
