@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
+import { removeTmpDir } from "./helpers/tmp.ts";
 import { approve, planEscalation } from "../src/approval.ts";
 import {
   classifyToolAction,
@@ -531,7 +532,7 @@ describe("action guard: store persistence, escalation, and v4 compatibility", ()
 
       store.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmpDir(dir);
     }
   });
 
@@ -591,7 +592,7 @@ describe("action guard: store persistence, escalation, and v4 compatibility", ()
       assert.deepEqual(store.getApproval("d-v4")?.allowed_actions, []);
       store.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmpDir(dir);
     }
   });
 });
@@ -769,7 +770,7 @@ describe("action guard: pre-tool-action-guard.mjs hook integration", () => {
 
       store.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmpDir(dir);
     }
   });
 });

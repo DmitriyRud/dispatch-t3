@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
+import { removeTmpDir } from "./helpers/tmp.ts";
 import { approve } from "../src/approval.ts";
 import { ROOT, buildConfig } from "../src/config.ts";
 import { evaluateDelegateGuard, type ApprovedAttemptRow } from "../src/guard.ts";
@@ -199,7 +200,7 @@ describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
       );
       assert.equal(off, "");
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      removeTmpDir(dir);
     }
   });
 });

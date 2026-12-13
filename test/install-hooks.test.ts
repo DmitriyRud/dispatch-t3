@@ -15,13 +15,16 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { it } from "node:test";
+import { removeTmpDir } from "./helpers/tmp.ts";
 
 const repo = resolve(import.meta.dirname, "..");
 const warning = "Dispatch hook: Node 22.18+ required";
+// The installer writes paths into TOML/JSON strings, so Windows backslashes appear escaped.
+const escaped = (value: string) => JSON.stringify(value).slice(1, -1);
 
 it("renders templates with executable paths, installs only on request and preserves other Claude settings", (t) => {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "dispatch-install-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTmpDir(dir));
   const project = join(dir, "developer's project");
   const home = join(dir, "test home");
   const installer = join(project, "scripts/install-hooks.mjs");
@@ -39,7 +42,7 @@ it("renders templates with executable paths, installs only on request and preser
     });
   const destination = join(home, ".claude/settings.json");
   const dry = run();
-  assert.ok(dry.includes(`command = "${process.execPath}"\nargs = ["${project}/test.ts"]`));
+  assert.ok(dry.includes(`command = "${escaped(process.execPath)}"\nargs = ["${escaped(project)}/test.ts"]`));
   assert.equal(existsSync(destination), false);
 
   const preferredNode = join(home, ".nvm/versions/node/v22.18.0/bin/node");
@@ -57,7 +60,7 @@ it("renders templates with executable paths, installs only on request and preser
   };
   writeFileSync(destination, JSON.stringify(original));
   const dryPreferred = run();
-  assert.ok(dryPreferred.includes(`command = "${preferredNode}"`));
+  assert.ok(dryPreferred.includes(`command = "${escaped(preferredNode)}"`));
   assert.doesNotMatch(dryPreferred, /\/ABSOLUTE\/PATH|\/PATH\/TO\/NODE22/);
   assert.equal(readFileSync(destination, "utf8"), JSON.stringify(original));
   run("--write");
@@ -109,7 +112,7 @@ it("all hooks warn and exit successfully on an unsupported Node version", () => 
 
 it("action guard reports a failed database check and allows the call", (t) => {
   const state = mkdtempSync(join(tmpdir(), "dispatch-broken-guard-"));
-  t.after(() => rmSync(state, { recursive: true, force: true }));
+  t.after(() => removeTmpDir(state));
   writeFileSync(join(state, "dispatch.db"), "invalid SQLite fixture");
   const result = spawnSync(process.execPath, [join(repo, "hooks/pre-tool-action-guard.mjs")], {
     env: { ...process.env, DISPATCH_STATE_DIR: state, DISPATCH_ACTION_GUARD_MODE: "enforce" },
