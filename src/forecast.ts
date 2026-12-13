@@ -126,6 +126,7 @@ export function computePoolForecasts(
     }
     const sharePerHour = usdPerHour / effectiveBudget;
 
+    // st.remaining and st.resets_at describe the same (binding) window, see remainingFromWindows in usage.ts.
     let hoursToReset: number | null = null;
     if (st?.resets_at) {
       const resetMs = Date.parse(st.resets_at) - now.getTime();

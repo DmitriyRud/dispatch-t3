@@ -582,14 +582,25 @@ function snapshotDivergence(
     : undefined;
 }
 
-/** Remaining share of a pool = 1 − usage of its tightest window that has not reset yet. */
+/** Reset time of a window in ms; a window without one never resets, so it sorts last. */
+const resetMs = (w: UsageWindow) => (w.resets_at ? Date.parse(w.resets_at) : Number.POSITIVE_INFINITY);
+
+/**
+ * Remaining share of a pool = 1 − usage of its tightest window that has not reset yet. remaining and resets_at
+ * always come from that one window (never 5h usage with a weekly reset). On equal usage the window that resets
+ * later binds (it keeps the pool limited longer), then the name, so the result does not depend on window order.
+ */
 export function remainingFromWindows(
   windows: UsageWindow[],
   now: Date,
 ): { remaining: number; resets_at?: string } | undefined {
   const active = windows.filter((w) => !w.resets_at || new Date(w.resets_at) > now);
   if (!active.length) return undefined;
-  const binding = active.reduce((a, b) => (b.used > a.used ? b : a));
+  const binding = active.reduce((a, b) => {
+    if (b.used !== a.used) return b.used > a.used ? b : a;
+    if (resetMs(b) !== resetMs(a)) return resetMs(b) > resetMs(a) ? b : a;
+    return b.name < a.name ? b : a;
+  });
   return { remaining: 1 - binding.used, resets_at: binding.resets_at };
 }
 

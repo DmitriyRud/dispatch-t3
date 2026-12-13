@@ -190,3 +190,60 @@ describe("Phase 6 L4: observed token history", () => {
     assert.ok(adjusted.usd > base.usd);
   });
 });
+
+describe("forecast uses one binding window for remaining and reset", () => {
+  // $1 over the 0.5h min span on the $5 fixture budget -> 0.4 share/h.
+  const rows = [attempt({ finished_at: "2026-12-09T13:30:00Z", api_usd: 1, quota_delta: null })];
+  const forecastFor = (windows: Array<{ name: string; used: number; resets_at?: string }>) => {
+    const cfg = makeCfg();
+    const pools = poolStatuses(
+      cfg,
+      { pools: { "claude-pro": { windows, source: "claude-api", reported_at: "2026-12-09T13:58:00Z" } } },
+      now,
+    );
+    const f = computePoolForecasts(cfg, pools, rows, calibratePoolBudgets(cfg, rows), now)["claude-pro"];
+    return { st: pools["claude-pro"], f };
+  };
+  const fiveH = (used: number) => ({ name: "5h", used, resets_at: "2026-12-09T16:00:00Z" }); // 2h to reset
+  const weekly = (used: number) => ({ name: "weekly", used, resets_at: "2026-12-11T14:00:00Z" }); // 48h to reset
+
+  it("takes remaining and reset from the tighter window, never 5h usage with a weekly reset", () => {
+    for (const windows of [
+      [fiveH(0.2), weekly(0.6)],
+      [weekly(0.6), fiveH(0.2)],
+    ]) {
+      const { st, f } = forecastFor(windows);
+      assert.ok(Math.abs(st.remaining - 0.4) < 1e-9);
+      assert.equal(st.resets_at, "2026-12-11T14:00:00Z");
+      assert.equal(f.hours_to_reset, 48);
+      assert.equal(f.hours_to_exhaustion, 1); // 0.4 / 0.4 per hour
+      assert.equal(f.will_exhaust_before_reset, true);
+    }
+    for (const windows of [
+      [fiveH(0.9), weekly(0.6)],
+      [weekly(0.6), fiveH(0.9)],
+    ]) {
+      const { st, f } = forecastFor(windows);
+      assert.ok(Math.abs(st.remaining - 0.1) < 1e-9);
+      assert.equal(st.resets_at, "2026-12-09T16:00:00Z");
+      assert.equal(f.hours_to_reset, 2);
+      assert.equal(f.hours_to_exhaustion, 0.25);
+    }
+  });
+
+  it("on equal usage picks the later-resetting window regardless of window order", () => {
+    const a = forecastFor([fiveH(0.5), weekly(0.5)]);
+    const b = forecastFor([weekly(0.5), fiveH(0.5)]);
+    for (const { st, f } of [a, b]) {
+      assert.ok(Math.abs(st.remaining - 0.5) < 1e-9);
+      assert.equal(st.resets_at, "2026-12-11T14:00:00Z");
+      assert.equal(f.hours_to_reset, 48);
+      assert.equal(f.hours_to_exhaustion, 1.25);
+    }
+    assert.deepEqual(a.f, b.f);
+    // A tied window without a reset time binds over one that resets.
+    const c = forecastFor([fiveH(0.5), { name: "monthly", used: 0.5 }]);
+    assert.equal(c.st.resets_at, undefined);
+    assert.equal(c.f.hours_to_reset, null);
+  });
+});
