@@ -107,7 +107,7 @@ export function buildExpandArchiveCommand(archivePath, destDir) {
       "-NonInteractive",
       "-Command",
       "$ErrorActionPreference = 'Stop'; " +
-        "Expand-Archive -LiteralPath $env:SMOKE_ARCHIVE -DestinationPath $env:SMOKE_DEST -Force -ErrorAction Stop",
+        "Expand-Archive -LiteralPath $env:SMOKE_ARCHIVE -DestinationPath $env:SMOKE_DEST -ErrorAction Stop",
     ],
     env: { SMOKE_ARCHIVE: archivePath, SMOKE_DEST: destDir },
   };

@@ -176,9 +176,10 @@ describe("release tooling", () => {
       assert.equal(ps.args.length, 4);
       const psScript = ps.args[3];
       assert.ok(
-        psScript.includes("Expand-Archive -LiteralPath " + "$" + "env:SMOKE_ARCHIVE -DestinationPath " + "$" + "env:SMOKE_DEST -Force"),
+        psScript.includes("Expand-Archive -LiteralPath " + "$" + "env:SMOKE_ARCHIVE -DestinationPath " + "$" + "env:SMOKE_DEST -ErrorAction Stop"),
         psScript,
       );
+      assert.ok(!psScript.includes("-Force"), psScript);
       assert.ok(psScript.includes("-ErrorAction Stop"), psScript);
       assert.ok(!psScript.includes(winArchive) && !psScript.includes(winDest), "paths must not be inlined in the script");
       assert.deepEqual(ps.env, { SMOKE_ARCHIVE: winArchive, SMOKE_DEST: winDest });
