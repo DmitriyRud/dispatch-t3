@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { parse as parseYaml } from "yaml";
+import { ROOT } from "../src/config.ts";
+
+function runNode(scriptRelPath: string, args: string[]): string {
+  return execFileSync(process.execPath, [join(ROOT, scriptRelPath), ...args], {
+    cwd: ROOT,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  });
+}
+
+describe("release tooling", () => {
+  it("package.json files manifest excludes scripts/update-data.ts and forbidden dev files", () => {
+    const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      files?: string[];
+    };
+    assert.ok(Array.isArray(pkg.files) && pkg.files.length > 0, "package.json must declare files allowlist");
+    assert.equal(pkg.files.includes("scripts/update-data.ts"), false);
+    assert.equal(pkg.files.includes("scripts"), false);
+    assert.equal(pkg.files.includes("test"), false);
+    assert.equal(pkg.files.includes(".github"), false);
+    assert.equal(pkg.files.includes("AGENTS.md"), false);
+    assert.ok(pkg.files.includes("scripts/install-hooks.mjs"));
+    assert.ok(pkg.files.includes("scripts/validate-config.ts"));
+    assert.ok(pkg.files.includes("src"));
+    assert.ok(pkg.files.includes("config"));
+  });
+
+  it("validates strict SemVer release tags and extracts CHANGELOG sections", () => {
+    const stable = JSON.parse(runNode("scripts/release/changelog-notes.mjs", ["--validate-tag", "v0.2.1"])) as {
+      version: string;
+      channel: string;
+      prerelease: boolean;
+    };
+    assert.equal(stable.version, "0.2.1");
+    assert.equal(stable.channel, "stable");
+    assert.equal(stable.prerelease, false);
+
+    const beta = JSON.parse(runNode("scripts/release/changelog-notes.mjs", ["--validate-tag", "v0.3.0-beta.1"])) as {
+      version: string;
+      channel: string;
+      prerelease: boolean;
+    };
+    assert.equal(beta.version, "0.3.0-beta.1");
+    assert.equal(beta.channel, "beta");
+    assert.equal(beta.prerelease, true);
+
+    assert.throws(() => runNode("scripts/release/changelog-notes.mjs", ["--validate-tag", "0.2.1"]));
+    assert.throws(() => runNode("scripts/release/changelog-notes.mjs", ["--validate-tag", "v0.2.1-dev.1"]));
+    assert.throws(() => runNode("scripts/release/changelog-notes.mjs", ["--validate-tag", "v0.2.1;rm -rf /"]));
+
+    const notes = runNode("scripts/release/changelog-notes.mjs", ["--version", "0.2.0"]);
+    assert.match(notes, /Engineering Hardening/);
+    assert.throws(() => runNode("scripts/release/changelog-notes.mjs", ["--version", "9.9.9"]));
+    const fallback = runNode("scripts/release/changelog-notes.mjs", ["--version", "9.9.9", "--allow-unreleased"]);
+    assert.ok(fallback.trim().length > 0);
+  });
+
+  it("produces deterministic tar.gz and zip bundles, valid manifest, and passes smoke tests", () => {
+    const work = mkdtempSync(join(tmpdir(), "dispatch-release-test-"));
+    const out1 = join(work, "run1");
+    const out2 = join(work, "run2");
+    try {
+      const res1 = JSON.parse(
+        runNode("scripts/release/package.mjs", ["--ref", "HEAD", "--version", "0.2.0", "--out-dir", out1]),
+      ) as {
+        commit: string;
+        commitIso: string;
+        files: {
+          tarGz: { name: string; sha256: string };
+          zip: { name: string; sha256: string };
+          sbom: { name: string; sha256: string };
+        };
+      };
+      const res2 = JSON.parse(
+        runNode("scripts/release/package.mjs", ["--ref", "HEAD", "--version", "0.2.0", "--out-dir", out2]),
+      ) as typeof res1;
+
+      // Determinism: two independent builds from the same commit produce identical SHA-256 digests.
+      assert.equal(res1.files.tarGz.sha256, res2.files.tarGz.sha256, "tar.gz must be deterministic");
+      assert.equal(res1.files.zip.sha256, res2.files.zip.sha256, "zip must be deterministic");
+      assert.equal(res1.files.sbom.sha256, res2.files.sbom.sha256, "CycloneDX SBOM must be deterministic");
+
+      // Generate release-manifest.json with macOS/Linux verified and Windows unverified.
+      const notesPath = join(work, "notes.md");
+      runNode("scripts/release/changelog-notes.mjs", ["--version", "0.2.0", "--out", notesPath]);
+      const manifestRaw = runNode("scripts/release/manifest.mjs", [
+        "--generate",
+        "--dir",
+        out1,
+        "--tag",
+        "v0.2.0",
+        "--commit",
+        res1.commit,
+        "--date",
+        res1.commitIso,
+        "--notes-file",
+        notesPath,
+        "--linux-verified",
+        "--macos-verified",
+      ]);
+      const manifest = JSON.parse(manifestRaw) as {
+        runtime: { minVersion: string };
+        platforms: Array<{ os: string; status: string }>;
+        assets: Array<{ name: string; size: number; sha256: string }>;
+      };
+
+      assert.equal(manifest.runtime.minVersion, "22.18.0");
+      assert.equal(manifest.platforms.find((p) => p.os === "macos")?.status, "verified");
+      assert.equal(manifest.platforms.find((p) => p.os === "linux")?.status, "verified");
+      assert.equal(manifest.platforms.find((p) => p.os === "windows")?.status, "unverified");
+      assert.ok(existsSync(join(out1, "release-manifest.json")));
+
+      // Validate manifest and local release directory.
+      runNode("scripts/release/manifest.mjs", ["--validate", join(out1, "release-manifest.json")]);
+      runNode("scripts/release/verify-release.mjs", ["--dir", out1]);
+
+      // Verify GitHub assets comparison (missing -> plan upload, conflicting size -> abort, complete -> pass).
+      const emptyAssetsPath = join(work, "gh-empty.json");
+      writeFileSync(emptyAssetsPath, JSON.stringify({ assets: [] }));
+      const plan = runNode("scripts/release/verify-release.mjs", [
+        "--dir",
+        out1,
+        "--github-assets-json",
+        emptyAssetsPath,
+        "--plan-uploads",
+      ])
+        .trim()
+        .split("\n");
+      assert.equal(plan.length, 5, "Should plan 5 release files (tar.gz, zip, sbom, manifest, SHA256SUMS)");
+
+      const conflictAssetsPath = join(work, "gh-conflict.json");
+      writeFileSync(
+        conflictAssetsPath,
+        JSON.stringify({ assets: [{ name: manifest.assets[0].name, size: manifest.assets[0].size + 1 }] }),
+      );
+      assert.throws(() =>
+        runNode("scripts/release/verify-release.mjs", [
+          "--dir",
+          out1,
+          "--github-assets-json",
+          conflictAssetsPath,
+          "--plan-uploads",
+        ]),
+      );
+
+      // Run full package smoke test against both .tar.gz and .zip archives.
+      const smokeTar = JSON.parse(
+        runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "tar.gz", "--version", "0.2.0"]),
+      ) as { toolCount: number; serverInfo: { name: string; version: string } };
+      assert.equal(smokeTar.toolCount, 9);
+      assert.equal(smokeTar.serverInfo.name, "dispatch-t3");
+      assert.equal(smokeTar.serverInfo.version, "0.2.0");
+
+      const smokeZip = JSON.parse(
+        runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "zip", "--version", "0.2.0"]),
+      ) as { toolCount: number; serverInfo: { name: string; version: string } };
+      assert.equal(smokeZip.toolCount, 9);
+      assert.equal(smokeZip.serverInfo.version, "0.2.0");
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it("has valid workflow and dependabot YAML with least-privilege permissions and SHA-pinned actions", () => {
+    for (const file of [
+      ".github/workflows/ci.yml",
+      ".github/workflows/update-data.yml",
+      ".github/workflows/release.yml",
+    ]) {
+      const raw = readFileSync(join(ROOT, file), "utf8");
+      const doc = parseYaml(raw) as {
+        permissions?: Record<string, unknown>;
+        jobs?: Record<string, { steps?: Array<{ uses?: string }> }>;
+      };
+      assert.deepEqual(doc.permissions, {}, `Top-level permissions in ${file} must be empty`);
+      assert.ok(doc.jobs && Object.keys(doc.jobs).length > 0, `${file} must define jobs`);
+      for (const [jobName, job] of Object.entries(doc.jobs ?? {})) {
+        for (const step of job.steps ?? []) {
+          if (step.uses) {
+            assert.match(
+              step.uses,
+              /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/,
+              `Action "${step.uses}" in ${file} job "${jobName}" must be pinned to a 40-char commit SHA`,
+            );
+          }
+        }
+      }
+    }
+
+    const dependabot = parseYaml(readFileSync(join(ROOT, ".github/dependabot.yml"), "utf8")) as {
+      version?: number;
+      updates?: Array<{ "package-ecosystem"?: string }>;
+    };
+    assert.equal(dependabot.version, 2);
+    const ecosystems = new Set((dependabot.updates ?? []).map((u) => u["package-ecosystem"]));
+    assert.ok(ecosystems.has("npm"), "dependabot.yml must configure npm updates");
+    assert.ok(ecosystems.has("github-actions"), "dependabot.yml must configure github-actions updates");
+  });
+});

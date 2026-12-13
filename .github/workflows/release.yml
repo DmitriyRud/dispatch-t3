@@ -1,0 +1,578 @@
+# Release pipeline for Dispatch for T3 Code (dispatch-t3).
+# Primary trigger: push of an annotated SemVer tag `vX.Y.Z` (or `vX.Y.Z-(alpha|beta|rc).N`).
+# Manual dispatch supports `dry-run` (no release), `draft` (draft release only), `recover`, and `backfill`.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Execution mode (dry-run never touches GitHub Releases; draft stops before publishing)"
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - draft
+          - recover
+          - backfill
+      tag:
+        description: "Release tag (vX.Y.Z or vX.Y.Z-(alpha|beta|rc).N). Optional for dry-run."
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag || github.run_id }}
+  cancel-in-progress: false
+
+env:
+  NPM_CONFIG_FUND: "false"
+  GITLEAKS_VERSION: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+jobs:
+  validate:
+    name: Validate release metadata, tests & secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.meta.outputs.mode }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      ref: ${{ steps.meta.outputs.ref }}
+      commit: ${{ steps.meta.outputs.commit }}
+      commit_date: ${{ steps.meta.outputs.commit_date }}
+      channel: ${{ steps.meta.outputs.channel }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      allow_unreleased_notes: ${{ steps.meta.outputs.allow_unreleased_notes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Resolve and validate release target
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            MODE="publish"
+            TAG="$REF_NAME"
+          else
+            MODE="$INPUT_MODE"
+            TAG="$INPUT_TAG"
+          fi
+
+          if [ "$MODE" = "dry-run" ] && [ -z "$TAG" ]; then
+            PKG_VER="$(node -p 'JSON.parse(require("node:fs").readFileSync("package.json","utf8")).version')"
+            TAG="v${PKG_VER}"
+          fi
+
+          if [ -z "$TAG" ]; then
+            echo "::error::Tag input is required for mode=${MODE}."
+            exit 1
+          fi
+
+          PARSED="$(node scripts/release/changelog-notes.mjs --validate-tag "$TAG")"
+          VERSION="$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "$PARSED")"
+          CHANNEL="$(node -e 'console.log(JSON.parse(process.argv[1]).channel)' "$PARSED")"
+          PRERELEASE="$(node -e 'console.log(JSON.parse(process.argv[1]).prerelease)' "$PARSED")"
+
+          TAG_EXISTS=0
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            TAG_EXISTS=1
+          fi
+
+          ALLOW_UNRELEASED="false"
+          if [ "$MODE" = "publish" ] || [ "$MODE" = "recover" ] || [ "$MODE" = "backfill" ]; then
+            if [ "$TAG_EXISTS" -ne 1 ]; then
+              echo "::error::Tag ${TAG} does not exist in git."
+              exit 1
+            fi
+            OBJ_TYPE="$(git cat-file -t "refs/tags/${TAG}")"
+            if [ "$OBJ_TYPE" != "tag" ]; then
+              echo "::error::Tag ${TAG} must be an annotated git tag (got ${OBJ_TYPE})."
+              exit 1
+            fi
+            REF="refs/tags/${TAG}"
+            COMMIT="$(git rev-parse "${REF}^{commit}")"
+            if ! git merge-base --is-ancestor "$COMMIT" origin/main; then
+              echo "::error::Commit ${COMMIT} for tag ${TAG} is not an ancestor of origin/main."
+              exit 1
+            fi
+            TAG_PKG_VER="$(git show "${COMMIT}:package.json" | node -e 'const fs=require("node:fs"); console.log(JSON.parse(fs.readFileSync(0,"utf8")).version)')"
+            if [ "$TAG_PKG_VER" != "$VERSION" ]; then
+              echo "::error::Tag version (${VERSION}) does not match package.json version (${TAG_PKG_VER})."
+              exit 1
+            fi
+            git show "${COMMIT}:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
+            node scripts/release/changelog-notes.mjs --version "$VERSION" --changelog "$RUNNER_TEMP/CHANGELOG.md" >/dev/null
+          else
+            # dry-run or draft test: allow testing HEAD before cutting a tag
+            ALLOW_UNRELEASED="true"
+            if [ "$TAG_EXISTS" -eq 1 ]; then
+              REF="refs/tags/${TAG}"
+              COMMIT="$(git rev-parse "${REF}^{commit}")"
+            else
+              REF="HEAD"
+              COMMIT="$(git rev-parse HEAD)"
+            fi
+          fi
+
+          COMMIT_EPOCH="$(git show -s --format=%ct "$COMMIT")"
+          COMMIT_DATE="$(node -e 'console.log(new Date(Number(process.argv[1]) * 1000).toISOString())' "$COMMIT_EPOCH")"
+
+          {
+            echo "mode=${MODE}"
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "ref=${REF}"
+            echo "commit=${COMMIT}"
+            echo "commit_date=${COMMIT_DATE}"
+            echo "channel=${CHANNEL}"
+            echo "prerelease=${PRERELEASE}"
+            echo "allow_unreleased_notes=${ALLOW_UNRELEASED}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies (clean, no cache)
+        run: npm ci --no-audit --no-fund
+
+      - name: Run full check suite
+        run: npm run check
+
+      - name: Dependency audit & registry signatures
+        run: |
+          npm audit --audit-level=high
+          npm audit signatures
+
+      - name: Secret scan (gitleaks, checksum-verified)
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 .
+
+  test-matrix:
+    name: Test matrix (${{ matrix.os }} · Node ${{ matrix.node }})
+    needs: validate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: "22.18.0"
+            experimental: false
+          - os: ubuntu-latest
+            node: "24.x"
+            experimental: false
+          - os: macos-latest
+            node: "22.18.0"
+            experimental: false
+          - os: macos-latest
+            node: "24.x"
+            experimental: false
+          # Windows remains unverified until CI + manual verification are confirmed.
+          - os: windows-latest
+            node: "22.18.0"
+            experimental: true
+          - os: windows-latest
+            node: "24.x"
+            experimental: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  package:
+    name: Build deterministic bundle, SBOM & manifest
+    needs: [validate, test-matrix]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          ALLOW_UNRELEASED: ${{ needs.validate.outputs.allow_unreleased_notes }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+          git show "${COMMIT}:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
+          ARGS=(--version "$VERSION" --changelog "$RUNNER_TEMP/CHANGELOG.md" --out dist-release/release-notes.md)
+          if [ "$ALLOW_UNRELEASED" = "true" ]; then
+            ARGS+=(--allow-unreleased)
+          fi
+          node scripts/release/changelog-notes.mjs "${ARGS[@]}"
+
+      - name: Package portable archives (.tar.gz and .zip) and CycloneDX SBOM
+        env:
+          REF: ${{ needs.validate.outputs.commit }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          node scripts/release/package.mjs --ref "$REF" --version "$VERSION" --out-dir dist-release
+
+      - name: Generate and validate release-manifest.json
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          COMMIT_DATE: ${{ needs.validate.outputs.commit_date }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Windows is intentionally NOT marked verified until CI + manual verification are confirmed.
+          node scripts/release/manifest.mjs --generate \
+            --dir dist-release \
+            --tag "$TAG" \
+            --commit "$COMMIT" \
+            --date "$COMMIT_DATE" \
+            --notes-file dist-release/release-notes.md \
+            --repo "$REPO" \
+            --linux-verified \
+            --macos-verified \
+            --linux-verified-on "ubuntu-latest / Node 22.18.0, 24.x" \
+            --macos-verified-on "macos-latest / Node 22.18.0, 24.x" >/dev/null
+          node scripts/release/manifest.mjs --validate dist-release/release-manifest.json
+          node scripts/release/verify-release.mjs --dir dist-release
+
+      - name: Scan unpacked archive contents for secrets (gitleaks)
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          tar -xzf "dist-release/dispatch-t3-${VERSION}.tar.gz" -C "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/gitleaks" dir --redact --no-banner --exit-code 1 "$RUNNER_TEMP/unpacked"
+          rm -rf "$RUNNER_TEMP/unpacked"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: dist-release/
+          retention-days: 3
+          if-no-files-found: error
+
+  package-smoke:
+    name: Package smoke (${{ matrix.os }} · ${{ matrix.format }})
+    needs: [validate, package]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            format: tar.gz
+            experimental: false
+          - os: macos-latest
+            format: tar.gz
+            experimental: false
+          - os: windows-latest
+            format: zip
+            experimental: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: dist-release
+
+      - name: Run package smoke test
+        env:
+          FORMAT: ${{ matrix.format }}
+          MODE: ${{ needs.validate.outputs.mode }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          if [ "$MODE" = "publish" ] || [ "$MODE" = "recover" ] || [ "$MODE" = "backfill" ]; then
+            node scripts/release/smoke.mjs --dir dist-release --format "$FORMAT" --version "$VERSION"
+          else
+            node scripts/release/smoke.mjs --dir dist-release --format "$FORMAT"
+          fi
+        shell: bash
+
+  dry-run-summary:
+    name: Dry-run summary
+    needs: [validate, test-matrix, package, package-smoke]
+    if: needs.validate.outputs.mode == 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: dist-release
+
+      - name: Write dry-run Job Summary
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          CHANNEL: ${{ needs.validate.outputs.channel }}
+        run: |
+          {
+            echo "## Dispatch Release Dry-Run Summary"
+            echo ""
+            echo "- **Tag:** \`${TAG}\` (\`${VERSION}\`, channel \`${CHANNEL}\`)"
+            echo "- **Commit:** \`${COMMIT}\`"
+            echo "- **Publish skipped:** dry-run mode (no GitHub Release created, no Deploy Hook triggered)"
+            echo ""
+            echo "### SHA256SUMS"
+            echo '```'
+            cat dist-release/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Attest, draft, upload, verify & publish
+    needs: [validate, test-matrix, package, package-smoke]
+    if: needs.validate.outputs.mode != 'dry-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: dist-release
+
+      - name: Re-verify local bundle checksums and manifest
+        run: |
+          set -euo pipefail
+          (cd dist-release && sha256sum --check --strict SHA256SUMS)
+          node scripts/release/verify-release.mjs --dir dist-release
+
+      - name: Attest build provenance (Sigstore / GitHub Attestations)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist-release/SHA256SUMS
+
+      - name: Create or inspect release, upload missing assets without --clobber, verify & publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.validate.outputs.mode }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          COMMIT: ${{ needs.validate.outputs.commit }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TITLE="Dispatch for T3 Code ${VERSION}"
+
+          RELEASE_EXISTS=0
+          IS_DRAFT="true"
+          if gh release view "$TAG" --repo "$REPO" --json isDraft,assets > "$RUNNER_TEMP/release.json" 2>/dev/null; then
+            RELEASE_EXISTS=1
+            IS_DRAFT="$(node -e 'console.log(String(JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).isDraft))' "$RUNNER_TEMP/release.json")"
+          fi
+
+          if [ "$RELEASE_EXISTS" -eq 0 ]; then
+            if [ "$MODE" = "backfill" ]; then
+              echo "::error::Backfill mode requires an existing release for ${TAG}."
+              exit 1
+            fi
+            gh release create "$TAG" \
+              --repo "$REPO" \
+              --draft \
+              --target "$COMMIT" \
+              --title "$TITLE" \
+              --notes-file dist-release/release-notes.md
+            gh release view "$TAG" --repo "$REPO" --json isDraft,assets > "$RUNNER_TEMP/release.json"
+          else
+            if [ "$IS_DRAFT" = "false" ] && [ "$MODE" != "backfill" ]; then
+              # Idempotent no-op if already published with complete matching assets; fail on mismatch.
+              node scripts/release/verify-release.mjs --dir dist-release --github-assets-json "$RUNNER_TEMP/release.json"
+              echo "Release ${TAG} is already published with complete verified assets (no-op)."
+              echo "Release \`${TAG}\` already published with complete verified assets (no-op)." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          # Upload only missing assets without --clobber (conflicting remote sizes/digests abort).
+          node scripts/release/verify-release.mjs --dir dist-release --github-assets-json "$RUNNER_TEMP/release.json" --plan-uploads > "$RUNNER_TEMP/to-upload.txt"
+          mapfile -t TO_UPLOAD < "$RUNNER_TEMP/to-upload.txt"
+          if [ "${#TO_UPLOAD[@]}" -gt 0 ]; then
+            gh release upload "$TAG" --repo "$REPO" "${TO_UPLOAD[@]}"
+          fi
+
+          # Verify uploaded assets match release-manifest.json and SHA256SUMS.
+          gh release view "$TAG" --repo "$REPO" --json assets > "$RUNNER_TEMP/release-after.json"
+          node scripts/release/verify-release.mjs --dir dist-release --github-assets-json "$RUNNER_TEMP/release-after.json"
+
+          if [ "$MODE" = "publish" ]; then
+            # Compute --latest using strict SemVer comparison across published stable releases.
+            gh release list --repo "$REPO" --limit 100 --exclude-drafts --exclude-pre-releases --json tagName > "$RUNNER_TEMP/stable-releases.json"
+            IS_LATEST="$(node -e '
+              const fs = require("node:fs");
+              const tag = process.argv[1];
+              const isPre = process.argv[2] === "true";
+              if (isPre) { console.log("false"); process.exit(0); }
+              const parse = (t) => {
+                const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(t);
+                return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+              };
+              const cmp = (a, b) => (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
+              const target = parse(tag);
+              if (!target) { console.log("false"); process.exit(0); }
+              const list = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+              let highest = true;
+              for (const item of list) {
+                const other = parse(item.tagName);
+                if (other && cmp(other, target) > 0) highest = false;
+              }
+              console.log(highest ? "true" : "false");
+            ' "$TAG" "$PRERELEASE" "$RUNNER_TEMP/stable-releases.json")"
+
+            EDIT_ARGS=(--repo "$REPO" --draft=false)
+            if [ "$PRERELEASE" = "true" ]; then
+              EDIT_ARGS+=(--prerelease)
+            else
+              EDIT_ARGS+=(--prerelease=false --latest="$IS_LATEST")
+            fi
+            gh release edit "$TAG" "${EDIT_ARGS[@]}"
+          fi
+
+          {
+            echo "## Dispatch Release Summary (\`${MODE}\`)"
+            echo ""
+            echo "- **Tag:** \`${TAG}\` (\`${VERSION}\`)"
+            echo "- **Commit:** \`${COMMIT}\`"
+            if [ "$MODE" = "draft" ] || [ "$MODE" = "recover" ]; then
+              echo "- **Status:** Draft release updated and verified (not published)."
+            elif [ "$MODE" = "backfill" ]; then
+              echo "- **Status:** Existing release backfilled with verified assets (provenance built from \`main\` workflow tooling against tag commit \`${COMMIT}\`)."
+            else
+              echo "- **Status:** Published and verified."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  notify-site:
+    name: Trigger Methodgrain site rebuild (Deploy Hook)
+    needs: [validate, publish]
+    if: needs.validate.outputs.mode == 'publish' && needs.validate.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: site-deploy
+    permissions: {}
+    continue-on-error: true
+    outputs:
+      notified: ${{ steps.hook.outputs.notified }}
+    steps:
+      - name: POST Cloudflare Workers Builds Deploy Hook
+        id: hook
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_HOOK_URL:-}" ]; then
+            echo "notified=false" >> "$GITHUB_OUTPUT"
+            echo "CLOUDFLARE_DEPLOY_HOOK_URL secret is not configured in environment site-deploy; skipping site rebuild trigger." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          curl -sS --fail --max-time 30 -X POST "$DEPLOY_HOOK_URL" >/dev/null
+          echo "notified=true" >> "$GITHUB_OUTPUT"
+          echo "Methodgrain Deploy Hook triggered successfully." >> "$GITHUB_STEP_SUMMARY"
+
+  confirm-site:
+    name: Confirm version on methodgrain.dev/downloads/
+    needs: [validate, notify-site]
+    if: always() && needs.validate.outputs.mode == 'publish' && needs.validate.outputs.prerelease != 'true' && needs.notify-site.outputs.notified == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: site-deploy
+    permissions: {}
+    continue-on-error: true
+    steps:
+      - name: Poll methodgrain.dev/downloads/ for new version
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          DEPLOY_HOOK_URL: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          URL="https://methodgrain.dev/downloads/"
+          RETRIED=0
+          for attempt in $(seq 1 16); do
+            if curl -sSfL --max-time 15 "$URL" | grep -Fq "$VERSION"; then
+              echo "Confirmed version \`${VERSION}\` live on ${URL} (attempt ${attempt})." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$attempt" -eq 8 ] && [ "$RETRIED" -eq 0 ] && [ -n "${DEPLOY_HOOK_URL:-}" ]; then
+              curl -sS --fail --max-time 30 -X POST "$DEPLOY_HOOK_URL" >/dev/null || true
+              RETRIED=1
+            fi
+            sleep 30
+          done
+          echo "::warning::Version ${VERSION} did not appear on ${URL} within polling window."
+          echo "Version \`${VERSION}\` was not observed on ${URL} within ~8 minutes. Check Cloudflare Workers Builds dashboard." >> "$GITHUB_STEP_SUMMARY"
+          exit 1

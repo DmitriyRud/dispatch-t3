@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Dispatch for T3 Code (`dispatch-t3`) is currently in `0.1.x` development. Security fixes are applied to the `main` branch.
+Dispatch for T3 Code (`dispatch-t3`) is currently in `0.2.x` development. Security fixes are applied to the `main` branch and shipped in patch releases.
 
 ## Reporting a Vulnerability
 
@@ -101,5 +101,29 @@ Dispatch is an **advisory model-and-effort selection tool** for the user's own l
 
 ## Supply-Chain & CI Controls
 
-- Minimal runtime dependency surface: 3 direct runtime dependencies (`@modelcontextprotocol/sdk`, `yaml`, `zod`).
-- GitHub Actions CI (`.github/workflows/ci.yml`) enforces `permissions: { contents: read }`, explicit `timeout-minutes`, commit-SHA-pinned actions, `npm ci`, `npm audit --audit-level=high`, TypeScript typechecking, config validation, and the full test suite.
+- Minimal runtime dependency surface: 3 direct runtime dependencies (`@modelcontextprotocol/sdk`, `yaml`, `zod`), zero native binaries (`*.node` / `binding.gyp`), and zero production lifecycle install scripts.
+- All GitHub Actions workflows (`.github/workflows/ci.yml`, `.github/workflows/update-data.yml`, `.github/workflows/release.yml`) declare top-level `permissions: {}` with per-job least privilege, explicit `timeout-minutes`, and full 40-character commit-SHA-pinned actions.
+- Continuous integration runs `npm ci`, `npm audit --audit-level=high`, `npm audit signatures`, Biome lint/format checks, TypeScript typechecking, config validation, the full test suite, and checksum-verified `gitleaks` secret scanning across git history.
+- Dependency and GitHub Actions updates are automated via `.github/dependabot.yml`.
+
+### Release Verification & Distribution Boundaries
+
+- Official portable bundles (`.tar.gz` and `.zip`) are produced by `.github/workflows/release.yml` from `git archive` using the `package.json` `files` allowlist (`scripts/update-data.ts`, tests, and untracked files are excluded), alongside `SHA256SUMS`, a CycloneDX SBOM (`dispatch-t3-<version>.cdx.json`), `release-manifest.json`, and GitHub Artifact Attestations (Sigstore).
+- Verify downloaded archives before use:
+  ```bash
+  sha256sum --check SHA256SUMS --ignore-missing
+  gh attestation verify dispatch-t3-<version>.tar.gz -R DmitriyRud/dispatch-t3
+  ```
+- **Unsigned script bundle:** Dispatch ships TypeScript/JavaScript source executed by the user's system `node` binary rather than a compiled executable; release archives are not Apple Developer ID signed/notarized or Authenticode signed (`signing: unsigned`, `notarization: not-applicable`). Checksums and GitHub attestations verify artifact integrity and build provenance, not OS code-signing trust.
+
+### Repository Governance Settings (Maintainer Checklist)
+
+The following GitHub repository settings are managed manually by the repository owner in GitHub Settings (never automated via API from CI):
+
+- **Code security:** Enable GitHub Secret Scanning, Push Protection, and Dependabot security alerts.
+- **Rulesets:**
+  - Tag ruleset matching `v*`: restrict creation to repository admin/owner; block tag deletion and force-updates.
+  - Branch ruleset on `main`: require pull requests and passing CI checks before merge; block force-pushes and branch deletion.
+- **Actions security:** Keep default `GITHUB_TOKEN` permissions read-only; optionally enable "Require actions to be pinned to a full-length commit SHA".
+- **Environments:** Configure `release` (used only by the `publish` job) and `site-deploy` (holding `CLOUDFLARE_DEPLOY_HOOK_URL`, used only by `notify-site`/`confirm-site`).
+- **Immutable releases:** Enable immutable releases in repository settings after completing dry-run and draft release testing.
