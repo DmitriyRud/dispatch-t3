@@ -2,13 +2,6 @@
 
 ## Unreleased
 
-- Codex: new `persistent` reasoning effort (`providers.codex.effort_values`), meant only for long-lived sessions, not ordinary tasks.
-- Antigravity: retired models `gemini-4-argon` and `gemini-3.8-flash` are disabled (`enabled: false`).
-- `catalog_sync.ignore_models` now also ignores `claude-mythos-5*` (`claude-mythos-5`, `-5-1`, `-5-2`) and `gpt-5.6-cyber`, so they are not reported as new models.
-- `scripts/astra-cost-report.ts`: lists open attempts (no outcome), applies a model threshold of 30 non-blocked finished attempts per effort alongside the router activation threshold, and compares `gpt-6.3-astra` with `gpt-6.2-astra` and `gpt-6.2-sol`.
-- Tests no longer read the live `config/*.yaml`: every config-dependent test (including the `scripts/demo.ts` run) uses the frozen `test/fixtures/config`.
-- Quota forecast fix: a pool's remaining share and reset time always come from one binding window; on equal usage the later-resetting window binds, so 5h and weekly windows are never mixed and the result no longer depends on window order.
-
 ## 0.2.0 — 2026-12-13
 
 ### Release 0.2.0 — Engineering Hardening
@@ -18,6 +11,20 @@
 - Mermaid architecture diagrams, retrospective ADRs, and engineering evidence docs.
 - Dispatch logo variants shown in the README.
 - Server version is now read from `package.json` instead of being hardcoded.
+
+### Added
+- Codex: new `persistent` reasoning effort (`providers.codex.effort_values`), meant only for long-lived sessions, not ordinary tasks.
+
+### Changed
+- Antigravity: retired models `gemini-4-argon` and `gemini-3.8-flash` are disabled (`enabled: false`).
+- `catalog_sync.ignore_models` now also ignores `claude-mythos-5*` (`claude-mythos-5`, `-5-1`, `-5-2`) and `gpt-5.6-cyber`, so they are not reported as new models.
+- `scripts/astra-cost-report.ts`: lists open attempts (no outcome), applies a model threshold of 30 non-blocked finished attempts per effort alongside the router activation threshold, and compares `gpt-6.3-astra` with `gpt-6.2-astra` and `gpt-6.2-sol`.
+
+### Tests
+- Tests no longer read the live `config/*.yaml`: every config-dependent test (including the `scripts/demo.ts` run) uses the frozen `test/fixtures/config`.
+
+### Fixed
+- Quota forecast fix: a pool's remaining share and reset time always come from one binding window; on equal usage the later-resetting window binds, so 5h and weekly windows are never mixed and the result no longer depends on window order.
 
 ## 0.1.0 — 2026-11-19
 - First release: an MCP server recommending executors for T3 Code.
