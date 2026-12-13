@@ -63,6 +63,8 @@ gh attestation verify dispatch-t3-<version>.tar.gz -R DmitriyRud/dispatch-t3
 
 Archives are unsigned script bundles (no Apple notarization or Authenticode): the checksums and the attestation confirm integrity and origin. Details: [SECURITY.md](SECURITY.md#release-verification--distribution-boundaries).
 
+Distribution channels: npm and Homebrew are deferred and will not be published until the project has a command-line entry point and a public install path. WinGet is not submitted yet. Install from the GitHub release archives or from source.
+
 ## Connecting to T3 Code
 
 T3 Code runs agents through their native harnesses, so the MCP server is registered **in every provider** whose threads you will orchestrate from. Replace `/ABSOLUTE/PATH/TO` with the path to the repository everywhere.
