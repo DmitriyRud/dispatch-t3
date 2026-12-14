@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { ROOT } from "../src/config.ts";
+const PKG_VERSION = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string }).version;
 
 function runNode(scriptRelPath: string, args: string[], env?: NodeJS.ProcessEnv): string {
   return execFileSync(process.execPath, [join(ROOT, scriptRelPath), ...args], {
@@ -224,7 +225,7 @@ describe("release tooling", () => {
       const res1 = JSON.parse(
         runNode(
           "scripts/release/package.mjs",
-          ["--ref", "HEAD", "--version", "0.2.1", "--out-dir", out1],
+          ["--ref", "HEAD", "--version", PKG_VERSION, "--out-dir", out1],
           envWithoutNpmExecpath,
         ),
       ) as {
@@ -237,7 +238,7 @@ describe("release tooling", () => {
         };
       };
       const res2 = JSON.parse(
-        runNode("scripts/release/package.mjs", ["--ref", "HEAD", "--version", "0.2.1", "--out-dir", out2]),
+        runNode("scripts/release/package.mjs", ["--ref", "HEAD", "--version", PKG_VERSION, "--out-dir", out2]),
       ) as typeof res1;
 
       // Determinism: two independent builds from the same commit produce identical SHA-256 digests.
@@ -253,7 +254,7 @@ describe("release tooling", () => {
         "--dir",
         out1,
         "--tag",
-        "v0.2.1",
+        `v${PKG_VERSION}`,
         "--commit",
         res1.commit,
         "--date",
@@ -310,17 +311,17 @@ describe("release tooling", () => {
 
       // Run full package smoke test against both .tar.gz and .zip archives.
       const smokeTar = JSON.parse(
-        runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "tar.gz", "--version", "0.2.1"]),
+        runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "tar.gz", "--version", PKG_VERSION]),
       ) as { toolCount: number; serverInfo: { name: string; version: string } };
       assert.equal(smokeTar.toolCount, 10);
       assert.equal(smokeTar.serverInfo.name, "dispatch-t3");
-      assert.equal(smokeTar.serverInfo.version, "0.2.1");
+      assert.equal(smokeTar.serverInfo.version, PKG_VERSION);
 
       const smokeZip = JSON.parse(
-        runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "zip", "--version", "0.2.1"]),
+        runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "zip", "--version", PKG_VERSION]),
       ) as { toolCount: number; serverInfo: { name: string; version: string } };
       assert.equal(smokeZip.toolCount, 10);
-      assert.equal(smokeZip.serverInfo.version, "0.2.1");
+      assert.equal(smokeZip.serverInfo.version, PKG_VERSION);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
