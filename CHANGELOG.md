@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+- `/release` command and `release` skill for cutting stable releases with explicit confirmations (`.claude/commands/release.md`, `.claude/skills/release/SKILL.md`).
+- Release planning script (`scripts/release/plan-release.mjs`) with tests.
+- Distribution channels status note in the release documentation.
+
+### Changed
+- Prerelease tags (`v*-*`) run in dry-run mode and never publish; only stable tags publish.
+- Release system documentation updated to match the current workflow.
+- Dependencies: `typescript` 5.9 → 7.0.2 and `@types/node` 22 → 26.6.12.
+
 ## 0.2.1 — 2026-12-13
 
 ### Added
