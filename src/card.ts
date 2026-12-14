@@ -21,6 +21,15 @@ function quotaIcon(c: Candidate): string {
 
 const T = {
   ru: {
+    availability: { verified: "подтверждено", inferred: "по локальным данным", unverified: "не проверено" },
+    prices: "тариф",
+    estimate: "оценка цены",
+    prior: "оценочный приор",
+    pending: "ожидаются данные",
+    measured: "измерено",
+    imputed: "по приору",
+    derived: "расчёт",
+    stale: "устарело",
     risk: "риск",
     threshold: "порог",
     alternatives: "Альтернативы",
@@ -48,6 +57,15 @@ const T = {
       `\`current\` не совпадает с данными треда (${diff}). same_as_current отключён; передайте верный \`current\` (по t3_thread_read) и повторите recommend_executor, либо делегируйте.`,
   },
   en: {
+    availability: { verified: "confirmed", inferred: "locally inferred", unverified: "unverified" },
+    prices: "listed rate",
+    estimate: "estimated rate",
+    prior: "estimated prior",
+    pending: "enrichment pending",
+    measured: "measured",
+    imputed: "imputed",
+    derived: "derived",
+    stale: "stale",
     risk: "risk",
     threshold: "threshold",
     alternatives: "Alternatives",
@@ -113,6 +131,26 @@ function altRow(c: Candidate, t: (typeof T)["ru"]): string {
   return `| **${c.rank}** | ${c.label} *(${c.provider}${currentTag})* | \`${c.effort}\` | ${fitCell} | ${usd(c.est_api_usd)} | ${quota} |`;
 }
 
+function evidenceLine(c: Candidate, t: (typeof T)["ru"]) {
+  const e = c.evidence;
+  const sources = e.price_sources ?? ["yaml"];
+  const listed = sources.every((s) => s === "catalog:litellm" || s === "catalog:openrouter");
+  const parts = [
+    t.availability[c.availability] + " (" + (e.availability_source ?? "config") + ")",
+    (listed ? t.prices : t.estimate) + " (" + sources.map((s) => s.replace("catalog:", "")).join("/") + ")",
+  ];
+  if (e.provisional_prior !== undefined) parts.push(t.prior + " " + e.provisional_prior);
+  const measured = e.measured;
+  const derived = e.derived ?? [];
+  const compact = (s: string) => s.replace(/\((?:vendor|independent|derived), /, "(");
+  if (measured.length) parts.push(t.measured + " " + measured.map(compact).join(", "));
+  if (derived.length) parts.push(t.derived + " " + derived.map(compact).join(", "));
+  if (e.imputed.length) parts.push(t.imputed + " " + e.imputed.join(", "));
+  if (e.pending) parts.push(t.pending);
+  if (e.stale.length) parts.push(t.stale);
+  return "**#" + c.rank + "** " + parts.join(" · ");
+}
+
 export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLanguage): string {
   const t = T[lang ?? resolveLanguage(cfg.language, rec.task.language)];
   const sections: string[] = [];
@@ -135,6 +173,7 @@ export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLa
       ].join("\n");
       sections.push(table);
     }
+    sections.push(rec.candidates.map((c) => evidenceLine(c, t)).join("  \n"));
   }
 
   if (rec.warnings.length === 1) {

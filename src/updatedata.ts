@@ -3,19 +3,9 @@
 // a proposal: the weekly GitHub Action opens a PR and a person merges it.
 // Edits are made in place by node position, so the diff shows only the changed numbers and comments survive.
 // A failing source is reported in the PR body and never stops the others.
-import { parseDocument, isMap, isPair, type Document } from "yaml";
-import {
-  arenaUrl,
-  familyKey,
-  llmStatsUrl,
-  parseArena,
-  parseLlmStats,
-  parseTbench,
-  rowKey,
-  TBENCH_URL,
-  type Board,
-  type BoardRow,
-} from "./benchdata.ts";
+import { stringify, parseDocument, isMap, isPair, type Document } from "yaml";
+import { readBoard, noteOf, bestRows, type Board, type SyncSpec } from "./benchdata.ts";
+export type { SyncSpec } from "./benchdata.ts";
 import { buildConfig, validateConfig } from "./config.ts";
 import { readCatalog } from "./catalog.ts";
 import { LITELLM_URL, OPENROUTER_URL, parseLiteLLM, parseOpenRouter, sourceIds, type Price } from "./refresh.ts";
@@ -25,21 +15,6 @@ export interface UpdateDeps {
   fetch: typeof fetch;
   now(): Date;
   timeoutMs: number;
-}
-
-export interface SyncSpec {
-  source: "tbench" | "llm-stats" | "arena";
-  /** tbench: leaderboard title the config tracks, e.g. "Terminal-Bench 4.0" (a version change is not applied). */
-  board?: string;
-  /** llm-stats: page slug. */
-  page?: string;
-  /** arena: dataset config (webdev, text, …). */
-  category?: string;
-  /**
-   * What `reference` follows: `leader` (default) — the top row of the board; `configured` — the best row among the
-   * families in config/router.yaml, for boards topped by systems that are not a model you can run (Copilot Fusion).
-   */
-  reference?: "leader" | "configured";
 }
 
 export interface ScoreChange {
@@ -167,42 +142,6 @@ async function get(deps: UpdateDeps, url: string, retries = 1): Promise<Response
   }
 }
 
-async function readBoard(spec: SyncSpec, deps: UpdateDeps): Promise<Board> {
-  if (spec.source === "tbench") return parseTbench(await (await get(deps, TBENCH_URL)).text());
-  if (spec.source === "llm-stats") {
-    if (!spec.page) throw new Error("sync.page is required for llm-stats");
-    return parseLlmStats(await (await get(deps, llmStatsUrl(spec.page))).text(), spec.page);
-  }
-  if (spec.source === "arena") {
-    const category = spec.category ?? "webdev";
-    const pages: any[] = [];
-    // The leaderboard is sorted by rating; the first pages hold every model worth tracking.
-    for (let offset = 0; offset < 300; offset += 100) {
-      const body: any = await (await get(deps, arenaUrl(category, offset))).json();
-      pages.push(body);
-      if (!Array.isArray(body?.rows) || body.rows.length < 100) break;
-    }
-    return parseArena(pages, category);
-  }
-  throw new Error(`unknown sync.source '${(spec as any).source}'`);
-}
-
-const noteOf = (r: BoardRow) =>
-  [r.via, r.harness ? `${r.harness} harness` : "", r.effort ? `${r.effort} effort` : ""].filter(Boolean).join(", ");
-
-/** Best row per family among the configured families. */
-function bestRows(board: Board, families: string[]): Map<string, BoardRow> {
-  const out = new Map<string, BoardRow>();
-  const byKey = new Map(families.map((f) => [familyKey(f), f]));
-  for (const r of board.rows) {
-    const family = byKey.get(rowKey(r));
-    if (!family) continue;
-    const prev = out.get(family);
-    if (!prev || r.score > prev.score) out.set(family, r);
-  }
-  return out;
-}
-
 // ---------- main ----------
 
 export async function updateData(
@@ -307,7 +246,7 @@ export async function updateData(
     const label = `${bkey} (${spec.source})`;
     let board: Board;
     try {
-      board = await readBoard(spec, deps);
+      board = await readBoard(spec, (url) => get(deps, url));
       result.sources.push({ source: label, status: "ok", rows: board.rows.length });
     } catch (e) {
       result.sources.push({ source: label, status: "error" });
@@ -483,3 +422,58 @@ export function reportMarkdown(r: UpdateResult): string {
 }
 
 export const hasChanges = (r: UpdateResult) => r.prices.length + r.scores.length + r.references.length > 0;
+
+// Reviewed public model fragments only. Never read the runtime catalog, import an
+// account, enable a model, or replace a seed during promotion.
+export function promoteModels(routerText: string, benchText: string, fragment: string): string {
+  const router = parseDocument(routerText);
+  const doc = parseDocument(fragment);
+  const raw = router.toJS();
+  const proposal = doc.toJS();
+  if (doc.errors.length || !proposal?.models || Object.keys(proposal).some((k) => k !== "models"))
+    throw new Error("Expected a reviewed models-only seed fragment");
+  const at = lastPairEnd(router, ["models"], routerText);
+  if (!at) throw new Error("Missing seed models");
+  const entries = Object.entries<any>(proposal.models);
+  if (!entries.length) throw new Error("No models to promote");
+  const safe = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+  const publicModels: Record<string, unknown> = {};
+  for (const [key, m] of entries) {
+    if (
+      !safe.test(key) ||
+      key in raw.models ||
+      typeof m?.model !== "string" ||
+      !m.model.split("/").every((s: string) => safe.test(s)) ||
+      typeof m.family !== "string" ||
+      !safe.test(m.family) ||
+      !Object.hasOwn(raw.providers, m.provider) ||
+      !Object.hasOwn(raw.pools, m.pool) ||
+      m.enabled !== false ||
+      !(m.price?.input > 0 && m.price?.output > 0) ||
+      !Array.isArray(m.efforts) ||
+      !Array.isArray(m.capabilities) ||
+      typeof m.prior !== "number" ||
+      Object.values<any>(raw.models).some((x) => x.provider === m.provider && x.model === m.model)
+    )
+      throw new Error("Expected a unique disabled public model with explicit metadata and existing provider and pool");
+    publicModels[key] = {
+      provider: m.provider,
+      model: m.model,
+      family: m.family,
+      pool: m.pool,
+      enabled: false,
+      prior: m.prior,
+      efforts: m.efforts,
+      capabilities: m.capabilities,
+      price: { input: m.price.input, output: m.price.output },
+    };
+  }
+  const lines = stringify(publicModels)
+    .trimEnd()
+    .split("\n")
+    .map((line) => at.indent + line);
+  const next = applyEdits(routerText, [{ start: at.end, end: at.end, text: "\n" + lines.join("\n") }]);
+  if (validateConfig(buildConfig(parseDocument(next).toJS(), parseDocument(benchText).toJS())).length)
+    throw new Error("Seed validation failed");
+  return next;
+}

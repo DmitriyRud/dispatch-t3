@@ -1,6 +1,5 @@
 // D4: models that appeared in or disappeared from the sources, compared with config/router.yaml.
-// New models are only shown (with a YAML draft), never added to the choice: prior, capabilities and the pool
-// are judgements the user makes. Sources: T3 Code snapshots (D8), the Codex models cache, OpenRouter, and the
+// Diagnostics and review drafts are independent of automatic eligibility in runtime.ts. Sources: T3 Code snapshots (D8), the Codex models cache, OpenRouter, and the
 // `available` list of orchestrator_capabilities passed to recommend_executor.
 import type { Catalog } from "./catalog.ts";
 import { fromOpenRouterId } from "./refresh.ts";
@@ -37,6 +36,7 @@ export interface MissingModel {
 export interface ModelChanges {
   new: NewModel[];
   missing: MissingModel[];
+  drafts?: string[];
 }
 
 export interface ChangeOptions {
@@ -75,7 +75,7 @@ export function yamlDraft(d: {
   const price =
     d.price?.input !== undefined && d.price?.output !== undefined
       ? `{ input: ${d.price.input}, output: ${d.price.output} }`
-      : "{ input: 0, output: 0 }   # TODO: price per 1M tokens";
+      : "{ input: null, output: null }   # TODO: price per 1M tokens";
   const lines = [
     `${yamlValue(d.key)}:`,
     `  provider: ${d.provider ?? "TODO"}`,
@@ -163,10 +163,10 @@ export function modelChanges(
   };
 
   for (const [inst, i] of Object.entries(catalog.instances ?? {})) {
-    if (i.status === "disabled") continue;
+    if (i.status !== "ready") continue;
     for (const slug of i.models) {
       listedBySnapshot.add(slug);
-      add(inst, slug, "t3-snapshot");
+      add(inst, slug, i.selection?.[slug]?.source ?? i.source);
     }
   }
   for (const [name, l] of Object.entries(catalog.listings ?? {})) {
@@ -215,7 +215,7 @@ export function modelChanges(
     if (!inst) continue;
     const lists: Array<[string, string[]]> = [];
     const snap = catalog.instances?.[inst];
-    if (snap && snap.status !== "disabled") lists.push([`t3-snapshot:${inst}`, snap.models]);
+    if (snap?.status === "ready") lists.push([`${snap.source}:${inst}`, snap.models]);
     const cache = catalog.listings?.[`codex-models-cache/${inst}`];
     if (cache) lists.push([`codex-models-cache:${inst}`, cache.models]);
     if (!lists.length) continue;
@@ -235,7 +235,7 @@ export function modelChanges(
   if (recent.length)
     warnings.push(
       `New models not in config/router.yaml: ${recent.map((x) => (x.instance ? `${x.model} (${x.instance})` : `${x.model} (OpenRouter)`)).join(", ")}. ` +
-        "router_status.catalog.model_changes has a YAML draft for each; they are not recommended until added.",
+        "router_status.catalog.model_changes has a YAML draft for each; see catalog.discovery for routing eligibility.",
     );
   for (const x of missing.filter((x) => x.enabled))
     warnings.push(
@@ -246,7 +246,7 @@ export function modelChanges(
 
 /**
  * Runnable models from orchestrator_capabilities that neither the config nor any catalog model list knows.
- * Only instances of configured providers: drivers the router does not use (cursor, …) are not its business.
+ * Includes registered runtime providers. Instances without a driver are diagnosed during reconciliation.
  */
 export function unknownAvailable(
   available: AvailableModel[] | undefined,

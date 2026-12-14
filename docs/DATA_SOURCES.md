@@ -113,3 +113,17 @@ A benchmark with a `sync` block in `config/benchmarks.yaml` is updated by the we
   `reference` is the best model in the config (65.76), not the board leader Copilot Fusion (71.2): that is GitHub's multi-model system, to which
   a task cannot be directed, and a reference based on it would understate the `fit` of all models by ~8 % and raise effort.
 - Effort curves (`default_effort_curve`) are an expert estimate, not a measurement. Calibrate through `log_outcome`.
+
+## Runtime discovery and recovery
+
+The runnable inventory supplied by the orchestrator takes precedence for the current task. Fresh T3 snapshots supply selection descriptors and explicit capability flags. The Codex cache supplies fallback effort levels. A public listing cannot establish that a model can run. Unknown drivers need an observed option ID with supported values or verified effort slugs. Boolean thinking options, prompt keywords and unmapped values cannot supply an effort. Without metadata, the provider remains visible. T3 can close this gap by supplying child eligibility, driver, model options and capability flags for each instance.
+
+For additional families, price acquisition accepts explicit mappings, existing vendor mappings or a unique exact slug match, ignoring case. Ambiguous names stay unpriced. Prices are USD per million tokens. New targets need positive input and output prices. A configured family can supply a seed estimate for the identical model ID. Published prices remain proxies for subscription use. Provisional prior defaults to 0.80 and the existing imputation penalty still applies.
+
+The three configured sync adapters above retrieve public datasets and match locally. No model inventory or account data is sent. Arena uses up to three pages. The cache distinguishes no match from acquisition failure. An incompatible title, scale or numeric range produces a review notice. Additional Tbench titles in the same payload are reported for review. Sources without version or methodology metadata cannot reveal silent changes. Maintainers must verify those changes and configure normalization and task weights for new definitions.
+
+Use `router_status.catalog.inventory` for local diagnostics, `catalog.refresh` for price attempts and `catalog.benchmark_sources` for per-family results. By default a failed source retries after six hours or later if rate limited. To force a benchmark refresh use `refresh_catalog` with `{"benchmarks":true}`. Stop the server before moving aside a damaged catalog, benchmark overlay or refresh JSON. Leave the quota and learning database intact. Automatic remote enrichment can be disabled independently through `catalog_refresh.enabled`.
+
+### Reviewed seed promotion
+
+Start with a disabled draft in `catalog.model_changes.drafts`. Review the public ID, family, capabilities, prices, prior and effort levels. For an existing seed provider and pool, copy only the `models` section into a separate public YAML fragment. Replace instance-specific keys with public keys. The maintainer option `--promote-models public.yaml` on `npm run update-data` validates disabled models and rejects duplicates, missing prices and provider or pool sections. Use `--dry-run` to preview changes. The workflow never imports a runtime catalog. New seed providers and pools require separate manual review.

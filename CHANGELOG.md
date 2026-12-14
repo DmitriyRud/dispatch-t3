@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Unified local provider and model discovery reconciles runnable models reported by `recommend_executor.available`, T3 Code snapshots and the Codex model cache. It validates execution metadata before routing, records missing metadata and disabled YAML review drafts in `router_status`, and assigns isolated quota pools to additional accounts unless their continuation group matches the main account.
+- Family-level benchmark cache with explicit `refresh_catalog({ benchmarks: true })` refresh, per-source retry state and leaderboard version review. Approval cards now distinguish measured and derived scores, imputed prior estimates, availability and price evidence, and provisional priors.
+- `recommend_executor.available` accepts runnable-model execution metadata (`driverKind`, `canRunChildTask`, effort option and values, and capabilities); `router_status` exposes discovery inventory and benchmark-source state.
+- Added `catalog_sync.provisional_prior` (default `0.80`) for discovered model families without a curated prior, and `--promote-models <public.yaml>` to the maintainer update script for validating disabled public seed proposals.
 - `/release` command and `release` skill for cutting stable releases with explicit confirmations (`.claude/commands/release.md`, `.claude/skills/release/SKILL.md`).
 - Release planning script (`scripts/release/plan-release.mjs`) with tests.
 - Distribution channels status note in the release documentation.

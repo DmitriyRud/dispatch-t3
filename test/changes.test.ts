@@ -133,7 +133,7 @@ describe("D4: new models", () => {
     assert.ok(!c.catalog.model_changes.new.some((n) => n.model === "claude-opus-5-5"));
   });
 
-  it("a model added later is warned about for new_model_days, with a draft that validates once pasted", async () => {
+  it("a model added later is warned about for new_model_days, with a draft that validates after supplying missing prices", async () => {
     const t = setup();
     t.write("claudeAgent", claudeWith("2026-11-20T07:00:00Z"));
     await t.refresh(DAY1);
@@ -159,11 +159,13 @@ describe("D4: new models", () => {
       enabled: false,
       prior: 0.8,
       efforts: ["low", "medium", "high", "xhigh", "max"],
-      price: { input: 0, output: 0 },
+      price: { input: null, output: null },
       capabilities: [],
     });
     const r = raw();
     r.models["claude-opus-6"] = draft["claude-opus-6"];
+    assert.ok(validateConfig(t.load(DAY2, r)).some((e) => e.includes("price.input/output required")));
+    r.models["claude-opus-6"].price = { input: 1, output: 2 };
     const pasted = t.load(DAY2, r);
     assert.deepEqual(validateConfig(pasted), []);
     assert.ok(!pasted.catalog.model_changes.new.some((x) => x.model === "claude-opus-6"));

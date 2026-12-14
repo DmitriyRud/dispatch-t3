@@ -52,6 +52,7 @@ export function normaliseScore(scale: "percent" | "elo", value: number, referenc
 export function modelQuality(cfg: RouterConfig, m: ModelConfig, taskType: TaskInput["task_type"]) {
   const weights = cfg.task_benchmarks[taskType];
   const measured: string[] = [];
+  const derived: string[] = [];
   const dated: Array<{ benchmark: string; date: string }> = [];
   const imputed: string[] = [];
   let sum = 0;
@@ -65,7 +66,7 @@ export function modelQuality(cfg: RouterConfig, m: ModelConfig, taskType: TaskIn
       const sw = cfg.policy.source_weight[entry.kind] ?? 0.5;
       // Vendor and derived scores are shrunk towards the prior; independent ones are trusted more.
       q = sw * norm + (1 - sw) * m.prior;
-      measured.push(`${bkey} ${entry.value} (${entry.kind}, ${entry.date})`);
+      (entry.kind === "derived" ? derived : measured).push(`${bkey} ${entry.value} (${entry.kind}, ${entry.date})`);
       dated.push({ benchmark: bkey, date: entry.date });
     } else {
       q = m.prior * cfg.policy.imputed_penalty;
@@ -76,7 +77,7 @@ export function modelQuality(cfg: RouterConfig, m: ModelConfig, taskType: TaskIn
   }
   const quality = wsum ? sum / wsum : m.prior;
   const imputedShare = wsum ? imputed.reduce((a, b) => a + (weights[b] ?? 0), 0) / wsum : 1;
-  return { quality, measured, dated, imputed, imputedShare };
+  return { quality, measured, derived, dated, imputed, imputedShare };
 }
 
 /** Scores among `dated` older than `maxAgeDays` at `now` (or without a valid date), as "benchmark (date)". */
@@ -107,29 +108,31 @@ export function quotaMargin(cfg: RouterConfig, pool: PoolStatus, now: Date): num
 }
 
 /** Instance ids of the other configured providers. */
-export const otherInstances = (cfg: Pick<RouterConfig, "providers">, p: ProviderConfig): Set<string> =>
-  new Set(
-    Object.values(cfg.providers)
+export const otherInstances = (cfg: RouterConfig, p: ProviderConfig): Set<string> =>
+  new Set([
+    ...Object.values(cfg.providers)
       .filter((x) => x.key !== p.key)
       .map((x) => x.providerInstanceId),
-  );
+    ...(cfg.catalog.inventory?.disabled ?? []),
+    ...(cfg.catalog.inventory?.runnable ?? [])
+      .filter((a) => a.providerInstanceId !== p.providerInstanceId)
+      .map((a) => a.providerInstanceId),
+  ]);
 
 /** delegate_task target; a model with `effort_slugs` (Antigravity Flash) gets effort through the slug and no effort option. */
 export function buildTarget(
   cfg: RouterConfig,
   provider: ProviderConfig,
   instanceId: string,
-  m: Pick<ModelConfig, "model" | "effort_slugs">,
+  m: Pick<ModelConfig, "model" | "effort_slugs" | "effort_option_id">,
   effort: Effort,
 ): DelegateTarget {
   const slug = m.effort_slugs?.[effort];
   if (slug) return { providerInstanceId: instanceId, model: slug, options: cfg.options_format === "object" ? {} : [] };
   const model = m.model;
+  const option = m.effort_option_id ?? provider.effort_option_id;
   const value = provider.effort_values[effort] ?? effort;
-  const options =
-    cfg.options_format === "object"
-      ? { [provider.effort_option_id]: value }
-      : [{ id: provider.effort_option_id, value }];
+  const options = cfg.options_format === "object" ? { [option]: value } : [{ id: option, value }];
   return { providerInstanceId: instanceId, model, options };
 }
 
@@ -147,8 +150,10 @@ export function resolveInstance(
 ): string | null {
   if (task.available === undefined) return p.providerInstanceId;
   const slugs = new Set([m.model, ...Object.values(m.effort_slugs ?? {})]);
-  const sameModel = task.available.filter((a) => slugs.has(a.model));
-  const exact = sameModel.find((a) => a.providerInstanceId === p.providerInstanceId);
+  const sameModel = task.available.filter((a) => a.canRunChildTask !== false && slugs.has(a.model));
+  const exact = sameModel.find(
+    (a) => a.providerInstanceId === p.providerInstanceId && (!a.driverKind || a.driverKind === p.driver_kind),
+  );
   if (exact) return exact.providerInstanceId;
   const byDriver = sameModel.find(
     (a) => a.driverKind && a.driverKind === p.driver_kind && !taken.has(a.providerInstanceId),
@@ -264,7 +269,9 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
   for (const m of cfg.models) {
     const p = cfg.providers[m.provider];
     if (!m.enabled) continue;
-    if (task.exclude_providers?.includes(m.provider)) {
+    if (
+      task.exclude_providers?.some((key) => key === m.provider || key === p.providerInstanceId || key === p.driver_kind)
+    ) {
       excluded.push({ model_key: m.key, reason: "provider excluded by request" });
       continue;
     }
@@ -307,7 +314,17 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
       m.prior < cfg.policy.weak_prior_below
         ? Math.min(maxEffortIdx, effortIndex(cfg.policy.weak_max_effort))
         : maxEffortIdx;
-    const efforts = m.efforts.filter((e) => effortIndex(e) <= capIdx).sort((a, b) => effortIndex(a) - effortIndex(b));
+    const efforts = m.efforts
+      .filter(
+        (e) =>
+          effortIndex(e) <= capIdx &&
+          (!m.effort_slugs ||
+            !task.available ||
+            task.available.some(
+              (a) => a.providerInstanceId === instanceId && (a.model === m.model || a.model === m.effort_slugs?.[e]),
+            )),
+      )
+      .sort((a, b) => effortIndex(a) - effortIndex(b));
     if (!efforts.length) {
       excluded.push({ model_key: m.key, reason: `no effort within policy.max_effort=${cfg.policy.max_effort}` });
       continue;
@@ -351,7 +368,34 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
           remaining_after: Math.max(0, pool.remaining - share),
           margin,
         },
-        evidence: { measured: base.measured, imputed: base.imputed, stale, learned, bayesian: bayesEst },
+        evidence: {
+          measured: base.measured,
+          derived: base.derived,
+          imputed: base.imputed,
+          stale,
+          learned,
+          bayesian: bayesEst,
+          availability_source:
+            task.available === undefined
+              ? (cfg.catalog.discovery.find((d) => d.instance === instanceId && d.model === m.model)?.source ??
+                "config")
+              : (task.available.find(
+                  (a) =>
+                    a.providerInstanceId === instanceId &&
+                    (a.model === m.model || a.model === m.effort_slugs?.[effort]),
+                )?.availabilitySource ?? "orchestrator_capabilities"),
+          price_sources: [...new Set(["price.input", "price.output"].map((k) => m.origin?.[k]?.source ?? "yaml"))],
+          ...(m.provisional ? { provisional_prior: m.prior } : {}),
+          pending:
+            !!cfg.catalog.inventory &&
+            cfg.catalog_refresh.enabled &&
+            base.imputed.some(
+              (k) =>
+                cfg.benchmarks[k]?.sync &&
+                !cfg.catalog.benchmark_sources?.[k]?.review &&
+                !Object.hasOwn(cfg.catalog.benchmark_sources?.[k]?.matches ?? {}, m.family),
+            ),
+        },
         same_as_current: sameAsCurrent(trustedCurrent(task), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
         availability: resolveAvailability(m, p, task, instanceId),
         pressure,
@@ -471,6 +515,16 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     return { ...rest, rank: i + 1, reasons };
   });
 
+  // Incomplete targets never enter scoring. Mention relevant ones even on an empty card.
+  const pending = cfg.catalog.discovery.filter(
+    (d) => d.missing.length && task.available?.some((a) => a.providerInstanceId === d.instance && a.model === d.model),
+  );
+  if (pending.length)
+    warnings.push(
+      ru
+        ? `Для ${pending.length} моделей не хватает параметров запуска или цены. Подробности в router_status.catalog.discovery.`
+        : `${pending.length} model(s) lack execution metadata or a price. See router_status.catalog.discovery.`,
+    );
   // Global warnings.
   if (task.available === undefined) {
     warnings.push(

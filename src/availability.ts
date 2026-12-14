@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveLanguage } from "./card.ts";
-import { parseT3Snapshot, type T3Snapshot } from "./t3snapshot.ts";
+import { snapshotFile, type T3Snapshot } from "./t3snapshot.ts";
 import type { AvailableModel, LanguageSetting, PoolStatus, ProviderConfig, RouterConfig } from "./types.ts";
 
 export interface AugmentOptions {
@@ -45,7 +45,7 @@ function readInstanceSnapshot(t3Home: string, instanceId: string): T3Snapshot | 
   const path = join(t3Home, "caches", `${instanceId}.json`);
   if (!existsSync(path)) return null;
   try {
-    return parseT3Snapshot(JSON.parse(readFileSync(path, "utf8")));
+    return snapshotFile(path);
   } catch {
     return null;
   }
@@ -96,7 +96,7 @@ export function augmentAvailable(
   const warnings: string[] = [];
 
   for (const p of Object.values(cfg.providers)) {
-    if (!p.availability_fallback) continue;
+    if (!p.availability_fallback || !cfg.catalog_sync.t3_snapshots) continue;
     const alreadyPresent = input.some(
       (a) => a.providerInstanceId === p.providerInstanceId || (a.driverKind && a.driverKind === p.driver_kind),
     );
@@ -106,7 +106,14 @@ export function augmentAvailable(
     if (settingsEnabled === false) continue;
 
     const snap = readInstanceSnapshot(t3Home, p.providerInstanceId);
-    if (snap && !snap.enabled) continue;
+    if (
+      snap &&
+      (!snap.enabled ||
+        snap.status === "disabled" ||
+        snap.driver !== p.driver_kind ||
+        snap.instanceId !== p.providerInstanceId)
+    )
+      continue;
 
     const snapAge = snap ? now.getTime() - Date.parse(snap.checkedAt) : Infinity;
     const snapFresh =
@@ -118,6 +125,7 @@ export function augmentAvailable(
           providerInstanceId: p.providerInstanceId,
           model: m.slug,
           driverKind: p.driver_kind,
+          availabilitySource: "t3_snapshot",
           availability: "inferred",
         });
       }
@@ -139,6 +147,7 @@ export function augmentAvailable(
           providerInstanceId: p.providerInstanceId,
           model: slug,
           driverKind: p.driver_kind,
+          availabilitySource: "live_hub",
           availability: "inferred",
         });
       }
@@ -152,6 +161,7 @@ export function augmentAvailable(
           providerInstanceId: p.providerInstanceId,
           model: slug,
           driverKind: p.driver_kind,
+          availabilitySource: "settings_fallback",
           availability: "unverified",
         });
       }

@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import { stamp } from "./state.ts";
 // D8: T3 Code provider snapshots (~/.t3/caches/<instanceId>.json) as the main source of models and effort levels.
 // T3 Code writes one snapshot per provider instance: status, checkedAt, models with their option descriptors
 // (the effort option and its values) and usage limits. The format is internal to T3 Code and carries no
 // compatibility guarantee, so parseT3Snapshot() checks the shape and rejects what it does not understand.
-import { EFFORTS, type Effort, type ProviderConfig } from "./types.ts";
+import { NEEDS, type Need, EFFORTS, type Effort, type ProviderConfig } from "./types.ts";
 
 export interface T3SnapshotOption {
   id: string;
@@ -19,6 +21,8 @@ export interface T3SnapshotModel {
   slug: string;
   name?: string;
   isCustom: boolean;
+  capabilities: Need[];
+  aliases: string[];
   options: T3SnapshotOption[];
 }
 
@@ -65,7 +69,14 @@ export function parseT3Snapshot(body: any): T3Snapshot {
         ...(str(o.role) ? { role: str(o.role) } : {}),
       });
     }
-    models.push({ slug, name: str(m.name), isCustom: m.isCustom === true, options });
+    models.push({
+      slug,
+      name: m.isCustom || !/^[\p{L}\d ._()\-+]{1,100}$/u.test(m.name ?? "") ? undefined : str(m.name),
+      isCustom: m.isCustom === true,
+      options,
+      capabilities: NEEDS.filter((n) => m.capabilities?.[n] === true),
+      aliases: Array.isArray(m.aliases) ? m.aliases.filter((a: unknown) => typeof a === "string") : [],
+    });
   }
   return {
     instanceId,
@@ -229,4 +240,15 @@ export function matchesWindowPatterns(id: string, patterns: string[]): boolean {
   const include = patterns.filter((p) => !p.startsWith("!"));
   const exclude = patterns.filter((p) => p.startsWith("!")).map((p) => p.slice(1));
   return (!include.length || include.some((p) => re(p).test(id))) && !exclude.some((p) => re(p).test(id));
+}
+
+const parsed = new Map<string, { stamp: string; value: T3Snapshot }>();
+export function snapshotFile(path: string) {
+  const key = stamp(path);
+  const old = parsed.get(path);
+  if (old && old.stamp === key) return old.value;
+  const value = parseT3Snapshot(JSON.parse(readFileSync(path, "utf8")));
+  if (parsed.size >= 128) parsed.clear();
+  parsed.set(path, { stamp: key, value });
+  return value;
 }

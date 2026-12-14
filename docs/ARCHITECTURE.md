@@ -215,7 +215,7 @@ The `refresh_catalog` tool or `npm run refresh-catalog` (code in `src/refresh.ts
   is in `EFFORTS` but above `policy.max_effort: max`, so it is not recommended by default.
 - **T3 Code provider snapshots** (D8, the main source of models and effort, code in `src/t3snapshot.ts`):
   `<t3 home>/caches/<instanceId>.json`, where `<t3 home>` is `catalog_sync.t3_home`, `$T3CODE_HOME` or `~/.t3`.
-  Only snapshots of drivers that have a provider in the YAML are read; the format is internal to T3 Code, so its shape
+  Drivers without YAML templates are also inspected. The format is internal to T3 Code, so its shape
   is checked (`instanceId`, `driver`, `checkedAt`, `models[]`), and an unintelligible snapshot of one's own instance is a source error.
   - For each model `<instanceId>/<slug>` is written: `label`, `efforts` and the source `t3-snapshot` with the `checkedAt` date.
     The effort option is the provider's `effort_option_id`, otherwise a select option with `effort` / `reasoning` / `thinking` in its id.
@@ -233,13 +233,27 @@ The `refresh_catalog` tool or `npm run refresh-catalog` (code in `src/refresh.ts
   - Codex names from the snapshot (`GPT-6.2-Sol`) do not reach the card: Codex models have `pinned: [label]` in the YAML.
 - **Instances from snapshots** (`catalog_sync.auto_instances`, on by default). An instance that is in the snapshots
   but not in `providers` (a second account `claude-work`) is added as a copy of the YAML provider with the same `driver_kind`
-  (`auto_instance: true`, name — the snapshot's `displayName`) together with those of that provider's models that are in the snapshot
+  (`auto_instance: true`, label derived from the instance ID) together with those of that provider's models that are in the snapshot
   (key `<model>@<instance>`). Pool: if the continuation group (`continuation.groupKey`, the account's home directory) matches
   a YAML instance, it is the same pool; otherwise its own pool `<pool>@<instance>` with `usage_source: t3_snapshot` and that instance's `usage_instance`,
   because the local Claude Code / Codex login belongs to the main account. Driver-based matching in `resolveInstance` does not take instances
   that belong to other config providers, so spend is not recorded to the wrong pool.
   `router_status.catalog.instances` shows all instances from snapshots and which provider each corresponds to.
 - One source failing does not break the refresh: it appears in `sources`, and that source's old entries stay.
+
+### Session reconciliation and runtime registration
+
+The MCP startup hook and `sessionConfig` in `src/index.ts` run `reconcileLocal` before scheduling background enrichment. A schema-1 catalog without `inventory.version: 1` is initialized on upgrade. This leaves the SQLite journal, quota state and YAML untouched. A SHA-256 fingerprint covers normalized runnable entries, the seed configuration hash, local cache file metadata and T3 settings. Snapshot expiry invalidates the fingerprint even without a file change. A bounded in-process cache reuses parsed snapshots. The daily pass also rechecks local state.
+
+The caller supplies runnable instance/model pairs. Dispatch cannot call another MCP server's capabilities tool. Optional item fields include `driverKind`, `canRunChildTask`, `effortOptionId`, `efforts` and `capabilities`. False eligibility is filtered. Only the current request verifies availability. A previous inventory supplies metadata only. An explicit empty list has no fallback. A missing list allows unverified candidates. Explicit fallback on a non-empty list labels inferred sources on the card.
+
+`applyInstances` reuses a same-driver template or builds a generic provider from observed options. `registerModels` uses per-model descriptors, exact family identity, known positive USD prices and explicit capabilities. Unknown drivers inherit no capability, quota or authentication adapter. Extra accounts use their own snapshot unless a matching continuation-group digest supports sharing. Generic pools use the normal unknown-quota policy. `catalog_sync.auto_instances: false` keeps seed registrations only. Missing targets remain in `router_status.catalog.discovery` with reasons. Complete review fragments are in `catalog.model_changes.drafts`. Baseline and `new_model_days` control notifications only.
+
+### Runtime benchmark overlay
+
+`src/benchdata.ts` shares acquisition and family matching between runtime and maintainers. `src/benchcache.ts` stores versioned source data in `<catalog path>.benchmarks.json`. Initial acquisition covers configured and discovered families. Positive and negative matches survive restarts and model removal. New families consult cached rows first, refetching stale boards once per source batch. Existing matches change on explicit `refresh_catalog` with `benchmarks: true` or via a newer compatible release seed. Runtime scores use the configured normalization and task weights. The status record includes the source, version, scale, reference, retrieval time, matches, retry deadline and review notices. No release script is required at runtime.
+
+Local merges and refresh claims run under short SQLite write locks in `<catalog path>.lock.db`. HTTP runs outside these locks. Atomic JSON renames and a fresh read before merging prices keep concurrent inventory changes. Source errors back off independently, respecting Retry-After. Conditional GETs use ETags when a cached response is reusable. Run `node test/discovery-perf.ts` for isolated local timings, mock request counts and JSON sizes.
 
 ### Background refresh (D5)
 Code in `src/autorefresh.ts`, settings in the `catalog_refresh` block.
@@ -253,10 +267,10 @@ Code in `src/autorefresh.ts`, settings in the `catalog_refresh` block.
   does not trigger needless runs. If no source worked or the run crashed (`error`), the next attempt comes after
   `retry_after_error_hours` (6 hours).
 - The start of a run is recorded before network requests, so several MCP processes sharing a state directory do not start
-  a refresh simultaneously; an unfinished run is considered dead after 10 minutes. Within one process at most one run goes at a time.
+  a refresh simultaneously. An unfinished run is considered dead after 10 minutes. Within one process at most one run goes at a time.
 - If no run has updated anything within `stale_after_days` (7 days), a warning with the latest errors appears in `warnings`.
 - `router_status.catalog.refresh` shows the state and `next` (`fresh` / `due` / `running` / `backoff` / `disabled` and the next run time).
-- Turn off: `catalog_refresh.enabled: false`; the catalog is then refreshed only manually.
+- With `catalog_refresh.enabled: false`, automatic remote work stops while local discovery continues.
 
 ### Weekly data PR (D6)
 `npm run update-data` (`src/updatedata.ts`, leaderboard parsers in `src/benchdata.ts`) is the only place where the project changes
@@ -280,7 +294,7 @@ Code in `src/changes.ts`, computed on every config load, the result in `router_s
   from the snapshot, the price from LiteLLM / OpenRouter (which `refresh_catalog` now also requests for snapshot models absent
   from the config) and `enabled: false`; `prior` and `capabilities` are marked TODO. OpenRouter models that are already in a snapshot
   are not duplicated; their provider is determined by vendor (`anthropic` → `claudeAgent`, `openai` → `codex`, `google` → `antigravity`).
-  New models do not enter the selection until they are added to the YAML.
+  Public listings alone remain hints. Local discoveries can enter selection through runtime registration.
 - **Missing models** are config models absent from the list of the fresh snapshot of their instance or the Codex cache (taking `effort_slugs` into account).
   For enabled ones there is a warning; disabled ones are only listed. Price sources are not used for this:
   a model's absence from LiteLLM does not mean it cannot be run.
@@ -288,7 +302,7 @@ Code in `src/changes.ts`, computed on every config load, the result in `router_s
   that neither the config nor the catalog knows, and suggests running `refresh_catalog`.
 
 ## State
-Everything is stored in the SQLite database `~/.dispatch-t3/dispatch.db` (built-in `node:sqlite`, WAL mode), code in `src/store.ts`:
+Routing history and quota state are stored in the SQLite database `~/.dispatch-t3/dispatch.db` (built-in `node:sqlite`, WAL mode), code in `src/store.ts`:
 
 - `pools` — pool state (remainder, limit windows, source, reset, rate limit, local spend, last sync error);
 - `decisions` — every recommendation: the task classification, candidates with ranks and `target` (at full precision), excluded models, warnings, `benchmarks_as_of`, shadow recommendations (`shadow`), the data version (`data_version`, D7);

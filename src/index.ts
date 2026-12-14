@@ -9,7 +9,8 @@ import { round, routeTask } from "./router.ts";
 import { Store, aggregateTaskCosts, buildStats, poolStatuses } from "./store.ts";
 import { syncPools, type SyncResult } from "./usage.ts";
 import { maybeRefreshCatalog, refreshStatus, runRefresh } from "./autorefresh.ts";
-import { readCatalog } from "./catalog.ts";
+import { reconcileLocal } from "./refresh.ts";
+import { runnableSchema, readCatalog } from "./catalog.ts";
 import { unknownAvailable } from "./changes.ts";
 import { augmentAvailable } from "./availability.ts";
 import { readPromptCoverage } from "./coverage.ts";
@@ -28,6 +29,7 @@ import {
   SIZES,
   TASK_TYPES,
   type RouterConfig,
+  type AvailableModel,
 } from "./types.ts";
 
 const VERSION: string = pkg.version;
@@ -37,6 +39,16 @@ const store = new Store(paths.stateDir);
 /** Config is re-read on every call so edits to router.yaml / benchmarks.yaml apply without restart. */
 async function cfg(): Promise<RouterConfig> {
   return loadConfig();
+}
+
+async function sessionConfig(available?: AvailableModel[]) {
+  const seed = await cfg();
+  try {
+    if (reconcileLocal(seed, paths.catalog, available).changed) return await cfg();
+  } catch {
+    seed.catalog.warnings.push("Local inventory unavailable");
+  }
+  return seed;
 }
 
 const text = (value: unknown) => ({
@@ -81,7 +93,7 @@ server.registerTool(
       needs: z.array(z.enum(NEEDS)).optional().describe("Required capabilities"),
       profile: z.enum(PROFILES).optional().describe("Override the configured cost/quality profile"),
       available: z
-        .array(z.object({ providerInstanceId: z.string(), model: z.string(), driverKind: z.string().optional() }))
+        .array(runnableSchema)
         .optional()
         .describe(
           "Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true). [] = nothing runnable; omit only if orchestrator_capabilities is unavailable",
@@ -117,7 +129,8 @@ server.registerTool(
   },
   async (input) => {
     try {
-      const c = await cfg();
+      input.available = input.available?.filter((a) => a.canRunChildTask !== false);
+      const c = await sessionConfig(input.available);
       const synced = await autoSync(c);
       maybeRefreshCatalog(c, paths.catalog); // D5: background, applies from the next call
       const now = new Date();
@@ -172,6 +185,7 @@ server.registerTool(
           below_threshold: x.below_threshold,
           same_as_current: x.same_as_current,
           availability: x.availability,
+          evidence: x.evidence,
         })),
         warnings: rec.warnings,
         ...(rec.task.current_check ? { current_check: rec.task.current_check } : {}),
@@ -515,7 +529,7 @@ server.registerTool(
   },
   async () => {
     try {
-      const c = await cfg();
+      const c = await sessionConfig();
       await autoSync(c);
       const auto = maybeRefreshCatalog(c, paths.catalog);
       const now = new Date();
@@ -538,6 +552,7 @@ server.registerTool(
           refresh: { ...refresh, ...(auto.status === "started" ? { started_now: true } : {}) },
         },
         pools,
+        providers: c.providers,
         budget_calibration: budgets,
         models: c.models.map((m) => ({
           key: m.key,
@@ -546,6 +561,10 @@ server.registerTool(
           model: m.model,
           label: m.label,
           pool: m.pool,
+          family: m.family,
+          capabilities: m.capabilities,
+          effort_option_id: m.effort_option_id,
+          effort_slugs: m.effort_slugs,
           efforts: m.efforts,
           price: m.price,
           origin: m.origin,
@@ -567,12 +586,17 @@ server.registerTool(
       "into the catalog overlay. Never edits config/*.yaml. Returns what changed, source errors and price disagreements; " +
       "router_status then shows which values are applied. The catalog also refreshes itself in the background about once a day " +
       "(catalog_refresh); call this when the user asks to update prices or models now.",
-    inputSchema: {},
+    inputSchema: {
+      benchmarks: z
+        .boolean()
+        .optional()
+        .describe("Explicitly refresh benchmark measurements for all families (default false)"),
+    },
   },
-  async () => {
+  async ({ benchmarks }) => {
     try {
-      const c = await cfg();
-      const report = await runRefresh(c, paths.catalog, "manual");
+      const c = await sessionConfig();
+      const report = await runRefresh(c, paths.catalog, "manual", undefined, benchmarks);
       // Re-load to report the warnings the new catalog produces (e.g. a price change above max_price_change).
       const after = await cfg();
       return text({ ...report, warnings: [...report.warnings, ...after.catalog.warnings] });
@@ -652,4 +676,7 @@ server.registerTool(
 );
 
 await server.connect(new StdioServerTransport());
-console.error(`dispatch-t3 ${VERSION} ready (state: ${store.dbPath})`);
+void sessionConfig()
+  .then((c) => maybeRefreshCatalog(c, paths.catalog))
+  .catch(() => console.error("dispatch-t3: discovery initialization failed"));
+console.error(`dispatch-t3 ${VERSION} ready`);

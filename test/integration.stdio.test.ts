@@ -45,6 +45,8 @@ before(async () => {
       args: [join(ROOT, "src", "index.ts")],
       env: {
         ...env,
+        T3CODE_HOME: join(dir, "t3"),
+        CODEX_HOME: join(dir, "codex"),
         DISPATCH_STATE_DIR: stateDir,
         DISPATCH_CONFIG: join(dir, "router.yaml"),
         DISPATCH_BENCHMARKS: join(import.meta.dirname, "fixtures", "config", "benchmarks.yaml"),
@@ -245,4 +247,30 @@ describe("stdio integration", () => {
     assert.ok(rec.warnings.some((w: string) => /broken\.price\.input/.test(w)));
     assert.ok(rec.warnings.some((w: string) => /gemini-3\.8-flash: price\.input 1\.5 .* by 100%/.test(w)));
   });
+});
+
+it("reconciles an available-only driver and approves its exact selection", async () => {
+  const path = join(stateDir, "catalog.json");
+  const cat = emptyCatalog();
+  for (const side of ["price.input", "price.output"] as const)
+    setCatalogField(cat, "custom-model", side, { value: 2, source: "litellm", date: "2026-11-19" });
+  writeCatalog(path, cat);
+  const item = {
+    providerInstanceId: "unit",
+    driverKind: "generic",
+    model: "custom-model",
+    effortOptionId: "depth",
+    efforts: ["medium"],
+    capabilities: ["terminal"],
+  };
+  const rec = await call("recommend_executor", { ...bugfix, risk: "low", available: [item], needs: ["terminal"] });
+  assert.equal(rec.candidates.length, 1);
+  const approved = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
+  assert.deepEqual(approved.target, {
+    providerInstanceId: "unit",
+    model: "custom-model",
+    options: [{ id: "depth", value: "medium" }],
+  });
+  const empty = await call("recommend_executor", { ...bugfix, available: [{ ...item, canRunChildTask: false }] });
+  assert.deepEqual(empty.candidates, []);
 });

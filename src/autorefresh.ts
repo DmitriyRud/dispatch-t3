@@ -7,10 +7,17 @@
 // The attempt is recorded before the run starts, so several MCP processes sharing a state dir do not all refresh at once.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { defaultRefreshDeps, refreshCatalog, type RefreshDeps, type RefreshReport } from "./refresh.ts";
+import { setImmediate as nextTurn } from "node:timers/promises";
+import { locked } from "./state.ts";
+import { benchmarksDue, enrichBenchmarks } from "./benchcache.ts";
+import { defaultRefreshDeps, type Prices, refreshCatalog, type RefreshDeps, type RefreshReport } from "./refresh.ts";
 import type { RouterConfig } from "./types.ts";
 
 export interface RefreshState {
+  prices?: Prices;
+  daily_at?: string;
+  source_warnings?: string[];
+  disagreements?: RefreshReport["disagreements"];
   /** When the first run started (reference for the stale warning before any run succeeded). */
   since?: string;
   /** When the last run started. */
@@ -47,7 +54,7 @@ function writeRefreshState(catalogPath: string, state: RefreshState): void {
   const path = refreshStatePath(catalogPath);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n");
+  writeFileSync(tmp, JSON.stringify(state, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, path);
 }
 
@@ -73,7 +80,7 @@ export function refreshDue(
     if (t < next) return { status: "backoff", next_at: new Date(next).toISOString() };
     return { status: "due" };
   }
-  const last = ms(state.ok_at);
+  const last = ms(state.daily_at ?? state.ok_at);
   if (Number.isNaN(last)) return { status: "due" };
   const next = last + r.interval_hours * 3_600_000;
   return t < next ? { status: "fresh", next_at: new Date(next).toISOString() } : { status: "due" };
@@ -88,13 +95,32 @@ export async function runRefresh(
   catalogPath: string,
   trigger: "manual" | "auto",
   deps: RefreshDeps = defaultRefreshDeps(),
+  benchmarks = false,
 ): Promise<RefreshReport> {
-  const started = deps.now().toISOString();
-  const prev = readRefreshState(catalogPath);
-  if (!prev.since) prev.since = started;
-  writeRefreshState(catalogPath, { ...prev, attempt_at: started, trigger });
+  const now = deps.now();
+  const started = now.toISOString();
+  const claim = locked(catalogPath, () => {
+    const prev = readRefreshState(catalogPath);
+    const due = refreshDue({ ...cfg, catalog_refresh: { ...cfg.catalog_refresh, enabled: true } }, prev, now);
+    if (due.status === "running") return;
+    const incremental = trigger === "auto" && due.status === "fresh";
+    if (incremental && !needsEnrichment(cfg, catalogPath, prev, now)) return;
+    if (!prev.since) prev.since = started;
+    writeRefreshState(catalogPath, { ...prev, attempt_at: started, finished_at: undefined, trigger });
+    return { prev, incremental };
+  });
+  if (!claim) throw new Error("refresh already claimed");
+  const { prev, incremental } = claim;
   try {
-    const report = await refreshCatalog(cfg, catalogPath, deps);
+    if (trigger === "auto") await nextTurn();
+    const report = await refreshCatalog(
+      cfg,
+      catalogPath,
+      deps,
+      (prev.prices ??= {}),
+      trigger === "manual" ? "manual" : incremental ? "incremental" : "daily",
+    );
+    if (trigger === "auto" || benchmarks) await enrichBenchmarks(cfg, catalogPath, deps, report, benchmarks);
     const errors = report.sources.filter((s) => s.status === "error").map((s) => `${s.source}: ${s.error}`);
     const anyOk = report.sources.some((s) => s.status === "ok");
     const finished = deps.now().toISOString();
@@ -102,8 +128,11 @@ export async function runRefresh(
       ...prev,
       attempt_at: started,
       finished_at: finished,
+      daily_at: incremental ? (prev.daily_at ?? prev.ok_at) : finished,
       status: !anyOk ? "error" : errors.length ? "partial" : "ok",
       errors,
+      source_warnings: report.warnings,
+      disagreements: report.disagreements,
       trigger,
       ...(anyOk ? { ok_at: finished } : {}),
     });
@@ -114,7 +143,7 @@ export async function runRefresh(
       attempt_at: started,
       finished_at: deps.now().toISOString(),
       status: "error",
-      errors: [(e as Error).message],
+      errors: ["refresh interrupted"],
       trigger,
     });
     throw e;
@@ -122,7 +151,7 @@ export async function runRefresh(
 }
 
 /** In-process guard: one background run at a time per catalog. */
-const inFlight = new Map<string, Promise<unknown>>();
+const inFlight = new Map<string, { cfg: RouterConfig; done: Promise<void>; queued?: RouterConfig }>();
 
 export interface AutoRefreshResult {
   status: DueStatus | "started";
@@ -141,17 +170,27 @@ export function maybeRefreshCatalog(
   deps: RefreshDeps = defaultRefreshDeps(),
 ): AutoRefreshResult {
   try {
-    if (inFlight.has(catalogPath)) return { status: "running" };
-    const due = refreshDue(cfg, readRefreshState(catalogPath), deps.now());
-    if (due.status !== "due") return due;
+    const running = inFlight.get(catalogPath);
+    if (running) {
+      if (cfg.catalog.inventory?.fingerprint !== running.cfg.catalog.inventory?.fingerprint) running.queued = cfg;
+      return { status: "running", done: running.done };
+    }
+    const state = readRefreshState(catalogPath);
+    const due = refreshDue(cfg, state, deps.now());
+    if (due.status !== "due" && !(due.status === "fresh" && needsEnrichment(cfg, catalogPath, state, deps.now())))
+      return due;
     const done = runRefresh(cfg, catalogPath, "auto", deps)
       .then(() => undefined)
-      .catch((e) => console.error(`dispatch-t3: background catalog refresh failed: ${(e as Error).message}`))
-      .finally(() => inFlight.delete(catalogPath));
-    inFlight.set(catalogPath, done);
+      .catch(() => console.error("dispatch-t3: background catalog refresh interrupted"))
+      .finally(async () => {
+        const queued = inFlight.get(catalogPath)?.queued;
+        inFlight.delete(catalogPath);
+        if (queued) await maybeRefreshCatalog(queued, catalogPath, deps).done;
+      });
+    inFlight.set(catalogPath, { cfg, done });
     return { status: "started", done };
   } catch (e) {
-    console.error(`dispatch-t3: background catalog refresh not started: ${(e as Error).message}`);
+    console.error("dispatch-t3: background catalog refresh not started");
     return { status: "backoff" };
   }
 }
@@ -170,4 +209,15 @@ export function refreshStatus(cfg: RouterConfig, catalogPath: string, now: Date)
         ". Run refresh_catalog to see the details.",
     );
   return { enabled: cfg.catalog_refresh.enabled, ...state, next: due, warnings };
+}
+
+function needsEnrichment(cfg: RouterConfig, path: string, state: RefreshState, now: Date) {
+  return (
+    cfg.catalog_sync.price_sources.some((src) => {
+      const entry = state.prices?.[src];
+      if (!entry) return true;
+      if (entry.retry_at) return now.getTime() >= entry.retry_at;
+      return cfg.catalog.discovery.some((d) => !entry.models?.includes(d.model));
+    }) || benchmarksDue(cfg, path, now)
+  );
 }

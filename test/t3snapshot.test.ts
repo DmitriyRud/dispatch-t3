@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, it } from "node:test";
 import { parse } from "yaml";
-import { readCatalog } from "../src/catalog.ts";
+import { groupHash, readCatalog } from "../src/catalog.ts";
 import { buildConfig, loadConfig, validateConfig } from "../src/config.ts";
 import { refreshCatalog, type RefreshDeps } from "../src/refresh.ts";
 import { buildTarget, resolveInstance } from "../src/router.ts";
@@ -220,7 +220,13 @@ describe("D8: refresh from snapshots", () => {
       claudeAgent: fixture("claudeAgent"),
       codex: fixture("codex"),
       antigravity: fixture("antigravity"),
-      cursor: { instanceId: "cursor", driver: "cursor", checkedAt: "2026-11-19T00:00:00Z", models: [] },
+      cursor: {
+        instanceId: "cursor",
+        driver: "cursor",
+        status: "ready",
+        checkedAt: "2026-11-19T00:00:00Z",
+        models: [],
+      },
     });
     const path = join(home, "catalog.json");
     const report = await refreshCatalog(cfg, path, deps(home, t3));
@@ -242,9 +248,10 @@ describe("D8: refresh from snapshots", () => {
     ]);
     assert.deepEqual(cat.instances?.codex, {
       driver: "codex",
-      label: "Codex",
+      label: "codex",
+      selection: cat.instances!.codex.selection,
       status: "ready",
-      group_key: "codex:home:/home/user/.codex",
+      group_key: groupHash("codex:home:/home/user/.codex"),
       models: cat.instances!.codex.models,
       effort_option_ids: ["reasoningEffort"],
       effort_values: ["low", "medium", "high", "xhigh", "max", "ultra"],
@@ -252,15 +259,20 @@ describe("D8: refresh from snapshots", () => {
       date: "2026-11-19T19:43:24.298Z",
     });
     assert.equal(cat.instances!.codex.models.length, 11);
-    // Disabled Antigravity: reported, nothing written. Drivers without a provider (cursor) are ignored.
+    // Disabled Antigravity: reported, nothing written. Unknown drivers remain visible.
     assert.ok(report.warnings.some((w) => /'antigravity' is disabled .*not applied/.test(w)));
     assert.equal(cat.instances?.antigravity, undefined);
-    assert.ok(!report.sources.some((s) => s.source.includes("cursor")));
+    assert.ok(report.sources.some((s) => s.source.includes("cursor")));
     assert.deepEqual(
       report.sources
         .filter((s) => s.source.startsWith("t3-snapshot"))
         .map((s) => `${s.source}:${s.status}:${s.entries}`),
-      ["t3-snapshot:antigravity:ok:0", "t3-snapshot:claudeAgent:ok:14", "t3-snapshot:codex:ok:11"],
+      [
+        "t3-snapshot:antigravity:ok:0",
+        "t3-snapshot:claudeAgent:ok:14",
+        "t3-snapshot:codex:ok:11",
+        "t3-snapshot:cursor:ok:0",
+      ],
     );
   });
 
@@ -362,7 +374,7 @@ describe("D8: instances from snapshots", () => {
     assert.equal(p.providerInstanceId, "claude-work");
     assert.equal(p.driver_kind, "claudeAgent");
     assert.equal(p.effort_option_id, "effort");
-    assert.equal(p.label, "Claude (work)");
+    assert.equal(p.label, "claude-work");
     assert.equal(p.auto_instance, true);
     const opus = c.models.find((m) => m.key === "claude-opus-5-5@claude-work")!;
     assert.equal(opus.provider, "claude-work");
@@ -371,7 +383,7 @@ describe("D8: instances from snapshots", () => {
     assert.equal(opus.origin?.efforts.source, "catalog:t3-snapshot");
     assert.equal(c.pools["claude-pro@claude-work"].usage_source, "t3_snapshot");
     assert.equal(c.pools["claude-pro@claude-work"].usage_instance, "claude-work");
-    assert.equal(c.pools["claude-pro@claude-work"].label, "Claude Pro (Claude (work))");
+    assert.equal(c.pools["claude-pro@claude-work"].label, "Claude Pro (claude-work)");
     // Only YAML models of that provider that the instance lists; disabled ones stay disabled.
     assert.equal(c.models.filter((m) => m.auto_instance).length, 4);
     assert.equal(c.models.find((m) => m.key === "claude-fable-5-2@claude-work")!.enabled, false);
@@ -429,4 +441,87 @@ describe("D8: effort by model slug", () => {
       { id: "thought_level", value: "high" },
     ]);
   });
+});
+
+it("registers a generic driver without borrowing options, capabilities or account details", async () => {
+  const { home, t3 } = t3home({
+    custom: {
+      instanceId: "custom",
+      driver: "novel",
+      status: "ready",
+      checkedAt: now.toISOString(),
+      displayName: "private label",
+      continuation: { groupKey: "private location" },
+      models: [
+        agModel("gpt-demo", "Demo", [select("depth", ["medium"], { role: "reasoning" })]),
+        agModel("no-controls", "Unknown"),
+        agModel("no-price", "Unpriced", [select("effort", ["low"])]),
+      ],
+    },
+  });
+  const path = join(home, "catalog.json");
+  await refreshCatalog(cfg, path, {
+    ...deps(home, t3),
+    fetch: async () => Response.json({ "gpt-demo": { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 } }),
+  });
+  assert.doesNotMatch(readFileSync(path, "utf8"), /private/);
+  const c = buildConfig(raw(), BENCH, readCatalog(path), now);
+  assert.deepEqual(validateConfig(c), []);
+  const m = c.models.find((x) => x.model === "gpt-demo")!;
+  assert.match(m.pool, /^t3-group:novel:[a-f0-9]{64}$/);
+  assert.equal(m.prior, 0.8);
+  assert.deepEqual(m.capabilities, []);
+  assert.deepEqual(buildTarget(c, c.providers.custom, "custom", m, "medium"), {
+    providerInstanceId: "custom",
+    model: "gpt-demo",
+    options: [{ id: "depth", value: "medium" }],
+  });
+  assert.equal(resolveInstance(m, c.providers.custom, { available: [] }), null);
+  assert.ok(c.catalog.discovery.find((x) => x.model === "no-controls")!.missing.includes("supported efforts"));
+  assert.match(c.catalog.discovery.find((x) => x.model === "no-price")!.missing.join(), /price/);
+  assert.ok(!c.models.some((x) => x.model === "no-price"));
+});
+
+it("reconciles changes, disablement, removal and restoration locally, without a second scan on a reorder", async () => {
+  const { reconcileLocal } = await import("../src/refresh.ts");
+  const { unlinkSync, statSync } = await import("node:fs");
+  const { home, t3 } = t3home({ codex: fixture("codex") });
+  const path = join(home, "catalog.json");
+  let calls = 0;
+  const d = {
+    ...deps(home, t3),
+    fetch: async () => {
+      calls++;
+      return Response.error();
+    },
+  };
+  const list = [
+    {
+      providerInstanceId: "new",
+      driverKind: "novel",
+      model: "custom",
+      effortOptionId: "reasoning",
+      efforts: ["low" as const],
+    },
+    { providerInstanceId: "codex", model: "gpt-6.2-sol" },
+  ];
+  assert.ok(reconcileLocal(cfg, path, list, d).changed);
+  const mtime = statSync(path).mtimeMs;
+  assert.equal(reconcileLocal(cfg, path, list.toReversed(), d).changed, false);
+  assert.equal(statSync(path).mtimeMs, mtime);
+  const load = () => buildConfig(raw(), BENCH, readCatalog(path), now);
+  assert.ok(load().providers.new);
+  assert.ok(reconcileLocal(cfg, path, [], d).changed);
+  assert.ok(!load().providers.new);
+  const file = join(t3, "caches", "codex.json");
+  writeFileSync(file, JSON.stringify({ ...fixture("codex"), enabled: false }));
+  assert.ok(reconcileLocal(cfg, path, [], d).changed);
+  assert.ok(!load().models.some((m) => m.provider === "codex" && m.enabled));
+  unlinkSync(file);
+  assert.ok(reconcileLocal(cfg, path, list, d).changed);
+  assert.ok(load().providers.new);
+  writeFileSync(file, JSON.stringify(fixture("codex")));
+  assert.ok(reconcileLocal(cfg, path, list, d).changed);
+  assert.equal(load().catalog.instances.filter((i) => i.id === "codex" && i.status === "ready").length, 1);
+  assert.equal(calls, 0);
 });

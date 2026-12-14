@@ -125,3 +125,26 @@ describe("approval card language", () => {
     assert.match(rec.card_markdown, /Ваш выбор/);
   });
 });
+
+it("distinguishes measured scores, estimates and availability in both languages", () => {
+  const t = { ...task, available: [{ providerInstanceId: "claudeAgent", model: "claude-opus-5-5" }] };
+  const en = card("en", t).card_markdown;
+  const ru = card("ru", t).card_markdown;
+  assert.match(en, /confirmed \(orchestrator_capabilities\).*estimated rate \(yaml\).*measured .*\d{4}-\d{2}-\d{2}/);
+  assert.match(ru, /подтверждено .*оценка цены .*измерено .*\d{4}-\d{2}-\d{2}/);
+  const c = structuredClone(cfg);
+  delete c.scores["claude-opus-5-5"].swe_bench_pro;
+  const m = c.models.find((x) => x.model === "claude-opus-5-5")!;
+  m.provisional = true;
+  for (const side of ["price.input", "price.output"]) m.origin![side].source = "catalog:litellm";
+  for (const language of ["en", "ru"] as const) {
+    const result = recommend(c, { ...t, language }, { now, pools: poolStatuses(c, { pools: {} }, now), stats: {} });
+    assert.match(
+      result.card_markdown,
+      language === "en"
+        ? /listed rate .*estimated prior .*imputed swe_bench_pro/
+        : /тариф .*оценочный приор .*по приору swe_bench_pro/,
+    );
+    assert.doesNotMatch(result.card_markdown, /swe_bench_pro \d/);
+  }
+});
