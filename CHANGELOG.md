@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-14
+
 ### Added
 - Without `available`, recommendations now identify locally inferred T3 and Codex candidates. Complete discoveries enter routing automatically and new families receive background benchmark lookups with positive and negative caching.
 - Optional bilingual discovery questions resolve price conflicts and missing metadata. The new `answer_discovery` tool persists choices in the runtime catalog independently of executor approval.

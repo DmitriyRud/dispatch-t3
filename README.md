@@ -14,7 +14,7 @@ At the start of every new task the agent describes it (type, size, risk, needs),
 
 Example card from a devops task (`risk: high`)
 
-> **Status: 0.2.1, advisor with engineering hardening** (lint, format check, CI, offline benchmark, ADRs). The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
+> **Status: 0.3.0, advisor with engineering hardening** (lint, format check, CI, offline benchmark, ADRs). The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
 
 ## What it takes into account
 
