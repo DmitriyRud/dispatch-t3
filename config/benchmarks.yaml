@@ -19,7 +19,7 @@ benchmarks:
   terminal_bench_4_1:
     label: Terminal-Bench 4.1
     scale: percent
-    reference: 65.76
+    reference: 68.18
     url: https://www.tbench.ai/leaderboard
     as_of: 2026-11-20
     note: Official board, best run per model; harness and effort are in each score's note. Replaced Terminal-Bench 4.0 on 2026-11-19 (tbench.ai only shows the current version). Reference = best configured model (Opus 5.5 / Fable 5.2); the board leader Copilot Fusion (71.2) is a multi-model system, not a model to route to.
@@ -35,7 +35,7 @@ benchmarks:
   webdev_arena:
     label: Code Arena — WebDev (Elo)
     scale: elo
-    reference: 1818
+    reference: 1951
     url: https://arena.ai/leaderboard/code/webdev
     as_of: 2026-12-07
     sync: { source: arena, category: webdev }   # via the lmarena-ai/leaderboard-dataset on Hugging Face
@@ -50,41 +50,42 @@ scores:
   # Launch results: https://openai.com/index/introducing-gpt-6-3-astra/
   # prior (0.97 in router.yaml) is inherited from GPT-6.2 Astra; no low/medium evaluations exist yet and the value needs shadow-mode verification.
   gpt-6.3-astra:
-    terminal_bench_4_1:     { value: 67.3, kind: vendor, date: 2026-12-11, note: "OpenAI launch chart, max effort" }
+    terminal_bench_4_1:     { value: 68.18, kind: independent, date: 2026-12-11, note: "tbench.ai, Codex harness, max effort" }
     terminal_bench_science: { value: 78.9, kind: vendor, date: 2026-12-11, note: "OpenAI launch table" }
+    webdev_arena:           { value: 1951, kind: independent, date: 2026-12-13, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
   claude-opus-5-5:
     swe_bench_pro:    { value: 89.9, kind: vendor, date: 2026-09-22 }
     deepswe:          { value: 74.2, kind: vendor, date: 2026-10-01, note: "from Google's Gemini 4 Argon comparison" }
-    webdev_arena:     { value: 1818, kind: independent, date: 2026-11-18, note: "Max effort" }
+    webdev_arena:     { value: 1818, kind: independent, date: 2026-11-18, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
     terminal_bench_4_1: { value: 65.76, kind: independent, date: 2026-09-22, note: "tbench.ai, Claude Code harness, max effort" }
   claude-sonnet-5-5:
     swe_bench_pro:    { value: 81.3, kind: vendor, date: 2026-09-28 }
-    webdev_arena:     { value: 1772, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
+    webdev_arena:     { value: 1771, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
     terminal_bench_4_1: { value: 63.94, kind: independent, date: 2026-09-28, note: "tbench.ai, Claude Code harness, max effort" }
   claude-haiku-5-5:
     swe_bench_pro:    { value: 64.8, kind: vendor, date: 2026-10-07 }
     terminal_bench_4_1: { value: 40, kind: independent, date: 2026-10-07, note: "tbench.ai, Claude Code harness, max effort" }
-    webdev_arena:     { value: 1593, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
+    webdev_arena:     { value: 1595, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gpt-6.2-astra:
-    webdev_arena:           { value: 1771, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
+    webdev_arena:           { value: 1774, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
     terminal_bench_science: { value: 77.1, kind: vendor, date: 2026-11-17 }
     terminal_bench_4_1:     { value: 62.12, kind: independent, date: 2026-11-17, note: "tbench.ai, Codex harness, max effort" }
   gpt-6.2-sol:
     terminal_bench_science: { value: 68.0, kind: vendor, date: 2026-11-17 }
     terminal_bench_4_1:     { value: 61.52, kind: independent, date: 2026-11-17, note: "tbench.ai, Codex harness, max effort" }
-    webdev_arena:           { value: 1752, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
+    webdev_arena:           { value: 1754, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
   gpt-6-luna:
     deepswe:          { value: 66.6, kind: vendor, date: 2026-09-23, note: "max effort" }
     terminal_bench_4_1: { value: 15.15, kind: independent, date: 2026-09-22, note: "tbench.ai, Codex harness, max effort" }
-    webdev_arena:     { value: 1578, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
+    webdev_arena:     { value: 1579, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
   gemini-4-argon:
     deepswe:          { value: 77.9, kind: vendor, date: 2026-10-01 }
     terminal_bench_4_1: { value: 55.45, kind: independent, date: 2026-09-30, note: "tbench.ai, Antigravity CLI harness, high effort" }
-    webdev_arena:     { value: 1681, kind: independent, date: 2026-11-19, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
+    webdev_arena:     { value: 1685, kind: independent, date: 2026-11-19, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gemini-4-neon:
     terminal_bench_4_1:     { value: 61.21, kind: independent, date: 2026-11-18, note: "tbench.ai, Antigravity CLI harness, xhigh effort" }
     terminal_bench_science: { value: 70.5, kind: vendor, date: 2026-11-18, note: "Google model card" }
-    webdev_arena:           { value: 1759, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
+    webdev_arena:           { value: 1757, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
     swe_bench_pro:          { value: 84.0, kind: derived, date: 2026-12-09, note: "Derived from TB 4.1 (61.21), WebDev Arena (1759) and 3-week pilot (feature/normal 0.967, n=12)" }
     deepswe:                { value: 76.0, kind: derived, date: 2026-12-09, note: "Derived from Gemini 4 Argon (77.9), TB 4.1 (61.21) and 3-week pilot" }
   gemini-4-hydrogen:
@@ -94,7 +95,7 @@ scores:
     swe_bench_pro:    { value: 61.6, kind: vendor, date: 2026-09-01 }
     deepswe:          { value: 73.7, kind: vendor, date: 2026-09-01 }
     terminal_bench_4_1: { value: 18.18, kind: independent, date: 2026-09-02, note: "tbench.ai, mini-SWE-agent harness, high effort" }
-    webdev_arena:     { value: 1584, kind: independent, date: 2026-11-19, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
+    webdev_arena:     { value: 1585, kind: independent, date: 2026-11-19, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   claude-fable-5-2:
     terminal_bench_4_1: { value: 65.76, kind: independent, date: 2026-11-09, note: "tbench.ai, Claude Code harness, max effort" }
     swe_bench_pro:      { value: 93, kind: vendor, date: 2026-11-09, note: "llm-stats.com, self-reported (anthropic.com)" }
