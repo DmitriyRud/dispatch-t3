@@ -21,6 +21,16 @@ function quotaIcon(c: Candidate): string {
 
 const T = {
   ru: {
+    discovery: {
+      title: "Дополнительно, можно ответить позже",
+      driver: "Драйвер неизвестен. Как поступить?",
+      effort: "Нет подтверждённых параметров effort. Как поступить?",
+      price: "Нет публичной цены. Как поступить?",
+      conflict: "Цены расходятся. Какой тариф выбрать (вход/выход, USD за 1 млн токенов)?",
+      change: "Цена заметно изменилась. Принять тариф (вход/выход, USD за 1 млн токенов)?",
+      wait: "Ждать данных автоматически",
+      exclude: "Исключить модель",
+    },
     availability: { verified: "подтверждено", inferred: "по локальным данным", unverified: "не проверено" },
     prices: "тариф",
     estimate: "оценка цены",
@@ -57,6 +67,16 @@ const T = {
       `\`current\` не совпадает с данными треда (${diff}). same_as_current отключён; передайте верный \`current\` (по t3_thread_read) и повторите recommend_executor, либо делегируйте.`,
   },
   en: {
+    discovery: {
+      title: "Optional, you can answer later",
+      driver: "Unknown driver. What should Dispatch do?",
+      effort: "Effort settings are missing. What should Dispatch do?",
+      price: "No public price. What should Dispatch do?",
+      conflict: "Prices disagree. Which rate should Dispatch use (input/output USD per million tokens)?",
+      change: "Price changed significantly. Accept the rate (input/output USD per million tokens)?",
+      wait: "Wait for automatic updates",
+      exclude: "Exclude model",
+    },
     availability: { verified: "confirmed", inferred: "locally inferred", unverified: "unverified" },
     prices: "listed rate",
     estimate: "estimated rate",
@@ -190,5 +210,15 @@ export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLa
     sections.push(t.askNone);
   }
 
+  for (const q of cfg.catalog.questions) {
+    const labels = q.options.map((o) => {
+      if (o === "wait" || o === "exclude") return t.discovery[o];
+      const price = q.prices![o]!;
+      return o + " " + price.input + "/" + price.output;
+    });
+    sections.push(
+      "**" + t.discovery.title + "** · `" + q.target + "` · " + t.discovery[q.reason] + " " + labels.join(" / "),
+    );
+  }
   return sections.join("\n\n");
 }

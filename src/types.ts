@@ -354,6 +354,7 @@ export interface RouterConfig {
     /** D4: models in the sources but not in the config (with a YAML draft), and configured models the sources no longer list. */
     benchmark_sources?: import("./benchcache.ts").BenchmarkStatus;
     inventory?: import("./catalog.ts").Catalog["inventory"];
+    questions: import("./questions.ts").DiscoveryQuestion[];
     discovery: import("./runtime.ts").DiscoveryEntry[];
     model_changes: import("./changes.ts").ModelChanges;
     warnings: string[];

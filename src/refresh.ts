@@ -300,7 +300,8 @@ export function reconcileLocal(
       .digest("hex");
     if (
       !force &&
-      previous?.fingerprint === fingerprint &&
+      previous?.local &&
+      previous.fingerprint === fingerprint &&
       (!previous.expires_at || now.getTime() < previous.expires_at)
     )
       return { changed: false, report };
@@ -393,6 +394,12 @@ export function reconcileLocal(
         selection: Object.fromEntries(cache.models.map((m) => [m, { option: p.effort_option_id, capabilities: [] }])),
       };
     }
+    // Keep local evidence distinct from cached offers, even for the same instance.
+    const local = Object.fromEntries(
+      Object.entries(catalog.instances)
+        .filter(([, i]) => i.status === "ready" && ["t3-snapshot", "codex-models-cache"].includes(i.source))
+        .map(([id, i]) => [id, [...i.models]]),
+    );
     addOffered(cfg, catalog, runnable ?? [], disabled, now, set);
     for (const [id, seen] of Object.entries(prior)) {
       if (!catalog.instances[id]) catalog.instances[id] = { ...seen, status: "missing" };
@@ -412,6 +419,7 @@ export function reconcileLocal(
       fingerprint,
       checked_at: now.toISOString(),
       runnable,
+      local,
       disabled: [...disabled],
       expires_at: expiries.length ? Math.min(...expiries) : undefined,
       errors: report.sources.filter((s) => s.status === "error").map((s) => s.source + ": " + s.error),
@@ -497,6 +505,7 @@ export async function refreshCatalog(
             extras.add(slug);
     for (const [model, ms] of [...byModel, ...[...extras].map((x) => [x, [{ model: x } as ModelConfig]] as const)]) {
       const extra = extras.has(model);
+      const runtimeOnly = !ms.some((m) => m.provider && !m.auto_instance);
       const ids = sourceIds(ms[0]);
       const found: Partial<Record<PriceSource, Price>> = {};
       for (const src of cfg.catalog_sync.price_sources) {
@@ -504,8 +513,17 @@ export async function refreshCatalog(
         const id = ids[src];
         if (!map || ms[0].source_ids?.[src] === null) continue;
         const p = id ? map.get(id) : uniquePrice(map, model);
-        if (p) found[src] = p;
+        if (p && (!runtimeOnly || (p.input > 0 && p.output > 0))) found[src] = p;
         else if (!extra) report.missing.push({ model, source: src });
+      }
+      // Retain independent observations across HTTP 304s and partial source failures.
+      if (runtimeOnly && Object.keys(fetched).length) {
+        const quotes = ((catalog.quotes ??= {})[model] ??= {});
+        for (const src of cfg.catalog_sync.price_sources) {
+          const price = found[src];
+          if (price) quotes[src] = { ...price, date: today };
+          else if (fetched[src]) delete quotes[src];
+        }
       }
       // Priority: the first source in catalog_sync.price_sources that lists the model.
       const winner = cfg.catalog_sync.price_sources.find(
@@ -515,7 +533,7 @@ export async function refreshCatalog(
       const price = found[winner]!;
       const old = catalog.models[model];
       if (
-        !ms.some((m) => m.provider && !m.auto_instance) &&
+        runtimeOnly &&
         old &&
         ["input", "output"].some((side) => {
           const prior = old[side === "input" ? "price.input" : "price.output"];

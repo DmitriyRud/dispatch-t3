@@ -130,11 +130,22 @@ export const runnableSchema = z.object({
   efforts: z.array(z.enum(EFFORTS)).optional(),
   capabilities: z.array(z.enum(NEEDS)).optional(),
 });
+const quoteSchema = z.object({ input: z.number().positive(), output: z.number().positive(), date: isoDate });
+const pricesSchema = z.record(
+  modelId,
+  z.object({
+    litellm: quoteSchema.optional(),
+    openrouter: quoteSchema.optional(),
+  }),
+);
+export const choiceSchema = z.enum(["litellm", "openrouter", "wait", "exclude"]);
+const answersSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), choiceSchema);
 const inventorySchema = z.object({
   version: z.literal(1),
   fingerprint: z.string(),
   checked_at: isoDate,
   expires_at: z.number().optional(),
+  local: z.record(identifier, z.array(modelId)).optional(),
   runnable: z.array(runnableSchema).optional(),
   disabled: z.array(identifier),
   removed: z.array(z.object({ instance: identifier, model: modelId, last_seen: isoDate })).optional(),
@@ -142,6 +153,8 @@ const inventorySchema = z.object({
   warnings: z.array(z.string()),
 });
 export interface Catalog {
+  quotes?: z.infer<typeof pricesSchema>;
+  answers?: z.infer<typeof answersSchema>;
   inventory?: z.infer<typeof inventorySchema>;
   schema: number;
   updated_at?: string;
@@ -186,6 +199,10 @@ export function readCatalog(path: string | null): LoadedCatalog {
     result.errors.push(`catalog ${path} has schema ${JSON.stringify(raw.schema)}, expected ${CATALOG_SCHEMA}; ignored`);
     return result;
   }
+  const prices = pricesSchema.safeParse(raw.quotes);
+  if (prices.success) result.catalog.quotes = prices.data;
+  const answers = answersSchema.safeParse(raw.answers);
+  if (answers.success) result.catalog.answers = answers.data;
   const inv = inventorySchema.safeParse(raw.inventory);
   if (inv.success) result.catalog.inventory = inv.data;
   if (typeof raw.updated_at === "string") result.catalog.updated_at = raw.updated_at;

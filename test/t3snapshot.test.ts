@@ -10,7 +10,8 @@ import { parse } from "yaml";
 import { groupHash, readCatalog } from "../src/catalog.ts";
 import { buildConfig, loadConfig, validateConfig } from "../src/config.ts";
 import { refreshCatalog, type RefreshDeps } from "../src/refresh.ts";
-import { buildTarget, resolveInstance } from "../src/router.ts";
+import { poolStatuses } from "../src/store.ts";
+import { recommend, buildTarget, resolveInstance } from "../src/router.ts";
 import { analyseSnapshot, effortMismatches, mapEffortValues, parseT3Snapshot } from "../src/t3snapshot.ts";
 import type { RouterConfig } from "../src/types.ts";
 
@@ -506,6 +507,22 @@ it("reconciles changes, disablement, removal and restoration locally, without a 
     { providerInstanceId: "codex", model: "gpt-6.2-sol" },
   ];
   assert.ok(reconcileLocal(cfg, path, list, d).changed);
+  const local = buildConfig(raw(), BENCH, readCatalog(path), now);
+  const rec = recommend(
+    local,
+    {
+      task_summary: "fix",
+      task_type: "bugfix",
+      size: "small",
+      risk: "normal",
+      exclude_providers: ["claude", "antigravity"],
+    },
+    { now, pools: poolStatuses(local, { pools: {} }, now), stats: {} },
+  );
+  const sol = rec.candidates.find((c) => c.target.model === "gpt-6.2-sol")!;
+  assert.equal(sol.availability, "inferred");
+  assert.equal(sol.evidence.availability_source, "t3-snapshot");
+  assert.ok(!local.catalog.inventory?.local?.new);
   const mtime = statSync(path).mtimeMs;
   assert.equal(reconcileLocal(cfg, path, list.toReversed(), d).changed, false);
   assert.equal(statSync(path).mtimeMs, mtime);

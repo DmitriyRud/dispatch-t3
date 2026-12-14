@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- Without `available`, recommendations now identify locally inferred T3 and Codex candidates. Complete discoveries enter routing automatically and new families receive background benchmark lookups with positive and negative caching.
+- Optional bilingual discovery questions resolve price conflicts and missing metadata. The new `answer_discovery` tool persists choices in the runtime catalog independently of executor approval.
 - Unified local provider and model discovery reconciles runnable models reported by `recommend_executor.available`, T3 Code snapshots and the Codex model cache. It validates execution metadata before routing, records missing metadata and disabled YAML review drafts in `router_status`, and assigns isolated quota pools to additional accounts unless their continuation group matches the main account.
 - Family-level benchmark cache with explicit `refresh_catalog({ benchmarks: true })` refresh, per-source retry state and leaderboard version review. Approval cards now distinguish measured and derived scores, imputed prior estimates, availability and price evidence, and provisional priors.
 - `recommend_executor.available` accepts runnable-model execution metadata (`driverKind`, `canRunChildTask`, effort option and values, and capabilities); `router_status` exposes discovery inventory and benchmark-source state.

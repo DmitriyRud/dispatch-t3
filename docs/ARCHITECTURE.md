@@ -245,9 +245,15 @@ The `refresh_catalog` tool or `npm run refresh-catalog` (code in `src/refresh.ts
 
 The MCP startup hook and `sessionConfig` in `src/index.ts` run `reconcileLocal` before scheduling background enrichment. A schema-1 catalog without `inventory.version: 1` is initialized on upgrade. This leaves the SQLite journal, quota state and YAML untouched. A SHA-256 fingerprint covers normalized runnable entries, the seed configuration hash, local cache file metadata and T3 settings. Snapshot expiry invalidates the fingerprint even without a file change. A bounded in-process cache reuses parsed snapshots. The daily pass also rechecks local state.
 
-The caller supplies runnable instance/model pairs. Dispatch cannot call another MCP server's capabilities tool. Optional item fields include `driverKind`, `canRunChildTask`, `effortOptionId`, `efforts` and `capabilities`. False eligibility is filtered. Only the current request verifies availability. A previous inventory supplies metadata only. An explicit empty list has no fallback. A missing list allows unverified candidates. Explicit fallback on a non-empty list labels inferred sources on the card.
+The caller can supply runnable instance/model pairs. Dispatch cannot call another MCP server's capabilities tool. Optional item fields include `driverKind`, `canRunChildTask`, `effortOptionId`, `efforts` and `capabilities`. False eligibility is filtered. Only the current request verifies availability. A previous inventory supplies metadata only. An explicit empty list has no fallback. Before merging offers, reconciliation records ready local instance/model pairs in `inventory.local`. With no list, these pairs are inferred with the snapshot or Codex cache as `evidence.availability_source`. Others remain unverified. Explicit fallback on a non-empty list labels inferred sources on the card.
 
 `applyInstances` reuses a same-driver template or builds a generic provider from observed options. `registerModels` uses per-model descriptors, exact family identity, known positive USD prices and explicit capabilities. Unknown drivers inherit no capability, quota or authentication adapter. Extra accounts use their own snapshot unless a matching continuation-group digest supports sharing. Generic pools use the normal unknown-quota policy. `catalog_sync.auto_instances: false` keeps seed registrations only. Missing targets remain in `router_status.catalog.discovery` with reasons. Complete review fragments are in `catalog.model_changes.drafts`. Baseline and `new_model_days` control notifications only.
+
+### Runtime discovery decisions
+
+Registration is automatic on each config load. The catalog stores per-source observations and decisions under `quotes` and `answers`. After overlay application, `reviewDiscovery` holds new models with conflicting prices out of scoring and leaves other models usable. A large change from one source keeps the previous price pending review. Missing driver, effort or price data can be left to automatic reconciliation or excluded. Public listings alone do not generate questions.
+
+`recommend_executor` includes optional bilingual prompts in the card and structured `discovery_questions`. The agent submits an explicit `answer_discovery({ id, choice })` independently of executor approval. The tool validates the pending question and current file revision under optimistic concurrency control, then writes atomically under the catalog lock. Price question IDs include the model and quoted amounts, excluding retrieval dates. Missing-data decisions use the instance, model and missing field. Discovery never invokes the maintainer-only `--promote-models` path.
 
 ### Runtime benchmark overlay
 
@@ -299,7 +305,7 @@ Code in `src/changes.ts`, computed on every config load, the result in `router_s
   For enabled ones there is a warning; disabled ones are only listed. Price sources are not used for this:
   a model's absence from LiteLLM does not mean it cannot be run.
 - **`available`.** `recommend_executor` warns about models from `orchestrator_capabilities` on config instances
-  that neither the config nor the catalog knows, and suggests running `refresh_catalog`.
+  that neither the config nor the catalog knows. Local discovery retries as metadata changes.
 
 ## State
 Routing history and quota state are stored in the SQLite database `~/.dispatch-t3/dispatch.db` (built-in `node:sqlite`, WAL mode), code in `src/store.ts`:
@@ -313,7 +319,7 @@ Routing history and quota state are stored in the SQLite database `~/.dispatch-t
   so it is shown alongside the API equivalent, not instead of it. The orchestrator thread's spend is a row with number 0 and role `orchestrator` (`log_outcome(orchestrator_tokens)`).
 
 Data version (D7, schema v3): short hashes of `config/router.yaml` and `config/benchmarks.yaml` in parsed form (formatting
-and comments do not count), of the catalog (only what affects the choice: model values and instances; service lists, first-seen dates
+and comments do not count), of the catalog (model values, instances, source quotes and discovery answers. Service lists, first-seen dates
 and `updated_at` do not count), their combined `id`, plus `benchmarks_as_of` and `catalog_updated_at`. The current version is
 `router_status.data_version`. `get_stats` returns `data_versions` (versions in order, number of decisions, which parts changed) and
 `recommendation_changes`: adjacent decisions of the same task class (type, size, risk, needs, profile) with a different first candidate

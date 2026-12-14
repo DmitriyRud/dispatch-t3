@@ -285,6 +285,10 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
       excluded.push({ model_key: m.key, reason: "not offered by orchestrator_capabilities" });
       continue;
     }
+    const localSource =
+      task.available === undefined && cfg.catalog.inventory?.local?.[instanceId]?.includes(m.model)
+        ? cfg.catalog.instances.find((i) => i.id === instanceId && i.status === "ready")?.source
+        : undefined;
     const pool = ctx.pools[m.pool];
     if (pool.rate_limited) {
       excluded.push({ model_key: m.key, reason: `pool ${m.pool} rate-limited until ${pool.rate_limited_until}` });
@@ -377,8 +381,7 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
           bayesian: bayesEst,
           availability_source:
             task.available === undefined
-              ? (cfg.catalog.discovery.find((d) => d.instance === instanceId && d.model === m.model)?.source ??
-                "config")
+              ? (localSource ?? "config")
               : (task.available.find(
                   (a) =>
                     a.providerInstanceId === instanceId &&
@@ -397,7 +400,7 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
             ),
         },
         same_as_current: sameAsCurrent(trustedCurrent(task), instanceId, m.effort_slugs?.[effort] ?? m.model, effort),
-        availability: resolveAvailability(m, p, task, instanceId),
+        availability: localSource ? "inferred" : resolveAvailability(m, p, task, instanceId),
         pressure,
         imputedShare: base.imputedShare,
         share,
@@ -527,11 +530,12 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
     );
   // Global warnings.
   if (task.available === undefined) {
-    warnings.push(
-      ru
-        ? "Список доступных моделей (available из orchestrator_capabilities) не передан: кандидаты не проверены, T3 Code может не запустить их."
-        : "No `available` list from orchestrator_capabilities: candidates are unverified and T3 Code may be unable to run them.",
-    );
+    if (candidates.some((c) => c.availability === "unverified"))
+      warnings.push(
+        ru
+          ? "Список available не передан. Для моделей без локальных данных доступность не проверена."
+          : "No `available` list supplied. Candidates lacking local evidence are unverified.",
+      );
   } else if (!task.available.length) {
     warnings.push(
       ru
@@ -546,8 +550,8 @@ export function recommend(cfg: RouterConfig, input: TaskInput, ctx: RouteContext
   if (stale.length) {
     warnings.push(
       ru
-        ? `Устарели оценки, повлиявшие на выбор (старше ${cfg.data_stale_after_days} дн.): ${stale.join("; ")}. Обновите config/benchmarks.yaml.`
-        : `Scores behind this choice are older than ${cfg.data_stale_after_days} days: ${stale.join("; ")}. Update config/benchmarks.yaml.`,
+        ? `Устарели оценки, повлиявшие на выбор (старше ${cfg.data_stale_after_days} дн.): ${stale.join("; ")}.`
+        : `Scores behind this choice are older than ${cfg.data_stale_after_days} days: ${stale.join("; ")}.`,
     );
   }
   const unknownPools = [...new Set(candidates.filter((c) => !c.pool.known).map((c) => c.pool.label))];

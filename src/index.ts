@@ -10,7 +10,8 @@ import { Store, aggregateTaskCosts, buildStats, poolStatuses } from "./store.ts"
 import { syncPools, type SyncResult } from "./usage.ts";
 import { maybeRefreshCatalog, refreshStatus, runRefresh } from "./autorefresh.ts";
 import { reconcileLocal } from "./refresh.ts";
-import { runnableSchema, readCatalog } from "./catalog.ts";
+import { answerDiscovery } from "./questions.ts";
+import { choiceSchema, runnableSchema, readCatalog } from "./catalog.ts";
 import { unknownAvailable } from "./changes.ts";
 import { augmentAvailable } from "./availability.ts";
 import { readPromptCoverage } from "./coverage.ts";
@@ -82,8 +83,8 @@ server.registerTool(
       "Classify the task yourself (type, size, risk, needs) without exploring the repo. " +
       "Returns ranked executors with a ready-to-use delegate_task target and a `card_markdown`. " +
       "Show card_markdown to the user VERBATIM and WAIT for approval. Never start the task or escalate the model/effort without approval. " +
-      "First call T3 Code's orchestrator_capabilities and pass the runnable models as `available` " +
-      "(an empty list means nothing is runnable; omitting it leaves candidates unverified). " +
+      "Optionally pass runnable models from orchestrator_capabilities as `available` " +
+      "(an empty list means nothing is runnable; omitting it uses local evidence). " +
       "After the user answers, call approve_executor.",
     inputSchema: {
       task_summary: z.string().describe("One-sentence summary of the user's task"),
@@ -96,7 +97,7 @@ server.registerTool(
         .array(runnableSchema)
         .optional()
         .describe(
-          "Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true). [] = nothing runnable; omit only if orchestrator_capabilities is unavailable",
+          "Runnable models from orchestrator_capabilities (only instances with canRunChildTask=true). [] = nothing runnable; omit for local inference",
         ),
       exclude_providers: z.array(z.string()).optional().describe("Provider keys to skip (codex, claude, antigravity)"),
       language: z
@@ -167,12 +168,19 @@ server.registerTool(
       );
       if (unknown.length)
         rec.warnings.push(
-          `orchestrator_capabilities offers models unknown to the config and the catalog: ${unknown.join(", ")}. Run refresh_catalog to get YAML drafts.`,
+          `orchestrator_capabilities offers models unknown to the config and the catalog: ${unknown.join(", ")}. Local discovery will retry when metadata changes.`,
         );
       store.recordDecision(rec, c, now);
       return text({
         decision_id: rec.decision_id,
         card_markdown: rec.card_markdown,
+        discovery_questions: c.catalog.questions,
+        ...(c.catalog.questions.length
+          ? {
+              discovery_instructions:
+                "Only for an explicit discovery answer, call answer_discovery with id and choice. Never delay executor approval or treat a rank as a discovery answer.",
+            }
+          : {}),
         candidates: rec.candidates.map((x) => ({
           rank: x.rank,
           model_key: x.model_key,
@@ -197,6 +205,23 @@ server.registerTool(
             "4) After the task, call log_outcome with this decision_id."
           : "Show card_markdown verbatim. If the user names a model and effort, call approve_executor with model_key + effort; otherwise approve_executor with declined=true.",
       });
+    } catch (e) {
+      return fail((e as Error).message);
+    }
+  },
+);
+
+server.registerTool(
+  "answer_discovery",
+  {
+    title: "Save a discovery choice",
+    description:
+      "Record the user's explicit choice from discovery_questions or router_status.catalog.questions. Independent of executor approval. Applies on subsequent recommendations.",
+    inputSchema: { id: z.string().regex(/^[a-f0-9]{24}$/), choice: choiceSchema },
+  },
+  async ({ id, choice }) => {
+    try {
+      return text(await answerDiscovery(paths.catalog, cfg, id, choice));
     } catch (e) {
       return fail((e as Error).message);
     }
@@ -523,7 +548,7 @@ server.registerTool(
       "Shows quota pools, enabled models, data freshness, file locations and the catalog overlay. " +
       "Each model lists where its price, efforts and label come from: yaml (seed, or pinned = manual), catalog:<source> (automatic, with date) or default; " +
       "`shadowed` is a catalog value that was not applied and why. " +
-      "`catalog.model_changes` lists models the sources have but the config does not (each with a YAML draft to paste into config/router.yaml) " +
+      "`catalog.model_changes` lists models the sources have but the config does not (with optional maintainer drafts) " +
       "and configured models the sources no longer list.",
     inputSchema: {},
   },

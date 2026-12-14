@@ -274,3 +274,37 @@ it("reconciles an available-only driver and approves its exact selection", async
   const empty = await call("recommend_executor", { ...bugfix, available: [{ ...item, canRunChildTask: false }] });
   assert.deepEqual(empty.candidates, []);
 });
+
+it("infers local Codex availability without an offer and keeps explicit [] authoritative", async () => {
+  const { mkdirSync } = await import("node:fs");
+  const dir = join(stateDir, "..", "codex");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "models_cache.json"),
+    JSON.stringify({
+      fetched_at: new Date().toISOString(),
+      models: [{ slug: "gpt-6.2-sol", supported_reasoning_levels: ["medium", "high"] }],
+    }),
+  );
+  const result = await call("recommend_executor", { ...bugfix, exclude_providers: ["claude", "antigravity"] });
+  const sol = result.candidates.find((c: any) => c.target.model === "gpt-6.2-sol");
+  assert.equal(sol.availability, "inferred");
+  assert.equal(sol.evidence.availability_source, "codex-models-cache");
+  assert.deepEqual((await call("recommend_executor", { ...bugfix, available: [] })).candidates, []);
+});
+
+it("offers bilingual non-blocking choices for missing effort and remembers the answer", async () => {
+  const available = [
+    { providerInstanceId: "novel", driverKind: "novel", model: "demo" },
+    { providerInstanceId: "codex", model: "gpt-6.2-sol" },
+  ];
+  const input = { ...bugfix, available };
+  const r = await call("recommend_executor", { ...input, language: "ru" });
+  assert.ok(r.candidates.length);
+  assert.match(r.card_markdown, /Ждать данных/);
+  const [q] = r.discovery_questions;
+  assert.deepEqual(q.options, ["wait", "exclude"]);
+  assert.match((await call("recommend_executor", { ...input, language: "en" })).card_markdown, /Wait for automatic/);
+  assert.equal((await call("answer_discovery", { id: q.id, choice: "wait" })).choice, "wait");
+  assert.deepEqual((await call("recommend_executor", input)).discovery_questions, []);
+});

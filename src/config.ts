@@ -1,3 +1,4 @@
+import { reviewDiscovery } from "./questions.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -100,7 +101,14 @@ const shortHash = (s: string) => createHash("sha256").update(s).digest("hex").sl
 export function dataVersion(raw: unknown, bench: unknown, catalog: LoadedCatalog["catalog"]): DataVersion {
   const config = shortHash(canonical(raw));
   const benchmarks = shortHash(canonical(bench));
-  const cat = shortHash(canonical({ models: catalog.models, instances: catalog.instances ?? {} }));
+  const cat = shortHash(
+    canonical({
+      models: catalog.models,
+      answers: catalog.answers,
+      quotes: catalog.quotes,
+      instances: catalog.instances ?? {},
+    }),
+  );
   return {
     id: shortHash(`${config}:${benchmarks}:${cat}`),
     config,
@@ -231,6 +239,16 @@ export function buildConfig(
   for (const [key, list] of Object.entries(catalog.catalog.listings ?? {}))
     if (key.startsWith("unresolved/"))
       catalogWarnings.push("Missing driverKind for " + key.slice(11) + "/" + list.models.join(", "));
+  const questions =
+    raw.catalog_sync?.auto_instances === false
+      ? []
+      : reviewDiscovery(
+          catalog.catalog,
+          discovery,
+          models,
+          raw.catalog_sync?.price_sources ?? ["litellm", "openrouter"],
+          maxChange,
+        );
   const newModelDays: number = raw.catalog_sync?.new_model_days ?? 14;
   const changes = modelChanges(providers, models, catalog.catalog, now, { ignore: ignoreModels, newModelDays });
   if (discovery.length) changes.changes.drafts = discovery.map((d) => d.draft);
@@ -358,6 +376,7 @@ export function buildConfig(
       benchmark_sources,
       inventory: catalog.catalog.inventory,
       discovery,
+      questions,
       model_changes: changes.changes,
       warnings: catalogWarnings,
     },

@@ -1,3 +1,4 @@
+import { answerDiscovery } from "../src/questions.ts";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { it } from "node:test";
@@ -199,4 +200,66 @@ it("retains validated evidence on a conditional HTTP 304", async () => {
   await runRefresh(t.load(), t.path, "manual", t.deps, true);
   assert.equal(conditional, 2);
   assert.equal(t.load().scores.sample.swe_bench_pro.value, 78);
+});
+
+it("holds conflicting prices, saves an explicit answer and reuses it across refreshes", async () => {
+  const t = scenario();
+  const original = t.deps.fetch;
+  let completion = "0.000006";
+  t.deps.fetch = async (url, opts) =>
+    url === OPENROUTER_URL
+      ? Response.json({ data: [{ id: "vendor/sample", pricing: { prompt: "0.000002", completion } }] })
+      : original(url, opts);
+  reconcileLocal(t.load(), t.path, [sample(), sample("sample-2")], t.deps);
+  assert.deepEqual(t.load().catalog.questions, []);
+  await maybeRefreshCatalog(t.load(), t.path, t.deps).done;
+  const c = t.load();
+  const [q] = c.catalog.questions;
+  assert.equal(q.reason, "conflict");
+  assert.deepEqual(q.options, ["litellm", "openrouter", "exclude"]);
+  assert.ok(!c.models.some((m) => m.model === "sample"));
+  assert.ok(c.models.some((m) => m.model === "sample-2" && m.enabled));
+  const load = async () => t.load();
+  await assert.rejects(answerDiscovery(t.path, load, q.id, "wait"));
+  await answerDiscovery(t.path, load, q.id, "openrouter");
+  t.advance(25);
+  await maybeRefreshCatalog(t.load(), t.path, t.deps).done;
+  const next = t.load();
+  assert.deepEqual(next.catalog.questions, []);
+  const m = next.models.find((m) => m.model === "sample")!;
+  assert.deepEqual(m.price, { input: 2, output: 6 });
+  assert.equal(m.origin?.["price.input"]?.source, "catalog:openrouter");
+  assert.equal(t.calls.filter((url) => url === TBENCH_URL).length, 1);
+  completion = "0.000008";
+  t.advance(25);
+  await maybeRefreshCatalog(t.load(), t.path, t.deps).done;
+  const revised = t.load().catalog.questions[0];
+  assert.notEqual(revised.id, q.id);
+  await assert.rejects(answerDiscovery(t.path, load, q.id, "litellm"));
+  await answerDiscovery(t.path, load, revised.id, "exclude");
+  t.deps.fetch = original;
+  await runRefresh(t.load(), t.path, "manual", t.deps);
+  assert.ok(!t.load().models.some((m) => m.model === "sample"));
+});
+
+it("keeps an exclusion after missing effort arrives while wait enables automatic registration", async () => {
+  const t = scenario();
+  const models = [sample(), sample("sample-2")];
+  reconcileLocal(
+    t.load(),
+    t.path,
+    models.map(({ model, driverKind, providerInstanceId }) => ({ model, driverKind, providerInstanceId })),
+    t.deps,
+  );
+  const load = async () => t.load();
+  const [a, b] = t.load().catalog.questions;
+  assert.equal(a.reason, "effort");
+  await answerDiscovery(t.path, load, a.id, "exclude");
+  await answerDiscovery(t.path, load, b.id, "wait");
+  reconcileLocal(t.load(), t.path, models, t.deps);
+  await maybeRefreshCatalog(t.load(), t.path, t.deps).done;
+  const c = t.load();
+  assert.ok(!c.models.some((m) => m.model === "sample"));
+  assert.ok(c.models.some((m) => m.model === "sample-2" && m.enabled));
+  assert.deepEqual(c.catalog.questions, []);
 });
