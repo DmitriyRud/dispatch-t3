@@ -3,12 +3,14 @@
 // Every field carries its own value, source and date. YAML values are seeds that the catalog may replace
 // (prices only within catalog_sync.max_price_change); fields listed in a model's `pinned` are manual and
 // always win. The router never rewrites YAML itself. See applyCatalog() and src/refresh.ts.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { effortMismatches } from "./t3snapshot.ts";
+import { effortMismatches, matchesWindowPatterns } from "./t3snapshot.ts";
 import {
   EFFORTS,
+  NEEDS,
   type Effort,
   type FieldOrigin,
   type ModelConfig,
@@ -53,9 +55,27 @@ export interface CatalogEntry<T = unknown> {
 }
 export type CatalogModel = Partial<Record<CatalogField, CatalogEntry>>;
 
+export const identifier = z
+  .string()
+  .regex(/^[a-zA-Z0-9_][a-zA-Z0-9._:-]{0,159}$/)
+  .refine((v) => !(v in Object.prototype));
+export const modelId = z
+  .string()
+  .max(240)
+  .refine((v) => v.split("/").every((part) => identifier.safeParse(part).success));
+export const groupHash = (value: string) =>
+  /^sha256:[a-f0-9]{64}$/.test(value) ? value : "sha256:" + createHash("sha256").update(value).digest("hex");
+const selectionSchema = z.object({
+  option: identifier.optional(),
+  source: z.enum(["available", "t3-snapshot", "codex-models-cache"]).optional(),
+  capabilities: z.array(z.enum(NEEDS)),
+  aliases: z.array(modelId).optional(),
+});
+
 /** A T3 Code provider instance as its snapshot (~/.t3/caches/<instanceId>.json) last showed it. */
 export interface CatalogInstance {
   driver: string;
+  selection?: Record<string, z.infer<typeof selectionSchema>>;
   label?: string;
   status: string;
   /** Continuation group: instances with the same key share an account home and therefore a quota pool. */
@@ -71,12 +91,13 @@ export interface CatalogInstance {
 }
 
 const instanceSchema = z.object({
-  driver: z.string().min(1),
+  driver: identifier,
+  selection: z.record(modelId, selectionSchema).optional(),
   label: z.string().optional(),
   status: z.string(),
-  group_key: z.string().optional(),
-  models: z.array(z.string()),
-  effort_option_ids: z.array(z.string()),
+  group_key: z.string().min(1).transform(groupHash).optional(),
+  models: z.array(modelId),
+  effort_option_ids: z.array(identifier),
   effort_values: z.array(z.string()),
   source: z.string().min(1),
   date: isoDate,
@@ -100,7 +121,41 @@ export interface FirstSeen {
 const listingSchema = z.object({ date: isoDate, models: z.array(z.string()) });
 const firstSeenSchema = z.object({ at: isoDate, baseline: z.boolean().optional() });
 
+export const runnableSchema = z.object({
+  providerInstanceId: identifier,
+  model: modelId,
+  driverKind: identifier.optional(),
+  canRunChildTask: z.boolean().optional(),
+  effortOptionId: identifier.optional(),
+  efforts: z.array(z.enum(EFFORTS)).optional(),
+  capabilities: z.array(z.enum(NEEDS)).optional(),
+});
+const quoteSchema = z.object({ input: z.number().positive(), output: z.number().positive(), date: isoDate });
+const pricesSchema = z.record(
+  modelId,
+  z.object({
+    litellm: quoteSchema.optional(),
+    openrouter: quoteSchema.optional(),
+  }),
+);
+export const choiceSchema = z.enum(["litellm", "openrouter", "wait", "exclude"]);
+const answersSchema = z.record(z.string().regex(/^[a-f0-9]{24}$/), choiceSchema);
+const inventorySchema = z.object({
+  version: z.literal(1),
+  fingerprint: z.string(),
+  checked_at: isoDate,
+  expires_at: z.number().optional(),
+  local: z.record(identifier, z.array(modelId)).optional(),
+  runnable: z.array(runnableSchema).optional(),
+  disabled: z.array(identifier),
+  removed: z.array(z.object({ instance: identifier, model: modelId, last_seen: isoDate })).optional(),
+  errors: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
 export interface Catalog {
+  quotes?: z.infer<typeof pricesSchema>;
+  answers?: z.infer<typeof answersSchema>;
+  inventory?: z.infer<typeof inventorySchema>;
   schema: number;
   updated_at?: string;
   /** Model lists of sources other than the snapshots: `codex-models-cache/<instanceId>`, `openrouter`. */
@@ -133,7 +188,7 @@ export function readCatalog(path: string | null): LoadedCatalog {
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
-    result.errors.push(`catalog ${path} is not valid JSON, ignored: ${(e as Error).message}`);
+    result.errors.push(`catalog ${path} is not valid JSON, ignored`);
     return result;
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -144,6 +199,12 @@ export function readCatalog(path: string | null): LoadedCatalog {
     result.errors.push(`catalog ${path} has schema ${JSON.stringify(raw.schema)}, expected ${CATALOG_SCHEMA}; ignored`);
     return result;
   }
+  const prices = pricesSchema.safeParse(raw.quotes);
+  if (prices.success) result.catalog.quotes = prices.data;
+  const answers = answersSchema.safeParse(raw.answers);
+  if (answers.success) result.catalog.answers = answers.data;
+  const inv = inventorySchema.safeParse(raw.inventory);
+  if (inv.success) result.catalog.inventory = inv.data;
   if (typeof raw.updated_at === "string") result.catalog.updated_at = raw.updated_at;
   for (const [key, schema] of [
     ["listings", listingSchema],
@@ -167,7 +228,8 @@ export function readCatalog(path: string | null): LoadedCatalog {
       raw.instances && typeof raw.instances === "object" ? raw.instances : {},
     )) {
       const parsed = instanceSchema.safeParse(v);
-      if (parsed.success) instances[id] = parsed.data;
+      if (!identifier.safeParse(id).success) continue;
+      if (parsed.success) instances[id] = { ...parsed.data, label: id };
       else
         result.errors.push(
           `catalog instances.${id}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "value"} ${i.message}`).join("; ")}`,
@@ -180,9 +242,10 @@ export function readCatalog(path: string | null): LoadedCatalog {
       result.errors.push(`catalog models.${id} must be an object`);
       continue;
     }
+    if (id in Object.prototype) continue;
     const model: CatalogModel = {};
     for (const [field, value] of Object.entries<any>(fields)) {
-      const schema = fieldSchemas[field as CatalogField];
+      const schema = Object.hasOwn(fieldSchemas, field) && fieldSchemas[field as CatalogField];
       if (!schema) {
         result.errors.push(`catalog models.${id}: unknown field '${field}'`);
         continue;
@@ -205,7 +268,7 @@ export function readCatalog(path: string | null): LoadedCatalog {
 export function writeCatalog(path: string, catalog: Catalog): void {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(catalog, null, 2) + "\n");
+  writeFileSync(tmp, JSON.stringify(catalog, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, path);
 }
 
@@ -384,13 +447,14 @@ export function applyInstances(
   yamlHas: Map<string, Set<CatalogField>>,
   catalog: Catalog,
   autoInstances = true,
+  ignore: string[] = [],
 ): string[] {
   const warnings: string[] = [];
   const instances = catalog.instances ?? {};
   const yamlProviders = Object.values(providers);
   for (const p of yamlProviders) {
     const seen = instances[p.providerInstanceId];
-    if (!seen) continue;
+    if (!seen || seen.status !== "ready") continue;
     if (seen.driver !== p.driver_kind)
       warnings.push(
         `providers.${p.key}: driver_kind is '${p.driver_kind}', T3 Code snapshot '${p.providerInstanceId}' has driver '${seen.driver}'`,
@@ -400,10 +464,32 @@ export function applyInstances(
   if (!autoInstances) return warnings;
   const configured = new Set(yamlProviders.map((p) => p.providerInstanceId));
   for (const [id, seen] of Object.entries(instances)) {
-    if (configured.has(id) || seen.status === "disabled") continue;
+    if (configured.has(id) || seen.status !== "ready") continue;
     const template = yamlProviders.find((p) => p.driver_kind === seen.driver);
-    if (!template) continue;
-    const key = providers[id] ? `t3:${id}` : id;
+
+    let key = id;
+    while (Object.hasOwn(providers, key)) key = "t3:" + key;
+    if (!template) {
+      const observed = EFFORTS.filter(
+        (e) =>
+          seen.effort_values.includes(e) ||
+          seen.models.some(
+            (slug) =>
+              !!(catalog.models[`${id}/${slug}`]?.effort_slugs?.value as Record<string, string> | undefined)?.[e],
+          ),
+      );
+      providers[key] = {
+        key,
+        label: id,
+        driver_kind: seen.driver,
+        providerInstanceId: id,
+        auto_instance: true,
+        can_orchestrate: false,
+        effort_option_id: seen.effort_option_ids.length === 1 ? seen.effort_option_ids[0] : "",
+        effort_values: Object.fromEntries(observed.map((e) => [e, e])),
+      };
+      continue;
+    }
     const provider: ProviderConfig = {
       ...template,
       key,
@@ -414,8 +500,11 @@ export function applyInstances(
     };
     providers[key] = provider;
     warnings.push(...effortMismatches(id, seen, provider));
-    const shared = !!seen.group_key && seen.group_key === instances[template.providerInstanceId]?.group_key;
+    const main = instances[template.providerInstanceId];
+    const shared =
+      !!seen.group_key && main?.status === "ready" && main.driver === seen.driver && seen.group_key === main.group_key;
     for (const m of models.filter((x) => x.provider === template.key && seen.models.includes(x.model))) {
+      if (ignore.length && matchesWindowPatterns(m.model, ignore)) continue;
       let pool = m.pool;
       if (!shared && pools[m.pool]) {
         pool = `${m.pool}@${id}`;
@@ -430,8 +519,10 @@ export function applyInstances(
         };
       }
       const mkey = `${m.key}@${id}`;
+      if (models.some((other) => other.key === mkey)) continue;
       models.push({
         ...m,
+        effort_option_id: seen.selection?.[m.model]?.option,
         key: mkey,
         provider: key,
         pool,

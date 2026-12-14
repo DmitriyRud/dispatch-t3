@@ -312,14 +312,14 @@ describe("release tooling", () => {
       const smokeTar = JSON.parse(
         runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "tar.gz", "--version", "0.2.1"]),
       ) as { toolCount: number; serverInfo: { name: string; version: string } };
-      assert.equal(smokeTar.toolCount, 9);
+      assert.equal(smokeTar.toolCount, 10);
       assert.equal(smokeTar.serverInfo.name, "dispatch-t3");
       assert.equal(smokeTar.serverInfo.version, "0.2.1");
 
       const smokeZip = JSON.parse(
         runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "zip", "--version", "0.2.1"]),
       ) as { toolCount: number; serverInfo: { name: string; version: string } };
-      assert.equal(smokeZip.toolCount, 9);
+      assert.equal(smokeZip.toolCount, 10);
       assert.equal(smokeZip.serverInfo.version, "0.2.1");
     } finally {
       rmSync(work, { recursive: true, force: true });
@@ -361,4 +361,55 @@ describe("release tooling", () => {
     assert.ok(ecosystems.has("npm"), "dependabot.yml must configure npm updates");
     assert.ok(ecosystems.has("github-actions"), "dependabot.yml must configure github-actions updates");
   });
+});
+
+it("runs discovery from the working tree release allowlist with a read-only installation", async () => {
+  const { cpSync, mkdirSync, symlinkSync } = await import("node:fs");
+  const work = mkdtempSync(join(tmpdir(), "dispatch-distribution-"));
+  const pkg = join(work, "package");
+  const state = join(work, "state");
+  try {
+    const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    for (const file of manifest.files) {
+      if (file === "config") continue;
+      cpSync(join(ROOT, file), join(pkg, file), { recursive: true });
+    }
+    cpSync(join(ROOT, "test/fixtures/config"), join(pkg, "config"), { recursive: true });
+    symlinkSync(join(ROOT, "node_modules"), join(pkg, "node_modules"), "junction");
+    mkdirSync(state);
+    assert.equal(existsSync(join(pkg, "scripts/update-data.ts")), false);
+    const script = `
+      import assert from "node:assert/strict";
+      import {loadConfig,resolvePaths} from "./src/config.ts";
+      import {reconcileLocal} from "./src/refresh.ts";
+      import {runRefresh} from "./src/autorefresh.ts";
+      const path=resolvePaths().catalog;
+      const deps={env:{},home:resolvePaths().stateDir,now:()=>new Date("2026-12-02T00:00:00Z"),
+        fetch:async url=>String(url).includes("litellm") ?
+          Response.json({"demo-unit":{input_cost_per_token:1e-6,output_cost_per_token:2e-6}}) : Response.error()};
+      reconcileLocal(await loadConfig(),path,[{providerInstanceId:"provider",driverKind:"unknown",model:"demo-unit",
+        effortOptionId:"reasoning",efforts:["low"]}],deps);
+      await runRefresh(await loadConfig(),path,"manual",deps,true);
+      const cfg=await loadConfig();
+      assert.ok(cfg.models.find(m=>m.model==="demo-unit"));
+      assert.ok(cfg.catalog.benchmark_sources.swe_bench_pro.error);
+    `;
+    execFileSync(
+      process.execPath,
+      ["--permission", "--allow-fs-read=*", "--allow-fs-write=" + state, "--input-type=module", "-e", script],
+      {
+        cwd: pkg,
+        stdio: "pipe",
+        env: {
+          ...process.env,
+          DISPATCH_CONFIG: join(pkg, "config/router.yaml"),
+          DISPATCH_BENCHMARKS: join(pkg, "config/benchmarks.yaml"),
+          DISPATCH_STATE_DIR: state,
+          DISPATCH_CATALOG: join(state, "catalog.json"),
+        },
+      },
+    );
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });

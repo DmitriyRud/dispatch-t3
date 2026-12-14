@@ -220,7 +220,7 @@ function runMcpHandshake(bundleDir, env, expectedVersion) {
         try {
           const tools = listRes.result?.tools;
           assert.ok(Array.isArray(tools), `tools/list failed: ${JSON.stringify(listRes)}`);
-          assert.equal(tools.length, 9, `Expected 9 MCP tools, got ${tools.length}`);
+          assert.equal(tools.length, 10, `Expected 10 MCP tools, got ${tools.length}`);
           const names = new Set(tools.map((t) => t.name));
           for (const requiredTool of [
             "recommend_executor",

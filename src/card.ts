@@ -21,6 +21,25 @@ function quotaIcon(c: Candidate): string {
 
 const T = {
   ru: {
+    discovery: {
+      title: "Дополнительно, можно ответить позже",
+      driver: "Драйвер неизвестен. Как поступить?",
+      effort: "Нет подтверждённых параметров effort. Как поступить?",
+      price: "Нет публичной цены. Как поступить?",
+      conflict: "Цены расходятся. Какой тариф выбрать (вход/выход, USD за 1 млн токенов)?",
+      change: "Цена заметно изменилась. Принять тариф (вход/выход, USD за 1 млн токенов)?",
+      wait: "Ждать данных автоматически",
+      exclude: "Исключить модель",
+    },
+    availability: { verified: "подтверждено", inferred: "по локальным данным", unverified: "не проверено" },
+    prices: "тариф",
+    estimate: "оценка цены",
+    prior: "оценочный приор",
+    pending: "ожидаются данные",
+    measured: "измерено",
+    imputed: "по приору",
+    derived: "расчёт",
+    stale: "устарело",
     risk: "риск",
     threshold: "порог",
     alternatives: "Альтернативы",
@@ -48,6 +67,25 @@ const T = {
       `\`current\` не совпадает с данными треда (${diff}). same_as_current отключён; передайте верный \`current\` (по t3_thread_read) и повторите recommend_executor, либо делегируйте.`,
   },
   en: {
+    discovery: {
+      title: "Optional, you can answer later",
+      driver: "Unknown driver. What should Dispatch do?",
+      effort: "Effort settings are missing. What should Dispatch do?",
+      price: "No public price. What should Dispatch do?",
+      conflict: "Prices disagree. Which rate should Dispatch use (input/output USD per million tokens)?",
+      change: "Price changed significantly. Accept the rate (input/output USD per million tokens)?",
+      wait: "Wait for automatic updates",
+      exclude: "Exclude model",
+    },
+    availability: { verified: "confirmed", inferred: "locally inferred", unverified: "unverified" },
+    prices: "listed rate",
+    estimate: "estimated rate",
+    prior: "estimated prior",
+    pending: "enrichment pending",
+    measured: "measured",
+    imputed: "imputed",
+    derived: "derived",
+    stale: "stale",
     risk: "risk",
     threshold: "threshold",
     alternatives: "Alternatives",
@@ -113,6 +151,26 @@ function altRow(c: Candidate, t: (typeof T)["ru"]): string {
   return `| **${c.rank}** | ${c.label} *(${c.provider}${currentTag})* | \`${c.effort}\` | ${fitCell} | ${usd(c.est_api_usd)} | ${quota} |`;
 }
 
+function evidenceLine(c: Candidate, t: (typeof T)["ru"]) {
+  const e = c.evidence;
+  const sources = e.price_sources ?? ["yaml"];
+  const listed = sources.every((s) => s === "catalog:litellm" || s === "catalog:openrouter");
+  const parts = [
+    t.availability[c.availability] + " (" + (e.availability_source ?? "config") + ")",
+    (listed ? t.prices : t.estimate) + " (" + sources.map((s) => s.replace("catalog:", "")).join("/") + ")",
+  ];
+  if (e.provisional_prior !== undefined) parts.push(t.prior + " " + e.provisional_prior);
+  const measured = e.measured;
+  const derived = e.derived ?? [];
+  const compact = (s: string) => s.replace(/\((?:vendor|independent|derived), /, "(");
+  if (measured.length) parts.push(t.measured + " " + measured.map(compact).join(", "));
+  if (derived.length) parts.push(t.derived + " " + derived.map(compact).join(", "));
+  if (e.imputed.length) parts.push(t.imputed + " " + e.imputed.join(", "));
+  if (e.pending) parts.push(t.pending);
+  if (e.stale.length) parts.push(t.stale);
+  return "**#" + c.rank + "** " + parts.join(" · ");
+}
+
 export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLanguage): string {
   const t = T[lang ?? resolveLanguage(cfg.language, rec.task.language)];
   const sections: string[] = [];
@@ -135,6 +193,7 @@ export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLa
       ].join("\n");
       sections.push(table);
     }
+    sections.push(rec.candidates.map((c) => evidenceLine(c, t)).join("  \n"));
   }
 
   if (rec.warnings.length === 1) {
@@ -151,5 +210,15 @@ export function renderCard(cfg: RouterConfig, rec: Recommendation, lang?: CardLa
     sections.push(t.askNone);
   }
 
+  for (const q of cfg.catalog.questions) {
+    const labels = q.options.map((o) => {
+      if (o === "wait" || o === "exclude") return t.discovery[o];
+      const price = q.prices![o]!;
+      return o + " " + price.input + "/" + price.output;
+    });
+    sections.push(
+      "**" + t.discovery.title + "** · `" + q.target + "` · " + t.discovery[q.reason] + " " + labels.join(" / "),
+    );
+  }
   return sections.join("\n\n");
 }

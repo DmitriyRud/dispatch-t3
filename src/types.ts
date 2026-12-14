@@ -204,9 +204,12 @@ export interface ModelConfig {
   effort_slugs?: Partial<Record<Effort, string>>;
   /** Instance id when the model was added from a T3 Code snapshot as a copy of a YAML model (`<key>@<instanceId>`). */
   auto_instance?: string;
+  effort_option_id?: string;
+  provisional?: boolean;
 }
 
 export interface BenchmarkDef {
+  sync?: import("./benchdata.ts").SyncSpec;
   key: string;
   label: string;
   scale: "percent" | "elo";
@@ -254,6 +257,7 @@ export interface RouterConfig {
   };
   /** Catalog refresh: price sources in priority order, Codex models cache, max automatic price change. */
   catalog_sync: {
+    provisional_prior: number;
     timeout_ms: number;
     price_sources: PriceSource[];
     /** Path to Codex CLI's models cache; default $CODEX_HOME/models_cache.json or ~/.codex/models_cache.json. */
@@ -341,10 +345,17 @@ export interface RouterConfig {
       driver: string;
       status: string;
       checked_at: string;
+      source: string;
+      models: string[];
+      selection?: import("./catalog.ts").CatalogInstance["selection"];
       provider: string | null;
       auto: boolean;
     }>;
     /** D4: models in the sources but not in the config (with a YAML draft), and configured models the sources no longer list. */
+    benchmark_sources?: import("./benchcache.ts").BenchmarkStatus;
+    inventory?: import("./catalog.ts").Catalog["inventory"];
+    questions: import("./questions.ts").DiscoveryQuestion[];
+    discovery: import("./runtime.ts").DiscoveryEntry[];
     model_changes: import("./changes.ts").ModelChanges;
     warnings: string[];
   };
@@ -369,8 +380,13 @@ export interface AvailableModel {
   providerInstanceId: string;
   model: string;
   driverKind?: string;
+  canRunChildTask?: boolean;
+  effortOptionId?: string;
+  efforts?: Effort[];
+  capabilities?: Need[];
   /** Default is "verified" (from orchestrator_capabilities); augmented entries may be "inferred" or "unverified". */
   availability?: AvailabilityState;
+  availabilitySource?: "t3_snapshot" | "live_hub" | "settings_fallback";
 }
 
 export interface TaskInput {
@@ -469,6 +485,11 @@ export interface Candidate {
   pool: { key: string; label: string; remaining: number; known: boolean; remaining_after: number; margin: number };
   evidence: {
     measured: string[];
+    derived?: string[];
+    availability_source?: string;
+    price_sources?: string[];
+    pending?: boolean;
+    provisional_prior?: number;
     imputed: string[];
     /** Measured scores older than data_stale_after_days (or undated), as "benchmark (date)". */
     stale: string[];

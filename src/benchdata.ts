@@ -32,6 +32,7 @@ export interface Board {
   /** Leaderboard title as the source states it (version check). */
   title: string;
   rows: BoardRow[];
+  otherTitles?: string[];
 }
 
 /** Concatenated Next.js flight payload of a page (`self.__next_f.push([1,"…"])`). */
@@ -85,7 +86,8 @@ const isoDay = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.te
 /** tbench.ai: the current official Terminal-Bench leaderboard (title includes the version). */
 export function parseTbench(html: string): Board {
   const text = nextPayload(html);
-  const board = objectsAt(text, /\{"id":"[0-9a-f-]{36}","package_id"/).find((o) => typeof o?.title === "string");
+  const boards = objectsAt(text, /\{"id":"[0-9a-f-]{36}","package_id"/).filter((o) => typeof o?.title === "string");
+  const board = boards[0];
   if (!board) throw new Error("tbench.ai: leaderboard metadata not found (layout changed?)");
   const rows: BoardRow[] = [];
   for (const o of objectsAt(text, /\{"id":"[0-9a-f-]{36}","leaderboard_id"/)) {
@@ -100,7 +102,8 @@ export function parseTbench(html: string): Board {
     rows.push({ name, org: md.model_org?.label, effort, harness, score, kind: "independent", date, via: "tbench.ai" });
   }
   if (!rows.length) throw new Error("tbench.ai: no leaderboard rows (layout changed?)");
-  return { title: board.title, rows };
+  const otherTitles = [...new Set<string>(boards.map((o) => o.title))].filter((t) => t !== board.title);
+  return { title: board.title, rows, ...(otherTitles.length ? { otherTitles } : {}) };
 }
 
 /** llm-stats.com benchmark page; scores are fractions there and percent here. */
@@ -144,7 +147,7 @@ export function parseArena(pages: any[], category: string): Board {
         continue;
       const date = isoDay(row.leaderboard_publish_date);
       if (!date) continue;
-      const m = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(row.model_name);
+      const m = /^(.*?)\s*\((minimal|low|medium|high|xhigh|max|ultra)\)\s*$/i.exec(row.model_name);
       rows.push({
         name: m ? m[1] : row.model_name,
         org: row.organization,
@@ -163,7 +166,6 @@ export function parseArena(pages: any[], category: string): Board {
 const slug = (s: string) =>
   s
     .toLowerCase()
-    .replace(/\([^)]*\)/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
@@ -175,3 +177,58 @@ export function rowKey(row: Pick<BoardRow, "name" | "id" | "org">): string {
 
 /** Family ids in the same form (`gpt-6.2-astra` → gpt-6-2-astra). */
 export const familyKey = (family: string) => slug(family);
+
+export interface SyncSpec {
+  source: "tbench" | "llm-stats" | "arena";
+  /** tbench: leaderboard title the config tracks, e.g. "Terminal-Bench 4.0" (a version change is not applied). */
+  board?: string;
+  /** llm-stats: page slug. */
+  page?: string;
+  /** arena: dataset config (webdev, text, …). */
+  category?: string;
+  /**
+   * What `reference` follows: `leader` (default) — the top row of the board; `configured` — the best row among the
+   * families in config/router.yaml, for boards topped by systems that are not a model you can run (Copilot Fusion).
+   */
+  reference?: "leader" | "configured";
+}
+
+export async function readBoard(spec: SyncSpec, request: (url: string) => Promise<Response>): Promise<Board> {
+  if (spec.source === "tbench") return parseTbench(await (await request(TBENCH_URL)).text());
+  if (spec.source === "llm-stats") {
+    if (!spec.page) throw new Error("sync.page is required for llm-stats");
+    return parseLlmStats(await (await request(llmStatsUrl(spec.page))).text(), spec.page);
+  }
+  if (spec.source === "arena") {
+    const category = spec.category ?? "webdev";
+    const pages: any[] = [];
+    // The leaderboard is sorted by rating; the first pages hold every model worth tracking.
+    for (let offset = 0; offset < 300; offset += 100) {
+      const body: any = await (await request(arenaUrl(category, offset))).json();
+      pages.push(body);
+      if (!Array.isArray(body?.rows) || body.rows.length < 100) break;
+    }
+    return parseArena(pages, category);
+  }
+  throw new Error(`unknown sync.source '${(spec as any).source}'`);
+}
+
+export const noteOf = (r: BoardRow) =>
+  [r.via, r.harness ? `${r.harness} harness` : "", r.effort ? `${r.effort} effort` : ""].filter(Boolean).join(", ");
+
+/** Best row per family among the configured families. */
+export function bestRows(board: Board, families: string[]): Map<string, BoardRow> {
+  const out = new Map<string, BoardRow>();
+  const byKey = new Map<string, string | null>();
+  for (const f of new Set(families)) {
+    const key = familyKey(f);
+    byKey.set(key, byKey.has(key) ? null : f);
+  }
+  for (const r of board.rows) {
+    const family = byKey.get(rowKey(r));
+    if (!family) continue;
+    const prev = out.get(family);
+    if (!prev || r.score > prev.score) out.set(family, r);
+  }
+  return out;
+}

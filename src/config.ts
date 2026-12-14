@@ -1,3 +1,4 @@
+import { reviewDiscovery } from "./questions.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -26,6 +27,8 @@ import {
   type ScoreEntry,
 } from "./types.ts";
 import { applyCatalog, applyInstances, readCatalog, type CatalogField, type LoadedCatalog } from "./catalog.ts";
+import { applyBenchmarks } from "./benchcache.ts";
+import { registerModels } from "./runtime.ts";
 import { modelChanges } from "./changes.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -98,7 +101,14 @@ const shortHash = (s: string) => createHash("sha256").update(s).digest("hex").sl
 export function dataVersion(raw: unknown, bench: unknown, catalog: LoadedCatalog["catalog"]): DataVersion {
   const config = shortHash(canonical(raw));
   const benchmarks = shortHash(canonical(bench));
-  const cat = shortHash(canonical({ models: catalog.models, instances: catalog.instances ?? {} }));
+  const cat = shortHash(
+    canonical({
+      models: catalog.models,
+      answers: catalog.answers,
+      quotes: catalog.quotes,
+      instances: catalog.instances ?? {},
+    }),
+  );
   return {
     id: shortHash(`${config}:${benchmarks}:${cat}`),
     config,
@@ -183,6 +193,7 @@ export function buildConfig(
   for (const [key, b] of Object.entries<any>(bench?.benchmarks ?? {})) {
     benchmarks[key] = {
       key,
+      sync: b.sync,
       label: b.label ?? key,
       scale: b.scale ?? "percent",
       reference: b.reference,
@@ -198,24 +209,55 @@ export function buildConfig(
       scores[family][bkey] = { value: e.value, kind: e.kind ?? "vendor", date: String(e.date ?? ""), note: e.note };
     }
   }
+  const benchmark_sources = applyBenchmarks(catalog.path, benchmarks, scores);
   const maxChange = raw.catalog_sync?.max_price_change ?? 0.1;
   const useSnapshots = raw.catalog_sync?.t3_snapshots !== false;
   const catalogWarnings = [
     ...catalog.errors,
-    ...(useSnapshots
-      ? applyInstances(providers, pools, models, yamlHas, catalog.catalog, raw.catalog_sync?.auto_instances !== false)
+    ...(catalog.catalog.inventory?.warnings ?? []),
+    ...(useSnapshots || catalog.catalog.inventory
+      ? applyInstances(
+          providers,
+          pools,
+          models,
+          yamlHas,
+          catalog.catalog,
+          raw.catalog_sync?.auto_instances !== false,
+          raw.catalog_sync?.ignore_models ?? [],
+        )
       : []),
-    ...applyCatalog(models, yamlHas, providers, catalog.catalog, now, maxChange),
   ];
   const ignoreModels: string[] = raw.catalog_sync?.ignore_models ?? [];
+  const provisional = raw.catalog_sync?.provisional_prior ?? 0.8;
+  const discovery =
+    (useSnapshots || catalog.catalog.inventory) && raw.catalog_sync?.auto_instances !== false
+      ? registerModels(providers, pools, models, catalog.catalog, ignoreModels, provisional, now, yamlHas)
+      : [];
+  catalogWarnings.push(...applyCatalog(models, yamlHas, providers, catalog.catalog, now, maxChange));
+  for (const m of models)
+    if (catalog.catalog.inventory?.disabled.includes(providers[m.provider]?.providerInstanceId)) m.enabled = false;
+  for (const [key, list] of Object.entries(catalog.catalog.listings ?? {}))
+    if (key.startsWith("unresolved/"))
+      catalogWarnings.push("Missing driverKind for " + key.slice(11) + "/" + list.models.join(", "));
+  const questions =
+    raw.catalog_sync?.auto_instances === false
+      ? []
+      : reviewDiscovery(
+          catalog.catalog,
+          discovery,
+          models,
+          raw.catalog_sync?.price_sources ?? ["litellm", "openrouter"],
+          maxChange,
+        );
   const newModelDays: number = raw.catalog_sync?.new_model_days ?? 14;
   const changes = modelChanges(providers, models, catalog.catalog, now, { ignore: ignoreModels, newModelDays });
+  if (discovery.length) changes.changes.drafts = discovery.map((d) => d.draft);
   catalogWarnings.push(...changes.warnings);
   return {
     language: raw.language ?? "en",
     profile: raw.profile ?? "balanced",
     options_format: raw.options_format ?? "array",
-    data_stale_after_days: raw.data_stale_after_days ?? 45,
+    data_stale_after_days: raw.data_stale_after_days ?? 90,
     quota_sync: {
       enabled: raw.quota_sync?.enabled ?? true,
       max_age_minutes: raw.quota_sync?.max_age_minutes ?? 5,
@@ -232,6 +274,7 @@ export function buildConfig(
       stale_after_days: raw.catalog_refresh?.stale_after_days ?? 7,
     },
     catalog_sync: {
+      provisional_prior: provisional,
       timeout_ms: raw.catalog_sync?.timeout_ms ?? 15000,
       price_sources: raw.catalog_sync?.price_sources ?? ["litellm", "openrouter"],
       codex_models_cache: raw.catalog_sync?.codex_models_cache,
@@ -307,7 +350,11 @@ export function buildConfig(
     benchmarks,
     scores,
     benchmarks_as_of: String(bench?.as_of ?? ""),
-    data_version: dataVersion(raw, bench, catalog.catalog),
+    data_version: dataVersion(
+      raw,
+      Object.keys(benchmark_sources).length ? { ...bench, scores } : bench,
+      catalog.catalog,
+    ),
     catalog: {
       path: catalog.path,
       updated_at: catalog.catalog.updated_at,
@@ -318,11 +365,18 @@ export function buildConfig(
           id,
           driver: i.driver,
           status: i.status,
+          source: i.source,
+          models: i.models,
+          selection: i.selection,
           checked_at: i.date,
           provider: p?.key ?? null,
           auto: !!p?.auto_instance,
         };
       }),
+      benchmark_sources,
+      inventory: catalog.catalog.inventory,
+      discovery,
+      questions,
       model_changes: changes.changes,
       warnings: catalogWarnings,
     },
@@ -383,6 +437,8 @@ export function validateConfig(cfg: RouterConfig): string[] {
   }
   if (!(cfg.quota_sync.max_age_minutes >= 0)) errors.push(`quota_sync.max_age_minutes must be >= 0`);
   if (!(cfg.quota_sync.timeout_ms > 0)) errors.push(`quota_sync.timeout_ms must be > 0`);
+  if (!(cfg.catalog_sync.provisional_prior >= 0 && cfg.catalog_sync.provisional_prior <= 1))
+    errors.push("catalog_sync.provisional_prior must be within 0..1");
   if (!(cfg.catalog_sync.timeout_ms > 0)) errors.push(`catalog_sync.timeout_ms must be > 0`);
   if (!(cfg.catalog_sync.max_price_change >= 0)) errors.push(`catalog_sync.max_price_change must be >= 0`);
   for (const k of ["interval_hours", "retry_after_error_hours", "stale_after_days"] as const)
@@ -419,7 +475,7 @@ export function validateConfig(cfg: RouterConfig): string[] {
   }
   for (const p of Object.values(cfg.providers)) {
     if (!p.providerInstanceId) errors.push(`providers.${p.key}.providerInstanceId is missing`);
-    if (!p.effort_option_id) errors.push(`providers.${p.key}.effort_option_id is missing`);
+    if (!p.effort_option_id && !p.auto_instance) errors.push(`providers.${p.key}.effort_option_id is missing`);
   }
   const keys = new Set<string>();
   for (const m of cfg.models) {

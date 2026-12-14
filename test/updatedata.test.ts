@@ -434,3 +434,28 @@ describe("D6: reference policy", () => {
     assert.equal(parse(leader.benchmarks).benchmarks.terminal_bench_4.reference, 71.21);
   });
 });
+
+it("promotes reviewed disabled seed models without importing local provider configuration", async () => {
+  const { promoteModels } = await import("../src/updatedata.ts");
+  const fragment = {
+    models: {
+      sample: {
+        provider: "codex",
+        model: "sample",
+        family: "sample",
+        pool: "chatgpt-plus",
+        enabled: false,
+        efforts: ["medium"],
+        capabilities: [],
+        prior: 0.8,
+        price: { input: 1, output: 2 },
+        notes: "private note",
+      },
+    },
+  };
+  const updated = promoteModels(ROUTER, BENCH, JSON.stringify(fragment));
+  assert.equal(parse(updated).models.sample.enabled, false);
+  assert.ok(!updated.includes("private note"));
+  assert.throws(() => promoteModels(updated, BENCH, JSON.stringify(fragment)));
+  assert.throws(() => promoteModels(ROUTER, BENCH, JSON.stringify({ ...fragment, providers: {} })));
+});
