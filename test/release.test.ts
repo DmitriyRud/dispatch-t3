@@ -312,14 +312,14 @@ describe("release tooling", () => {
       const smokeTar = JSON.parse(
         runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "tar.gz", "--version", "0.2.1"]),
       ) as { toolCount: number; serverInfo: { name: string; version: string } };
-      assert.equal(smokeTar.toolCount, 9);
+      assert.equal(smokeTar.toolCount, 10);
       assert.equal(smokeTar.serverInfo.name, "dispatch-t3");
       assert.equal(smokeTar.serverInfo.version, "0.2.1");
 
       const smokeZip = JSON.parse(
         runNode("scripts/release/smoke.mjs", ["--dir", out1, "--format", "zip", "--version", "0.2.1"]),
       ) as { toolCount: number; serverInfo: { name: string; version: string } };
-      assert.equal(smokeZip.toolCount, 9);
+      assert.equal(smokeZip.toolCount, 10);
       assert.equal(smokeZip.serverInfo.version, "0.2.1");
     } finally {
       rmSync(work, { recursive: true, force: true });
