@@ -5,7 +5,7 @@
 # Sources and caveats: docs/DATA_SOURCES.md. Update `as_of` whenever you refresh numbers.
 # Benchmarks with `sync` are proposed for update weekly by `npm run update-data` (a PR; see docs/DATA_SOURCES.md).
 
-as_of: 2026-12-11
+as_of: 2026-12-15
 
 benchmarks:
   swe_bench_pro:
@@ -37,7 +37,7 @@ benchmarks:
     scale: elo
     reference: 1951
     url: https://arena.ai/leaderboard/code/webdev
-    as_of: 2026-12-07
+    as_of: 2026-12-15
     sync: { source: arena, category: webdev }   # via the lmarena-ai/leaderboard-dataset on Hugging Face
   terminal_bench_science:
     label: Terminal-Bench-Science 0.1
@@ -99,10 +99,10 @@ scores:
   claude-fable-5-2:
     terminal_bench_4_1: { value: 65.76, kind: independent, date: 2026-11-09, note: "tbench.ai, Claude Code harness, max effort" }
     swe_bench_pro:      { value: 93, kind: vendor, date: 2026-11-09, note: "llm-stats.com, self-reported (anthropic.com)" }
-    webdev_arena:       { value: 1818, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
+    webdev_arena:       { value: 1817, kind: independent, date: 2026-12-13, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
   gemini-4-carbon:
     terminal_bench_4_1: { value: 64.55, kind: independent, date: 2026-10-28, note: "tbench.ai, Antigravity CLI harness, high effort" }
     webdev_arena:       { value: 1759, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), High effort" }
   gpt-6.1-sol:
     terminal_bench_4_1: { value: 60.91, kind: independent, date: 2026-09-29, note: "tbench.ai, Codex harness, max effort" }
-    webdev_arena:       { value: 1747, kind: independent, date: 2026-12-04, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
+    webdev_arena:       { value: 1749, kind: independent, date: 2026-12-13, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
