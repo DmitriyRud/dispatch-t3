@@ -2,7 +2,16 @@
 import { currentWarning, resolveLanguage } from "./card.ts";
 import { buildTarget, estimateCost, otherInstances, resolveInstance, sameAsCurrent, trustedCurrent } from "./router.ts";
 import { attemptId, type Choice, type DecisionRecord, type Store } from "./store.ts";
-import { ACTION_CLASSES, type ActionClass, type DelegateTarget, type Effort, type RouterConfig } from "./types.ts";
+import {
+  ACTION_CLASSES,
+  EFFORTS,
+  type ActionClass,
+  type DelegateTarget,
+  type Effort,
+  type ModelConfig,
+  type RouterConfig,
+  type UserNamedExecutor,
+} from "./types.ts";
 
 const VALID_ACTIONS = new Set<string>(ACTION_CLASSES);
 
@@ -125,6 +134,139 @@ export function resolveChoice(cfg: RouterConfig, decision: DecisionRecord, input
   };
 }
 
+/** Checks whether `instanceId` is a valid runnable instance for model `m` (either its configured instance or a driver-matched `available` entry). */
+function matchesInstance(cfg: RouterConfig, m: ModelConfig, task: DecisionRecord["task"], instanceId: string): boolean {
+  const p = cfg.providers[m.provider];
+  if (!p) return false;
+  if (p.providerInstanceId === instanceId) return true;
+  const slugs = new Set([m.model, ...Object.values(m.effort_slugs ?? {})]);
+  return Boolean(
+    task.available?.some(
+      (a) =>
+        a.canRunChildTask !== false &&
+        a.providerInstanceId === instanceId &&
+        (!a.driverKind || a.driverKind === p.driver_kind) &&
+        slugs.has(a.model),
+    ),
+  );
+}
+
+/**
+ * Resolves a user-explicitly-named executor (model + effort) from a task request into an Executor.
+ * Both model (`model_key` or `model`) and `effort` are required so naming only a model never silently chooses effort.
+ */
+export function resolveUserNamed(
+  cfg: RouterConfig,
+  decision: Pick<DecisionRecord, "task">,
+  input: UserNamedExecutor,
+): Result<Executor> {
+  if (!input.effort || !EFFORTS.includes(input.effort)) {
+    return { error: "user_named requires an explicit effort" };
+  }
+  if (!input.model_key && !input.model) {
+    return { error: "user_named requires model_key or model, plus effort" };
+  }
+
+  let m: ModelConfig | undefined;
+  let explicitInstance: string | undefined;
+
+  if (input.model_key) {
+    m = cfg.models.find((x) => x.key === input.model_key);
+    if (!m) return { error: `unknown model_key ${input.model_key}; see router_status for valid keys` };
+    if (input.providerInstanceId) {
+      if (!matchesInstance(cfg, m, decision.task, input.providerInstanceId)) {
+        const p = cfg.providers[m.provider];
+        return {
+          error: `model_key ${m.key} belongs to provider instance ${p?.providerInstanceId ?? m.provider}, not ${input.providerInstanceId}`,
+        };
+      }
+      explicitInstance = input.providerInstanceId;
+    }
+  } else if (input.model) {
+    const raw = input.model;
+    let matches = cfg.models.filter((x) => x.model === raw || Object.values(x.effort_slugs ?? {}).includes(raw));
+    if (!matches.length) matches = cfg.models.filter((x) => x.key === raw);
+    if (input.providerInstanceId) {
+      const inst = input.providerInstanceId;
+      matches = matches.filter((x) => matchesInstance(cfg, x, decision.task, inst));
+      if (matches.length) explicitInstance = inst;
+    } else if (matches.length > 1) {
+      const primary = matches.filter((x) => !x.fallback_only);
+      if (primary.length) matches = primary;
+      if (matches.length > 1) {
+        const enabled = matches.filter((x) => x.enabled);
+        if (enabled.length) matches = enabled;
+      }
+    }
+    if (!matches.length) {
+      const where = input.providerInstanceId ? ` on ${input.providerInstanceId}` : "";
+      return { error: `unknown model ${raw}${where}; see router_status for valid keys` };
+    }
+    if (matches.length > 1) {
+      return {
+        error: `model ${raw} matches multiple configured models (${matches.map((x) => x.key).join(", ")}); specify model_key or providerInstanceId`,
+      };
+    }
+    m = matches[0];
+  }
+
+  if (!m) return { error: "user_named requires model_key or model, plus effort" };
+
+  if (input.model && m.effort_slugs) {
+    const slugEntry = Object.entries(m.effort_slugs).find(([, slug]) => slug === input.model);
+    if (slugEntry && slugEntry[0] !== input.effort) {
+      return { error: `model slug ${input.model} implies effort ${slugEntry[0]}, not ${input.effort}` };
+    }
+  }
+
+  const effort = input.effort;
+  if (!m.efforts.includes(effort)) {
+    return { error: `${m.key} does not support effort ${effort} (supported: ${m.efforts.join(", ")})` };
+  }
+
+  const warnings: string[] = [];
+  if (!m.enabled) warnings.push(`${m.key} is disabled in config/router.yaml`);
+  const p = cfg.providers[m.provider];
+  let instanceId: string;
+  if (explicitInstance) {
+    instanceId = explicitInstance;
+    const slugs = new Set([m.model, ...Object.values(m.effort_slugs ?? {})]);
+    const availableMatch =
+      decision.task.available === undefined ||
+      decision.task.available.some(
+        (a) => a.canRunChildTask !== false && a.providerInstanceId === explicitInstance && slugs.has(a.model),
+      );
+    if (!availableMatch) {
+      warnings.push(`${m.key} was not in orchestrator_capabilities for this task; T3 Code may be unable to run it`);
+    }
+  } else {
+    const resolvedInstance = resolveInstance(m, p, decision.task, otherInstances(cfg, p));
+    if (resolvedInstance) {
+      instanceId = resolvedInstance;
+    } else {
+      instanceId = p.providerInstanceId;
+      warnings.push(`${m.key} was not in orchestrator_capabilities for this task; T3 Code may be unable to run it`);
+    }
+  }
+
+  return {
+    choice: "custom",
+    rank: null,
+    model_key: m.key,
+    family: m.family,
+    pool: m.pool,
+    effort,
+    target: buildTarget(cfg, p, instanceId, m, effort),
+    same_as_current: sameAsCurrent(
+      trustedCurrent(decision.task, input.confirm_current),
+      instanceId,
+      m.effort_slugs?.[effort] ?? m.model,
+      effort,
+    ),
+    warnings,
+  };
+}
+
 /** Adds the "current not verified" / mismatch warning when the answer rests on an unchecked `current`. */
 function withCurrentWarning(cfg: RouterConfig, decision: DecisionRecord, ex: Executor, confirmed?: boolean): Executor {
   const check = decision.task.current_check;
@@ -150,6 +292,42 @@ const runHint = (sameAsCurrent: boolean, n: number) =>
     ? "This thread already runs the approved instance, model and effort: do the work here. "
     : "Call delegate_task with `target` exactly as returned (always with options), or ask the user to switch the thread to it manually. ") +
   `When it finishes, call log_outcome with this decision_id (attempt ${n}).`;
+
+function persistApproval(
+  cfg: RouterConfig,
+  store: Store,
+  decision: DecisionRecord,
+  ex: Executor,
+  allowActions: readonly string[] | undefined,
+  confirmCurrent: boolean | undefined,
+  now: Date,
+): Approved {
+  const id = decision.decision_id;
+  const allowedActions = normaliseActions(allowActions);
+  store.tx(() => {
+    store.saveApproval({
+      decision_id: id,
+      approved_at: now.toISOString(),
+      choice: ex.choice,
+      rank: ex.rank,
+      model_key: ex.model_key,
+      providerInstanceId: ex.target.providerInstanceId,
+      model: ex.target.model,
+      effort: ex.effort,
+      target: ex.target,
+      same_as_current: ex.same_as_current,
+      allowed_actions: allowedActions,
+    });
+    store.planAttempt(id, 1, plannedFrom(decision, ex), now);
+  });
+  return {
+    ...pick(withCurrentWarning(cfg, decision, ex, confirmCurrent)),
+    attempt: 1,
+    attempt_id: attemptId(id, 1),
+    allowed_actions: allowedActions,
+    next_steps: runHint(ex.same_as_current, 1),
+  };
+}
 
 /** Saves the user's choice for a decision that has no finished attempt yet, and (re)plans attempt 1. */
 export function approve(
@@ -197,30 +375,26 @@ export function approve(
 
   const ex = resolveChoice(cfg, decision, input);
   if ("error" in ex) return ex;
-  const allowedActions = normaliseActions(input.allow_actions);
-  store.tx(() => {
-    store.saveApproval({
-      decision_id: id,
-      approved_at: now.toISOString(),
-      choice: ex.choice,
-      rank: ex.rank,
-      model_key: ex.model_key,
-      providerInstanceId: ex.target.providerInstanceId,
-      model: ex.target.model,
-      effort: ex.effort,
-      target: ex.target,
-      same_as_current: ex.same_as_current,
-      allowed_actions: allowedActions,
-    });
-    store.planAttempt(id, 1, plannedFrom(decision, ex), now);
-  });
-  return {
-    ...pick(withCurrentWarning(cfg, decision, ex, input.confirm_current)),
-    attempt: 1,
-    attempt_id: attemptId(id, 1),
-    allowed_actions: allowedActions,
-    next_steps: runHint(ex.same_as_current, 1),
-  };
+  return persistApproval(cfg, store, decision, ex, input.allow_actions, input.confirm_current, now);
+}
+
+/**
+ * Records a user-explicitly-named executor (model + effort) as an immediate approval and plans attempt 1,
+ * so the PreToolUse delegate guard accepts the first delegate_task call without a separate approve_executor call.
+ */
+export function approveUserNamed(
+  cfg: RouterConfig,
+  store: Store,
+  decision: DecisionRecord,
+  input: UserNamedExecutor,
+  now: Date,
+): Result<Approved> {
+  const id = decision.decision_id;
+  if (store.attempts(id).some((a) => a.outcome))
+    return { error: "this decision already has a logged attempt; use approve_executor to escalate" };
+  const ex = resolveUserNamed(cfg, decision, input);
+  if ("error" in ex) return ex;
+  return persistApproval(cfg, store, decision, ex, input.allow_actions, input.confirm_current, now);
 }
 
 /** Plans the next attempt (escalation) after a logged one; the original approval is kept for statistics. */

@@ -389,6 +389,22 @@ export interface AvailableModel {
   availabilitySource?: "t3_snapshot" | "live_hub" | "settings_fallback";
 }
 
+/** Executor explicitly named by the user in their request (both model and effort are required). */
+export interface UserNamedExecutor {
+  /** Config model key (e.g. "gemini-4-neon"), or omit and pass `model` (+ optional `providerInstanceId`). */
+  model_key?: string;
+  /** Provider instance id (e.g. "antigravity", "codex", "claudeAgent") to select or disambiguate `model`. */
+  providerInstanceId?: string;
+  /** Raw model id (e.g. "gemini-4-neon" or an effort slug) when `model_key` is omitted. */
+  model?: string;
+  /** Reasoning effort explicitly named by the user (required). */
+  effort: Effort;
+  /** Side-effect action classes explicitly covered by the user's request (default empty). */
+  allow_actions?: ActionClass[];
+  /** Confirm `current` when `current_check` is `unverified` (ignored on `mismatch`). */
+  confirm_current?: boolean;
+}
+
 export interface TaskInput {
   task_summary: string;
   task_type: TaskType;
@@ -407,6 +423,8 @@ export interface TaskInput {
   thread_state?: { providerInstanceId?: string; model?: string; effort?: Effort };
   /** Result of checking `current` against `thread_state`; set by the router. */
   current_check?: CurrentCheck;
+  /** Explicit model and effort named by the user in their request (auto-approved on recommend_executor). */
+  user_named?: UserNamedExecutor;
 }
 
 export type CurrentField = "providerInstanceId" | "model" | "effort";

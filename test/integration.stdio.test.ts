@@ -1,8 +1,9 @@
 // End-to-end: starts the real server over stdio and drives it with the MCP SDK client.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -307,4 +308,74 @@ it("offers bilingual non-blocking choices for missing effort and remembers the a
   assert.match((await call("recommend_executor", { ...input, language: "en" })).card_markdown, /Wait for automatic/);
   assert.equal((await call("answer_discovery", { id: q.id, choice: "wait" })).choice, "wait");
   assert.deepEqual((await call("recommend_executor", input)).discovery_questions, []);
+});
+
+it("user_named executor passes delegate guard on first attempt without approve_executor; unnamed still requires it", async () => {
+  const guardHook = resolve(import.meta.dirname, "..", "hooks", "pre-delegate-guard.mjs");
+  const runGuard = (target: unknown) =>
+    execFileSync(process.execPath, [guardHook], {
+      input: JSON.stringify({
+        tool_name: "mcp__t3-code__delegate_task",
+        tool_input: { task: "[dispatch:delegated] Run task", target },
+      }),
+      encoding: "utf8",
+      env: { ...process.env, DISPATCH_STATE_DIR: stateDir, DISPATCH_GUARD_MODE: "enforce" },
+    });
+
+  // 1) User explicitly names model and effort -> immediately approved on recommend_executor, passes guard on 1st attempt.
+  const named = await call("recommend_executor", {
+    ...bugfix,
+    user_named: { providerInstanceId: "antigravity", model: "gemini-4-hydrogen", effort: "high" },
+  });
+  assert.equal(named.user_named, true);
+  assert.equal(named.approved.attempt, 1);
+  assert.equal(named.approved.choice, "custom");
+  assert.equal(named.delegate_prefix, "[dispatch:delegated]");
+  assert.deepEqual(named.approved.target, {
+    providerInstanceId: "antigravity",
+    model: "gemini-4-hydrogen",
+    options: [{ id: "thought_level", value: "high" }],
+  });
+
+  // First delegate_task call passes without calling approve_executor.
+  assert.equal(runGuard(named.approved.target).trim(), "");
+
+  // Silent escalation above user-named effort is still blocked.
+  const escalated = JSON.parse(
+    runGuard({
+      providerInstanceId: "antigravity",
+      model: "gemini-4-hydrogen",
+      options: [{ id: "thought_level", value: "xhigh" }],
+    }),
+  );
+  assert.equal(escalated.hookSpecificOutput.permissionDecision, "deny");
+
+  // Close attempt via log_outcome -> reusing the target is now blocked.
+  const logged = await call("log_outcome", { decision_id: named.decision_id, outcome: "success" });
+  assert.equal(logged.ok, true);
+  assert.equal(logged.model_key, "gemini-4-hydrogen");
+  assert.equal(logged.effort, "high");
+  assert.equal(JSON.parse(runGuard(named.approved.target)).hookSpecificOutput.permissionDecision, "deny");
+
+  // 2) Non-user-named recommendation still blocks delegate_task until approve_executor is called.
+  const unnamed = await call("recommend_executor", {
+    ...feature,
+    available: [{ providerInstanceId: "codex", model: "gpt-6.2-sol", driverKind: "codex" }],
+  });
+  assert.equal(unnamed.user_named, undefined);
+  assert.equal(unnamed.approved, undefined);
+  const target = unnamed.candidates[0].target;
+  assert.equal(JSON.parse(runGuard(target)).hookSpecificOutput.permissionDecision, "deny");
+
+  const approved = await call("approve_executor", { decision_id: unnamed.decision_id, rank: 1 });
+  assert.equal(approved.attempt, 1);
+  assert.equal(runGuard(approved.target).trim(), "");
+  await call("log_outcome", { decision_id: unnamed.decision_id, outcome: "success" });
+
+  // 3) Invalid user_named (unknown model or unsupported effort) fails cleanly without approving anything.
+  const bad = await call("recommend_executor", {
+    ...bugfix,
+    user_named: { model_key: "gemini-4-argon", effort: "max" },
+  });
+  assert.equal(bad.isError, true);
 });

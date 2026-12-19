@@ -75,7 +75,7 @@ process.stdin.on("end", () => {
       "Route that step before acting unless the current approval explicitly covers it. Apply the same rule to any change outside the approved card, " +
       "even in the same thread or when you propose the step yourself. " +
       "Exception: start local services or dev servers for manual verification in the current thread without recommend_executor or delegate_task. " +
-      "Skip executor selection if the user explicitly named a model for this step.\n",
+      "If the user explicitly named both a model and effort for this step, call recommend_executor with user_named first, without an approval card or approve_executor, then call delegate_task with the returned target.\n",
   );
   process.exit(0);
 });

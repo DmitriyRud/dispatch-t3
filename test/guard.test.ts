@@ -6,9 +6,9 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { parse } from "yaml";
 import { removeTmpDir } from "./helpers/tmp.ts";
-import { approve } from "../src/approval.ts";
+import { approve, approveUserNamed, resolveUserNamed } from "../src/approval.ts";
 import { ROOT, buildConfig } from "../src/config.ts";
-import { evaluateDelegateGuard, type ApprovedAttemptRow } from "../src/guard.ts";
+import { evaluateDelegateGuard, readPendingApprovedAttempts, type ApprovedAttemptRow } from "../src/guard.ts";
 import { recommend } from "../src/router.ts";
 import { Store, poolStatuses } from "../src/store.ts";
 
@@ -121,6 +121,50 @@ describe("Phase 7 (Path A): evaluateDelegateGuard", () => {
     assert.equal(expired.allowed, false);
     assert.match(expired.reason, /no recent approved/);
   });
+
+  it("matches user-named executor attempts and still blocks model switches or effort escalation", () => {
+    const userNamedRow: ApprovedAttemptRow = {
+      ...sampleApproved,
+      effort: "high",
+      user_named: true,
+      target: JSON.stringify({
+        providerInstanceId: "antigravity",
+        model: "gemini-4-neon",
+        options: [{ id: "thought_level", value: "high" }],
+      }),
+    };
+
+    const ok = evaluateDelegateGuard(
+      {
+        task: "[dispatch:delegated] Fix guard",
+        target: {
+          providerInstanceId: "antigravity",
+          model: "gemini-4-neon",
+          options: [{ id: "thought_level", value: "high" }],
+        },
+      },
+      [userNamedRow],
+      { now },
+    );
+    assert.equal(ok.allowed, true);
+    assert.equal(ok.matched_user_named, true);
+    assert.match(ok.reason, /user-named executor attempt/);
+
+    const escalated = evaluateDelegateGuard(
+      {
+        task: "[dispatch:delegated] Fix guard",
+        target: {
+          providerInstanceId: "antigravity",
+          model: "gemini-4-neon",
+          options: [{ id: "thought_level", value: "xhigh" }],
+        },
+      },
+      [userNamedRow],
+      { now },
+    );
+    assert.equal(escalated.allowed, false);
+    assert.match(escalated.reason, /does not match/);
+  });
 });
 
 describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
@@ -200,6 +244,142 @@ describe("Phase 7 (Path A): pre-delegate-guard.mjs hook integration", () => {
         { DISPATCH_STATE_DIR: dir, DISPATCH_GUARD_MODE: "off" },
       );
       assert.equal(off, "");
+    } finally {
+      store?.close();
+      removeTmpDir(dir);
+    }
+  });
+
+  it("allows user-named executor on first attempt without approve_executor while keeping unapproved steps blocked", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "dispatch-guard-named-"));
+    let store: Store | undefined;
+    try {
+      const cfg = buildConfig(
+        parse(readFileSync(join(FIXTURES, "router.yaml"), "utf8")),
+        parse(readFileSync(join(FIXTURES, "benchmarks.yaml"), "utf8")),
+        undefined,
+        new Date(),
+      );
+      store = new Store(dir);
+      const t0 = new Date(Date.now() - 60_000);
+      const t1 = new Date();
+
+      // Simulate an earlier unfinished approved attempt for a different model (the trigger for "does not match any recent approved attempt").
+      const prevRec = recommend(
+        cfg,
+        { task_summary: "Earlier step", task_type: "bugfix", size: "small", risk: "normal" },
+        { now: t0, pools: poolStatuses(cfg, { pools: {} }, t0), stats: {}, decisionId: "d-prev" },
+      );
+      store.recordDecision(prevRec, cfg, t0);
+      const prevApproved = approve(
+        cfg,
+        store,
+        store.getDecision("d-prev")!,
+        { decision_id: "d-prev", model_key: "gpt-6.2-sol", effort: "medium" },
+        t0,
+      );
+      assert.ok(!("error" in prevApproved));
+
+      // Non-user-named target (gemini-4-hydrogen high) is blocked when only d-prev is approved.
+      const unapprovedTarget = {
+        providerInstanceId: "antigravity",
+        model: "gemini-4-hydrogen",
+        options: [{ id: "thought_level", value: "high" }],
+      };
+      const blockedBefore = runGuardHook(
+        {
+          tool_name: "mcp__t3-code__delegate_task",
+          tool_input: { task: "[dispatch:delegated] Fix bug", target: unapprovedTarget },
+        },
+        { DISPATCH_STATE_DIR: dir, DISPATCH_GUARD_MODE: "enforce" },
+      );
+      const blockedJson = JSON.parse(blockedBefore);
+      assert.equal(blockedJson.hookSpecificOutput.permissionDecision, "deny");
+      assert.match(
+        blockedJson.hookSpecificOutput.permissionDecisionReason,
+        /does not match any recent approved attempt/,
+      );
+
+      // User explicitly names model + effort -> recorded immediately as user-named approval without approve_executor.
+      const userNamed = { providerInstanceId: "antigravity", model: "gemini-4-hydrogen", effort: "high" as const };
+      const namedRec = recommend(
+        cfg,
+        {
+          task_summary: "Fix guard bug",
+          task_type: "bugfix",
+          size: "small",
+          risk: "normal",
+          user_named: userNamed,
+        },
+        { now: t1, pools: poolStatuses(cfg, { pools: {} }, t1), stats: {}, decisionId: "d-named" },
+      );
+      store.recordDecision(namedRec, cfg, t1);
+      const namedApproved = approveUserNamed(cfg, store, store.getDecision("d-named")!, userNamed, t1);
+      assert.ok(!("error" in namedApproved));
+      assert.equal(namedApproved.choice, "custom");
+      assert.deepEqual(namedApproved.target, unapprovedTarget);
+
+      // Verify readPendingApprovedAttempts tags the user-named attempt accurately.
+      const pending = await readPendingApprovedAttempts(dir);
+      assert.equal(pending.find((p) => p.attempt_id === "d-named#1")?.user_named, true);
+      assert.equal(pending.find((p) => p.attempt_id === "d-prev#1")?.user_named, undefined);
+
+      // First delegate_task attempt with the user-named target passes immediately.
+      const firstAttempt = runGuardHook(
+        {
+          tool_name: "mcp__t3-code__delegate_task",
+          tool_input: { task: "[dispatch:delegated] Fix guard bug", target: namedApproved.target },
+        },
+        { DISPATCH_STATE_DIR: dir, DISPATCH_GUARD_MODE: "enforce" },
+      );
+      assert.equal(firstAttempt.trim(), "");
+
+      // Escalating effort beyond the user-named effort is still blocked.
+      const escalatedAttempt = runGuardHook(
+        {
+          tool_name: "mcp__t3-code__delegate_task",
+          tool_input: {
+            task: "[dispatch:delegated] Fix guard bug",
+            target: { ...unapprovedTarget, options: [{ id: "thought_level", value: "xhigh" }] },
+          },
+        },
+        { DISPATCH_STATE_DIR: dir, DISPATCH_GUARD_MODE: "enforce" },
+      );
+      assert.equal(JSON.parse(escalatedAttempt).hookSpecificOutput.permissionDecision, "deny");
+
+      // Closing the user-named attempt revokes reuse on subsequent calls.
+      store.finishAttempt("d-named", 1, { outcome: "success", api_usd: 0.1 }, t1);
+      const reused = runGuardHook(
+        {
+          tool_name: "mcp__t3-code__delegate_task",
+          tool_input: { task: "[dispatch:delegated] Another task", target: namedApproved.target },
+        },
+        { DISPATCH_STATE_DIR: dir, DISPATCH_GUARD_MODE: "enforce" },
+      );
+      assert.equal(JSON.parse(reused).hookSpecificOutput.permissionDecision, "deny");
+
+      // Validation edge cases for resolveUserNamed: missing effort, unknown model, mismatched instance, fallback disambiguation.
+      const baseDecision = store.getDecision("d-prev")!;
+      assert.ok("error" in resolveUserNamed(cfg, baseDecision, { model_key: "gpt-6.2-sol", effort: "" as never }));
+      assert.ok("error" in resolveUserNamed(cfg, baseDecision, { effort: "high" }));
+      assert.ok("error" in resolveUserNamed(cfg, baseDecision, { model_key: "no-such-model", effort: "high" }));
+      assert.ok("error" in resolveUserNamed(cfg, baseDecision, { model_key: "gemini-4-argon", effort: "max" }));
+      assert.ok(
+        "error" in
+          resolveUserNamed(cfg, baseDecision, {
+            model_key: "gpt-6.2-sol",
+            providerInstanceId: "claudeAgent",
+            effort: "high",
+          }),
+      );
+      const primarySonnet = resolveUserNamed(cfg, baseDecision, { model: "claude-sonnet-5-5", effort: "high" });
+      assert.ok(!("error" in primarySonnet) && primarySonnet.model_key === "claude-sonnet-5-5");
+      const agSonnet = resolveUserNamed(cfg, baseDecision, {
+        providerInstanceId: "antigravity",
+        model: "claude-sonnet-5-5",
+        effort: "high",
+      });
+      assert.ok(!("error" in agSonnet) && agSonnet.model_key === "ag-claude-sonnet-5-5");
     } finally {
       store?.close();
       removeTmpDir(dir);
