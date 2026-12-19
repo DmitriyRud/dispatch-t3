@@ -11,7 +11,7 @@ description: Use at the START of EVERY new task (coding, UI/design, architecture
 - **NEVER route if you are a delegated child / subagent or if the prompt starts with `[dispatch:delegated]`** — execute the task directly.
 - A follow-up only clarifies or supplements the currently approved step without adding any action. Starting a process or server, performing a browser or visual check, publishing, pushing, or deploying is a separate step. Route that step before acting unless the current approval explicitly covers it. Apply the same rule to any change outside the approved card, even in the same thread or when you propose the step yourself. Exception: starting local services or dev servers for manual verification in the current thread needs no recommend_executor or delegate_task.
 - A standalone approval, answer, or "continue" applies only to the pending choice or approved step.
-- Skip routing if the user explicitly named a model for this step — just follow it.
+- If the user explicitly named both a model and effort for this step, call recommend_executor with user_named first, without an approval card or approve_executor, then call delegate_task with the returned target.
 
 ## Steps
 1. **Classify without exploring** (at most one quick file search):

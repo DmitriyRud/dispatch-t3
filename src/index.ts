@@ -4,7 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { loadConfig, resolvePaths } from "./config.ts";
-import { approve, estimateAttemptUsd, planEscalation } from "./approval.ts";
+import { approve, approveUserNamed, estimateAttemptUsd, planEscalation, resolveUserNamed } from "./approval.ts";
 import { round, routeTask } from "./router.ts";
 import { Store, aggregateTaskCosts, buildStats, poolStatuses } from "./store.ts";
 import { syncPools, type SyncResult } from "./usage.ts";
@@ -83,9 +83,11 @@ server.registerTool(
       "Classify the task yourself (type, size, risk, needs) without exploring the repo. " +
       "Returns ranked executors with a ready-to-use delegate_task target and a `card_markdown`. " +
       "Show card_markdown to the user VERBATIM and WAIT for approval. Never start the task or escalate the model/effort without approval. " +
+      "If the user explicitly named BOTH model and effort in their request, pass `user_named` to record and approve it immediately " +
+      "(attempt 1 is planned in dispatch.db so delegate_task passes the PreToolUse guard on the first attempt without a separate approve_executor call). " +
       "Optionally pass runnable models from orchestrator_capabilities as `available` " +
       "(an empty list means nothing is runnable; omitting it uses local evidence). " +
-      "After the user answers, call approve_executor.",
+      "After the user answers a card, call approve_executor.",
     inputSchema: {
       task_summary: z.string().describe("One-sentence summary of the user's task"),
       task_type: z.enum(TASK_TYPES),
@@ -125,6 +127,38 @@ server.registerTool(
         .optional()
         .describe(
           "Instance, model and effort of this thread as reported by t3_thread_read (this server cannot call it). Pass it whenever `current` is passed: on a mismatch same_as_current is disabled and the card warns; without it the card warns that `current` is not verified",
+        ),
+      user_named: z
+        .object({
+          model_key: z
+            .string()
+            .optional()
+            .describe(
+              "Config model key (see router_status), or omit and pass `model` (+ optional `providerInstanceId`)",
+            ),
+          providerInstanceId: z
+            .string()
+            .optional()
+            .describe("Provider instance id (e.g. antigravity, codex, claudeAgent) to select or disambiguate `model`"),
+          model: z.string().optional().describe("Raw model id (e.g. gemini-4-neon) when `model_key` is omitted"),
+          effort: z.enum(EFFORTS).describe("Reasoning effort explicitly named by the user (required)"),
+          allow_actions: z
+            .array(z.enum(ACTION_CLASSES))
+            .optional()
+            .describe("Side-effect action classes explicitly covered by the user's request (default empty)"),
+          confirm_current: z
+            .boolean()
+            .optional()
+            .describe(
+              "Set true only after the user confirmed this thread runs `current` (needed when current_check is `unverified`; ignored on `mismatch`)",
+            ),
+        })
+        .refine((u) => Boolean(u.model_key || u.model), {
+          message: "user_named requires model_key or model",
+        })
+        .optional()
+        .describe(
+          "Pass ONLY when the user explicitly named BOTH model and effort in their prompt. Records the decision and immediately approves + plans attempt 1 so delegate_task passes the PreToolUse guard on the first attempt without calling approve_executor",
         ),
     },
   },
@@ -170,6 +204,48 @@ server.registerTool(
         rec.warnings.push(
           `orchestrator_capabilities offers models unknown to the config and the catalog: ${unknown.join(", ")}. Local discovery will retry when metadata changes.`,
         );
+      if (input.user_named) {
+        const checked = resolveUserNamed(c, rec, input.user_named);
+        if ("error" in checked) return fail(checked.error);
+        const approved = store.tx(() => {
+          store.recordDecision(rec, c, now);
+          return approveUserNamed(c, store, store.getDecision(rec.decision_id)!, input.user_named!, now);
+        });
+        if ("error" in approved) return fail(approved.error);
+        return text({
+          decision_id: rec.decision_id,
+          user_named: true,
+          approved,
+          ...(approved.same_as_current ? {} : { delegate_prefix: "[dispatch:delegated]" }),
+          card_markdown: rec.card_markdown,
+          discovery_questions: c.catalog.questions,
+          ...(c.catalog.questions.length
+            ? {
+                discovery_instructions:
+                  "Only for an explicit discovery answer, call answer_discovery with id and choice. Never delay executor approval or treat a rank as a discovery answer.",
+              }
+            : {}),
+          candidates: rec.candidates.map((x) => ({
+            rank: x.rank,
+            model_key: x.model_key,
+            label: x.label,
+            effort: x.effort,
+            target: x.target,
+            fit: round(x.fit),
+            p_success: round(x.p_success),
+            est_api_usd: round(x.est_api_usd),
+            below_threshold: x.below_threshold,
+            same_as_current: x.same_as_current,
+            availability: x.availability,
+            evidence: x.evidence,
+          })),
+          warnings: rec.warnings,
+          ...(rec.task.current_check ? { current_check: rec.task.current_check } : {}),
+          next_steps: approved.same_as_current
+            ? "User-named executor recorded and approved (attempt 1; no approve_executor call needed). Execute the task in this thread, then call log_outcome(decision_id, outcome) BEFORE your final reply."
+            : "User-named executor recorded and approved (attempt 1; no approve_executor call needed). Prefix the delegate_task prompt with '[dispatch:delegated]', pass approved.target verbatim, and call log_outcome(decision_id, outcome) BEFORE sending the final result to the user.",
+        });
+      }
       store.recordDecision(rec, c, now);
       return text({
         decision_id: rec.decision_id,

@@ -20,6 +20,8 @@ export interface ApprovedAttemptRow {
   model: string;
   effort: string;
   target: string | null;
+  /** True when the planned attempt came from an explicit user-named executor in recommend_executor. */
+  user_named?: boolean;
 }
 
 export interface GuardDecision {
@@ -27,6 +29,7 @@ export interface GuardDecision {
   reason: string;
   matched_attempt_id?: string;
   matched_decision_id?: string;
+  matched_user_named?: boolean;
   missing_delegated_prefix?: boolean;
 }
 
@@ -90,7 +93,7 @@ export function evaluateDelegateGuard(
       allowed: false,
       reason:
         "Blocked by Dispatch guard: no recent approved executor attempt found in dispatch.db. " +
-        "Call recommend_executor, show card_markdown, wait for user approval, and call approve_executor first.",
+        "Call recommend_executor (pass user_named when the user explicitly named model and effort), or show card_markdown, wait for user approval, and call approve_executor first.",
     };
   }
 
@@ -117,11 +120,13 @@ export function evaluateDelegateGuard(
       optionsMatch(expectedOpts, actualOpts)
     ) {
       const missingPrefix = typeof input.task === "string" && !/\[dispatch:delegated\]/i.test(input.task);
+      const label = a.user_named ? "user-named executor attempt" : "approved attempt";
       return {
         allowed: true,
-        reason: `Matched approved attempt ${a.attempt_id} (${expectedProvider} / ${expectedModel} / ${a.effort}).`,
+        reason: `Matched ${label} ${a.attempt_id} (${expectedProvider} / ${expectedModel} / ${a.effort}).`,
         matched_attempt_id: a.attempt_id,
         matched_decision_id: a.decision_id,
+        ...(a.user_named ? { matched_user_named: true } : {}),
         missing_delegated_prefix: missingPrefix,
       };
     }
@@ -133,8 +138,30 @@ export function evaluateDelegateGuard(
     reason:
       `Blocked by Dispatch guard: delegate_task target (${target.providerInstanceId} / ${target.model} / ${JSON.stringify(actualOpts)}) ` +
       `does not match any recent approved attempt (latest approved: ${latest.providerInstanceId} / ${latest.model} / effort=${latest.effort}, attempt ${latest.attempt_id}). ` +
-      "Never switch model or raise effort without user approval — call approve_executor first.",
+      "Never switch model or raise effort without user approval — call approve_executor first (or pass user_named to recommend_executor when the user explicitly named model and effort).",
   };
+}
+
+function isUserNamedAttempt(
+  taskJson: unknown,
+  attemptNo: number,
+  modelKey: string,
+  model: string,
+  effort: string,
+): boolean {
+  if (attemptNo !== 1 || typeof taskJson !== "string") return false;
+  try {
+    const parsed: unknown = JSON.parse(taskJson);
+    if (!isRecord(parsed) || !isRecord(parsed.user_named)) return false;
+    const u = parsed.user_named;
+    if (u.effort !== effort) return false;
+    if (typeof u.model_key === "string" && u.model_key === modelKey) return true;
+    if (typeof u.model === "string" && (u.model === model || u.model === modelKey || model === `${u.model}-${effort}`))
+      return true;
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 /** Reads recent unfinished executor attempts directly from `dispatch.db` (read-only, no writes). */
@@ -155,23 +182,36 @@ export async function readPendingApprovedAttempts(stateDir: string): Promise<App
   try {
     const rows: unknown = db
       .prepare(
-        `SELECT attempt_id, decision_id, created_at, providerInstanceId, model, effort, target
-         FROM attempts
-         WHERE role = 'executor' AND outcome IS NULL
-         ORDER BY created_at DESC
+        `SELECT a.attempt_id, a.decision_id, a.attempt_no, a.created_at, a.model_key, a.providerInstanceId, a.model, a.effort, a.target, d.task AS decision_task
+         FROM attempts a
+         LEFT JOIN decisions d ON d.decision_id = a.decision_id
+         WHERE a.role = 'executor' AND a.outcome IS NULL
+         ORDER BY a.created_at DESC
          LIMIT 20`,
       )
       .all();
     if (!Array.isArray(rows)) return [];
-    return rows.filter(isRecord).map((r) => ({
-      attempt_id: String(r.attempt_id),
-      decision_id: String(r.decision_id),
-      created_at: String(r.created_at),
-      providerInstanceId: String(r.providerInstanceId),
-      model: String(r.model),
-      effort: String(r.effort),
-      target: typeof r.target === "string" ? r.target : null,
-    }));
+    return rows.filter(isRecord).map((r) => {
+      const model = String(r.model);
+      const effort = String(r.effort);
+      const userNamed = isUserNamedAttempt(
+        r.decision_task,
+        Number(r.attempt_no),
+        String(r.model_key ?? ""),
+        model,
+        effort,
+      );
+      return {
+        attempt_id: String(r.attempt_id),
+        decision_id: String(r.decision_id),
+        created_at: String(r.created_at),
+        providerInstanceId: String(r.providerInstanceId),
+        model,
+        effort,
+        target: typeof r.target === "string" ? r.target : null,
+        ...(userNamed ? { user_named: true } : {}),
+      };
+    });
   } finally {
     db.close();
   }
