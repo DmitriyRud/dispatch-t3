@@ -363,6 +363,17 @@ models:
     efforts: [low, medium, high, xhigh]
     price: { input: 1.5, output: 7.5 }
     capabilities: [vision, terminal]
+  gemini-helium:
+    enabled: false
+    provider: antigravity
+    model: gemini-helium
+    label: Gemini Helium
+    family: gemini-helium
+    pool: google-ai-pro
+    prior: 0.80
+    efforts: [low, medium, high, xhigh]
+    price: { input: 1.5, output: 7.5 }           # approximation from Google API pricing (user-approved)
+    capabilities: []
   gemini-3.8-flash:
     enabled: false
     provider: antigravity
