@@ -4,6 +4,8 @@
 
 **English | [Русский](README.ru.md)**
 
+A [Methodgrain](https://methodgrain.dev/) project · [Project website](https://methodgrain.dev/projects/dispatch-for-t3-code/)
+
 *Formerly `t3-executor-router`. An unofficial project, not affiliated with the T3 Code team.*
 
 > **Dispatch for T3 Code** (`dispatch-t3`) is an MCP server for [T3 Code](https://github.com/pingdotgg/t3code) that recommends **which provider, model and minimal reasoning effort** should handle a task, based on benchmarks, cost and remaining subscription quota, and asks the user to approve the choice.
