@@ -24,7 +24,7 @@ description: Use at the START of EVERY new task (coding, UI/design, architecture
    Pass `available: []` if it returned nothing runnable; omit `available` only if the tool does not exist.
 3. Call `recommend_executor` with the classification, `available`, `current`
    (provider instance, model **and effort** of this thread), `thread_state` (what `t3_thread_read` returned for this thread; omit it if the tool is unavailable or fails), and `language` matching the language of the user's latest message (`"ru"` for Russian, `"en"` otherwise).
-4. Show `card_markdown` **verbatim** (do not paraphrase or reformat). **Stop and wait** for the user's answer.
+4. Show `card_markdown` **VERBATIM**: no paraphrasing, shortening, reformatting, translating, and no added lines (no intro text before the card, no own "Decision: <id>" line). Ask the user only through the card's own text. **Stop and wait** for the user's answer.
 5. Call `approve_executor` with the `decision_id` and the answer: "ok" → `rank: 1`;
    a number → that `rank` (the card shows real ranks); own choice → `model_key` + `effort`;
    refusal → `declined: true`.
