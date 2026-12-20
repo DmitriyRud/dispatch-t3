@@ -32,15 +32,15 @@
 
 Подробно: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Модели из коробки (на 11.12.2026)
+## Модели из коробки (на 20.12.2026)
 
 | T3-провайдер | Подписка | Модели |
 |---|---|---|
 | Codex | ChatGPT Plus | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
 | Claude Code | Claude Pro | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 |
-| Antigravity | Google AI Pro (платный) | Gemini 4 Neon, Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (как запасной путь, расходует партнёрский лимит Google) |
+| Antigravity | Google AI Pro (платный) | Gemini 4 Neon, Gemini 4 Hydrogen, Claude Sonnet/Opus 5.5 (как запасной путь, расходует партнёрский лимит Google) |
 
-Выключены, но описаны: GPT-6.1 Sol (заменён 6.2 Sol), Claude Fable 5.2 (на Pro только за credits), Gemini 4 Carbon (нужен Ultra). Источники и оговорки: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+Выключены, но описаны: GPT-6.1 Sol (заменён 6.2 Sol), Claude Fable 5.2 (на Pro только за credits), Gemini 4 Argon и Gemini 3.8 Flash (выведены из эксплуатации), Gemini Helium, Gemini 4 Carbon (нужен Ultra). Источники и оговорки: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## Установка
 

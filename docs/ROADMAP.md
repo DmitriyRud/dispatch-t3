@@ -15,7 +15,7 @@ Archived development notes and the historical session log (in Russian) are kept 
 ## Implemented
 
 ### Core MCP Server & Selection Engine
-- MCP server over stdio exposing 9 tools: `recommend_executor`, `approve_executor`, `log_outcome`, `update_quota`, `sync_quota`, `mark_rate_limited`, `router_status`, `refresh_catalog`, and `get_stats` (`src/index.ts`).
+- MCP server over stdio exposing 10 tools: `recommend_executor`, `answer_discovery`, `approve_executor`, `log_outcome`, `update_quota`, `sync_quota`, `mark_rate_limited`, `router_status`, `refresh_catalog`, and `get_stats` (`src/index.ts`).
 - Deterministic scoring with minimal sufficient reasoning effort, cost profiles (`economy` / `balanced` / `quality`), dynamic high-risk quota reserve, and provider-specific effort options (`reasoningEffort` / `effort` / `thought_level`).
 - Bilingual approval cards (`en | ru | auto`) and explicit `current` thread verification against `thread_state` (`t3_thread_read`).
 - SQLite decision, approval, and attempt journal (`node:sqlite`, WAL mode, schema v5) with idempotent `log_outcome`, `blocked` outcome, data versioning, and whole-task cost accounting (executor attempts + orchestrator).

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- `recommend_executor` accepts `user_named` (explicit model and effort) and atomically records the approval and attempt 1, so `delegate_task` passes the `PreToolUse` guard on the first attempt without calling `approve_executor` (unnamed and escalated attempts still require `approve_executor`).
+- Antigravity: added `gemini-helium` (`enabled: false`) with efforts `low`/`medium`/`high`/`xhigh`, approximate API price (`$1.5/$7.5` per 1M tokens), and WebDev Arena score.
+
+### Changed
+- Updated WebDev Arena reference and family scores (2026-12-18).
+- Updated routing instructions in `hooks/user-prompt-submit.mjs`, `skills/dispatch/SKILL.md`, and `templates/AGENTS.md` for the `user_named` flow.
+
 ## 0.3.0 — 2026-12-14
 
 ### Added

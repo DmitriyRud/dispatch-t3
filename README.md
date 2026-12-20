@@ -30,15 +30,15 @@ Example card from a devops task (`risk: high`)
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Models out of the box (as of 2026-12-11)
+## Models out of the box (as of 2026-12-20)
 
 | T3 provider | Subscription | Models |
 |---|---|---|
 | Codex | ChatGPT Plus | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
 | Claude Code | Claude Pro | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 |
-| Antigravity | Google AI Pro (paid) | Gemini 4 Neon, Gemini 4 Argon, Gemini 4 Hydrogen, Gemini 3.8 Flash, Claude Sonnet/Opus 5.5 (a fallback route that spends the Google partner-model quota) |
+| Antigravity | Google AI Pro (paid) | Gemini 4 Neon, Gemini 4 Hydrogen, Claude Sonnet/Opus 5.5 (a fallback route that spends the Google partner-model quota) |
 
-Disabled but described: GPT-6.1 Sol (replaced by 6.2 Sol), Claude Fable 5.2 (credits only on Pro), Gemini 4 Carbon (needs Ultra). Sources and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+Disabled but described: GPT-6.1 Sol (replaced by 6.2 Sol), Claude Fable 5.2 (credits only on Pro), Gemini 4 Argon and Gemini 3.8 Flash (retired), Gemini Helium, Gemini 4 Carbon (needs Ultra). Sources and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## Installation
 
