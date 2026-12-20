@@ -5,7 +5,7 @@
 # Sources and caveats: docs/DATA_SOURCES.md. Update `as_of` whenever you refresh numbers.
 # Benchmarks with `sync` are proposed for update weekly by `npm run update-data` (a PR; see docs/DATA_SOURCES.md).
 
-as_of: 2026-12-19
+as_of: 2026-12-20
 
 benchmarks:
   swe_bench_pro:
@@ -21,7 +21,7 @@ benchmarks:
     scale: percent
     reference: 68.18
     url: https://www.tbench.ai/leaderboard
-    as_of: 2026-11-20
+    as_of: 2026-12-20
     note: Official board, best run per model; harness and effort are in each score's note. Replaced Terminal-Bench 4.0 on 2026-11-19 (tbench.ai only shows the current version). Reference = best configured model (Opus 5.5 / Fable 5.2); the board leader Copilot Fusion (71.2) is a multi-model system, not a model to route to.
     # a new board version is reported, never mixed in; reference follows the best configured model, not the board leader
     sync: { source: tbench, board: Terminal-Bench 4.1, reference: configured }
@@ -108,3 +108,4 @@ scores:
     webdev_arena:       { value: 1751, kind: independent, date: 2026-12-18, note: "Arena (lmarena-ai/leaderboard-dataset), Max effort" }
   gemini-helium:
     webdev_arena: { value: 1755, kind: independent, date: 2026-12-18, note: "Arena (lmarena-ai/leaderboard-dataset), xHigh effort" }
+    terminal_bench_4_1: { value: 60.61, kind: independent, date: 2026-12-18, note: "tbench.ai, Antigravity CLI harness, xhigh effort" }
