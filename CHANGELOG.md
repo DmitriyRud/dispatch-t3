@@ -9,6 +9,12 @@
 ### Changed
 - Updated WebDev Arena reference and family scores (2026-12-18).
 - Updated routing instructions in `hooks/user-prompt-submit.mjs`, `skills/dispatch/SKILL.md`, and `templates/AGENTS.md` for the `user_named` flow.
+- `scripts/release/plan-release.mjs` suggests at least a minor version when the Unreleased section has `Added` entries, and lists the commits that added them under `added` instead of `other`.
+- Release workflow: the new `site-status` job reports the website result in the run summary, including a missing Deploy Hook secret, a failed hook call and an unconfirmed version. Documented that `recover` does not notify the website.
+
+### Fixed
+- `release` skill creates annotated tags (lightweight tags were rejected by `release.yml`) and tags the merge commit of the release PR instead of the current `origin/main`.
+- `confirm-site` looks for the version only inside the `dispatch-t3` download block and fails when that block is missing.
 
 ## 0.3.0 — 2026-12-14
 
