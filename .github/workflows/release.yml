@@ -1,6 +1,8 @@
 # Release pipeline for Dispatch for T3 Code (dispatch-t3).
 # Primary trigger: push of an annotated SemVer tag `vX.Y.Z` (or `vX.Y.Z-(alpha|beta|rc).N`).
 # Manual dispatch supports `dry-run` (no release), `draft` (draft release only), `recover`, and `backfill`.
+# `recover` updates and verifies the draft release only: it neither publishes it nor notifies the website.
+# The site jobs (notify-site, confirm-site, site-status) run only in `publish` mode.
 name: Release
 
 on:
@@ -10,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Execution mode (dry-run never touches GitHub Releases; draft stops before publishing)"
+        description: "Execution mode (dry-run never touches GitHub Releases; draft stops before publishing; recover does not publish or notify the website)"
         type: choice
         default: dry-run
         options:
@@ -537,12 +539,11 @@ jobs:
           set -euo pipefail
           if [ -z "${DEPLOY_HOOK_URL:-}" ]; then
             echo "notified=false" >> "$GITHUB_OUTPUT"
-            echo "CLOUDFLARE_DEPLOY_HOOK_URL secret is not configured in environment site-deploy; skipping site rebuild trigger." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::CLOUDFLARE_DEPLOY_HOOK_URL is not configured in environment site-deploy; the website was not notified."
             exit 0
           fi
           curl -sS --fail --max-time 30 -X POST "$DEPLOY_HOOK_URL" >/dev/null
           echo "notified=true" >> "$GITHUB_OUTPUT"
-          echo "Methodgrain Deploy Hook triggered successfully." >> "$GITHUB_STEP_SUMMARY"
 
   confirm-site:
     name: Confirm version on methodgrain.dev/downloads/
@@ -553,19 +554,49 @@ jobs:
     environment: site-deploy
     permissions: {}
     continue-on-error: true
+    outputs:
+      confirmed: ${{ steps.poll.outputs.confirmed }}
     steps:
       - name: Poll methodgrain.dev/downloads/ for new version
+        id: poll
         env:
+          PRODUCT_ID: dispatch-t3
           VERSION: ${{ needs.validate.outputs.version }}
           DEPLOY_HOOK_URL: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK_URL }}
         run: |
           set -euo pipefail
           URL="https://methodgrain.dev/downloads/"
+          PAGE="$RUNNER_TEMP/downloads.html"
           RETRIED=0
+          REASON="page could not be fetched"
+          # Looks for vX.Y.Z only inside <section data-product-download="<id>">, never elsewhere on the page.
+          # Exit codes: 0 found, 3 block missing, 4 block present without the version.
+          check_page() {
+            node -e '
+              const [file, id, version] = process.argv.slice(1);
+              const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+              const html = require("node:fs").readFileSync(file, "utf8");
+              const block = new RegExp(`<section\\b[^>]*\\sdata-product-download="${esc(id)}"[^>]*>([\\s\\S]*?)</section>`).exec(html);
+              if (!block) process.exit(3);
+              process.exit(new RegExp(`\\bv${esc(version)}(?![\\w-]|\\.\\d)`).test(block[1]) ? 0 : 4);
+            ' "$PAGE" "$PRODUCT_ID" "$VERSION"
+          }
           for attempt in $(seq 1 16); do
-            if curl -sSfL --max-time 15 "$URL" | grep -Fq "$VERSION"; then
-              echo "Confirmed version \`${VERSION}\` live on ${URL} (attempt ${attempt})." >> "$GITHUB_STEP_SUMMARY"
-              exit 0
+            if curl -sSfL --max-time 15 -o "$PAGE" "$URL"; then
+              CODE=0
+              check_page || CODE=$?
+              case "$CODE" in
+                0)
+                  echo "confirmed=true" >> "$GITHUB_OUTPUT"
+                  echo "Confirmed version ${VERSION} live on ${URL} (attempt ${attempt})."
+                  exit 0
+                  ;;
+                3) REASON="block data-product-download=\"${PRODUCT_ID}\" not found on the page" ;;
+                4) REASON="block data-product-download=\"${PRODUCT_ID}\" does not show v${VERSION}" ;;
+                *) REASON="page check failed unexpectedly (exit ${CODE})" ;;
+              esac
+            else
+              REASON="page could not be fetched"
             fi
             if [ "$attempt" -eq 8 ] && [ "$RETRIED" -eq 0 ] && [ -n "${DEPLOY_HOOK_URL:-}" ]; then
               curl -sS --fail --max-time 30 -X POST "$DEPLOY_HOOK_URL" >/dev/null || true
@@ -573,6 +604,42 @@ jobs:
             fi
             sleep 30
           done
-          echo "::warning::Version ${VERSION} did not appear on ${URL} within polling window."
-          echo "Version \`${VERSION}\` was not observed on ${URL} within ~8 minutes. Check Cloudflare Workers Builds dashboard." >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Version ${VERSION} was not confirmed on ${URL}: ${REASON}."
+          echo "Version \`${VERSION}\` was not confirmed on ${URL}: ${REASON}." >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  # The site jobs use continue-on-error, so their failures do not turn the run red. This job reports
+  # them in the summary. It reads job outputs (set only on success), so timeouts and rejected
+  # environments are reported as failures too.
+  site-status:
+    name: Website status
+    needs: [validate, publish, notify-site, confirm-site]
+    if: always() && needs.publish.result == 'success' && needs.validate.outputs.mode == 'publish' && needs.validate.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Write website status to the Job Summary
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          NOTIFIED: ${{ needs.notify-site.outputs.notified }}
+          CONFIRMED: ${{ needs.confirm-site.outputs.confirmed }}
+        run: |
+          set -euo pipefail
+          if [ "$NOTIFIED" = "false" ]; then
+            STATUS="⚠️ **Not notified:** secret \`CLOUDFLARE_DEPLOY_HOOK_URL\` is not configured in environment \`site-deploy\`. The site was not rebuilt for \`${VERSION}\`."
+          elif [ "$NOTIFIED" != "true" ]; then
+            STATUS="❌ **Deploy Hook failed:** the site rebuild for \`${VERSION}\` was not started. See job \`notify-site\`."
+          elif [ "$CONFIRMED" != "true" ]; then
+            STATUS="❌ **Not confirmed:** the rebuild was triggered, but \`${VERSION}\` was not confirmed on methodgrain.dev/downloads/. See job \`confirm-site\` and the Cloudflare Workers Builds dashboard."
+          else
+            STATUS="✅ Version \`${VERSION}\` is live on methodgrain.dev/downloads/."
+          fi
+          {
+            echo "## Website status"
+            echo ""
+            echo "$STATUS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$NOTIFIED" != "true" ] || [ "$CONFIRMED" != "true" ]; then
+            echo "::warning title=Website not updated::The release is published, but the website update for ${VERSION} is not confirmed. See the Job Summary."
+          fi

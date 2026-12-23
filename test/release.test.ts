@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
@@ -361,6 +361,113 @@ describe("release tooling", () => {
     const ecosystems = new Set((dependabot.updates ?? []).map((u) => u["package-ecosystem"]));
     assert.ok(ecosystems.has("npm"), "dependabot.yml must configure npm updates");
     assert.ok(ecosystems.has("github-actions"), "dependabot.yml must configure github-actions updates");
+  });
+
+  // These run the real workflow scripts with stubbed `curl` and `sleep`: no network access.
+  describe("website jobs in release.yml", { skip: process.platform === "win32" && "bash steps run on ubuntu" }, () => {
+    type Job = { steps: Array<{ run?: string; env?: Record<string, string> }> };
+    const jobs = (
+      parseYaml(readFileSync(join(ROOT, ".github/workflows/release.yml"), "utf8")) as { jobs: Record<string, Job> }
+    ).jobs;
+
+    function runJob(name: string, env: Record<string, string>, opts: { page?: string; curlExit?: number } = {}) {
+      const work = mkdtempSync(join(tmpdir(), "dispatch-site-job-"));
+      try {
+        const step = jobs[name]?.steps[0];
+        assert.ok(step?.run, `job ${name} must have a run step`);
+        const page = join(work, "page.html");
+        const summary = join(work, "summary.md");
+        const output = join(work, "output.txt");
+        for (const [file, text] of [
+          [page, opts.page ?? ""],
+          [summary, ""],
+          [output, ""],
+        ] as const)
+          writeFileSync(file, text);
+        const stubs = `sleep() { :; }
+curl() {
+  [ "$CURL_EXIT" -eq 0 ] || return "$CURL_EXIT"
+  while [ $# -gt 0 ]; do if [ "$1" = "-o" ]; then cp "$PAGE_FIXTURE" "$2"; fi; shift; done
+}
+`;
+        const res = spawnSync("bash", ["-c", stubs + step.run], {
+          encoding: "utf8",
+          env: {
+            PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
+            RUNNER_TEMP: work,
+            GITHUB_STEP_SUMMARY: summary,
+            GITHUB_OUTPUT: output,
+            PAGE_FIXTURE: page,
+            CURL_EXIT: String(opts.curlExit ?? 0),
+            ...env,
+          },
+        });
+        return {
+          status: res.status,
+          stdout: res.stdout,
+          summary: readFileSync(summary, "utf8"),
+          output: readFileSync(output, "utf8"),
+        };
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    }
+
+    const section = (id: string, version: string) =>
+      `<section class="product-download" data-product-download="${id}" data-x><span>v${version} · cached</span></section>`;
+    const productId = jobs["confirm-site"]?.steps[0]?.env?.PRODUCT_ID ?? "";
+    const confirm = (page: string, curlExit = 0) =>
+      runJob("confirm-site", { PRODUCT_ID: productId, VERSION: "0.4.0", DEPLOY_HOOK_URL: "" }, { page, curlExit });
+
+    it("confirm-site accepts the version only inside this product's block", () => {
+      assert.equal(productId, "dispatch-t3");
+      const ok = confirm(section("other", "9.9.9") + section("dispatch-t3", "0.4.0"));
+      assert.equal(ok.status, 0);
+      assert.match(ok.output, /^confirmed=true$/m);
+
+      for (const [page, reason] of [
+        [section("dispatch-t3", "0.3.0") + section("other", "0.4.0"), /does not show v0\.4\.0/],
+        [section("dispatch-t3", "0.4.01"), /does not show v0\.4\.0/],
+        [section("dispatch-t3", "0.4.0-rc.1"), /does not show v0\.4\.0/],
+        [`${section("other", "0.4.0")}<p>v0.4.0</p>`, /not found on the page/],
+      ] as const) {
+        const res = confirm(page);
+        assert.equal(res.status, 1);
+        assert.equal(res.output, "");
+        assert.match(res.summary, reason);
+      }
+      const down = confirm("", 22);
+      assert.equal(down.status, 1);
+      assert.match(down.summary, /could not be fetched/);
+    });
+
+    it("notify-site reports a missing secret, and a failing hook sets no output", () => {
+      const missing = runJob("notify-site", { DEPLOY_HOOK_URL: "" });
+      assert.equal(missing.status, 0);
+      assert.match(missing.output, /^notified=false$/m);
+      assert.match(missing.stdout, /::warning::/);
+      const failing = runJob("notify-site", { DEPLOY_HOOK_URL: "https://hook.invalid" }, { curlExit: 22 });
+      assert.notEqual(failing.status, 0);
+      assert.equal(failing.output, "");
+    });
+
+    it("site-status writes every website outcome to the job summary", () => {
+      const status = (NOTIFIED: string, CONFIRMED: string) =>
+        runJob("site-status", { VERSION: "0.4.0", NOTIFIED, CONFIRMED });
+      for (const [notified, confirmed, text] of [
+        ["false", "", /Not notified:.*CLOUDFLARE_DEPLOY_HOOK_URL/],
+        ["", "", /Deploy Hook failed/],
+        ["true", "", /Not confirmed/],
+      ] as const) {
+        const res = status(notified, confirmed);
+        assert.equal(res.status, 0);
+        assert.match(res.summary, text);
+        assert.match(res.stdout, /::warning /);
+      }
+      const ok = status("true", "true");
+      assert.match(ok.summary, /is live/);
+      assert.doesNotMatch(ok.stdout, /::warning/);
+    });
   });
 });
 
