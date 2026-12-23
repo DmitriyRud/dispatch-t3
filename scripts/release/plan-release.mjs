@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 const STABLE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 const PATCH_TYPES = new Set(["fix", "chore", "docs", "test"]);
@@ -161,7 +162,7 @@ export function readRepoState({ cwd, from }) {
   return { packageVersion, tags, commits, changelog: changelogAt(from, cwd) };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   const i = argv.indexOf("--from");
   const from = i >= 0 && argv[i + 1] ? argv[i + 1] : "origin/main";

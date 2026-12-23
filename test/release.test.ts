@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
@@ -520,4 +520,31 @@ it("runs discovery from the working tree release allowlist with a read-only inst
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+describe("release scripts invoked via symlink", () => {
+  it("changelog-notes.mjs runs CLI entrypoint through a symlink and rejects invalid tags with non-zero exit", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dispatch-release-symlink-"));
+    try {
+      const linkPath = join(dir, "changelog-notes-link.mjs");
+      symlinkSync(join(ROOT, "scripts/release/changelog-notes.mjs"), linkPath);
+
+      const ok = spawnSync(process.execPath, [linkPath, "--validate-tag", "v1.2.3-rc.1"], {
+        encoding: "utf8",
+      });
+      assert.equal(ok.status, 0, `expected exit 0, got ${ok.status}: ${ok.stderr}`);
+      const parsed = JSON.parse(ok.stdout) as { tag: string; version: string; prerelease: boolean };
+      assert.equal(parsed.tag, "v1.2.3-rc.1");
+      assert.equal(parsed.version, "1.2.3-rc.1");
+      assert.equal(parsed.prerelease, true);
+
+      const bad = spawnSync(process.execPath, [linkPath, "--validate-tag", "not-a-tag"], {
+        encoding: "utf8",
+      });
+      assert.notEqual(bad.status, 0, "invalid tag via symlink must exit non-zero");
+      assert.match(bad.stderr, /Invalid release tag/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

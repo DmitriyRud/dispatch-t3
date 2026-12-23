@@ -1,6 +1,5 @@
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseTag } from "./changelog-notes.mjs";
+import { isMain } from "./is-main.mjs";
 
 /**
  * Picks the release workflow mode.
@@ -15,7 +14,7 @@ export function resolveMode({ eventName, tag, inputMode }) {
   return inputMode;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const { EVENT_NAME, REF_NAME, INPUT_MODE, INPUT_TAG } = process.env;
   const eventName = EVENT_NAME ?? "";
   const mode = resolveMode({
