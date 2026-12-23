@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname } from "node:path";
+import { isMain } from "./is-main.mjs";
 
 export const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$/;
 
@@ -84,7 +84,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.validateTag) {
     const parsed = parseTag(opts.validateTag);

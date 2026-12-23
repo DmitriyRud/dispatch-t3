@@ -3,6 +3,7 @@ import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseTag } from "./changelog-notes.mjs";
+import { isMain } from "./is-main.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -322,7 +323,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.mode === "validate") {
     const manifest = JSON.parse(readFileSync(opts.validatePath, "utf8"));

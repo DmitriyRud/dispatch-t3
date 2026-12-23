@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { validateReleaseManifest } from "./manifest.mjs";
 
 function sha256File(path) {
@@ -129,7 +129,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.githubAssetsJson) {
     const { files } = expectedReleaseFiles(opts.dir);

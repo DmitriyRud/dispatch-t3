@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { crc32, deflateRawSync, gzipSync } from "node:zlib";
 
 export const ALLOWED_PROD_LICENSES = new Set([
@@ -505,7 +506,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const opts = parseArgs(process.argv.slice(2));
   const result = buildReleasePackage(opts);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
