@@ -1,7 +1,7 @@
 // End-to-end: starts the real server over stdio and drives it with the MCP SDK client.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -10,6 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { parse, stringify } from "yaml";
 import { emptyCatalog, setCatalogField, writeCatalog } from "../src/catalog.ts";
 import { ROOT } from "../src/config.ts";
+import { createT3Db, usage } from "./helpers/t3-db.ts";
 
 let client: Client;
 let stateDir: string;
@@ -155,6 +156,43 @@ describe("stdio integration", () => {
       assert.equal(out.orchestrator ?? undefined, undefined);
       assert.ok(out.warnings.includes("orchestrator_tokens ignored: current not verified"));
       assert.equal((await call("get_stats", { decision_id: rec.decision_id })).orchestrator ?? undefined, undefined);
+    }
+  });
+
+  it("log_outcome reads executor and orchestrator tokens from T3 Code when the agent passes none", async () => {
+    const db = createT3Db(join(stateDir, "..", "t3"));
+    try {
+      const rec = await call("recommend_executor", feature);
+      const { target } = await call("approve_executor", { decision_id: rec.decision_id, rank: 1 });
+      const t = new Date().toISOString();
+      const orchestrator = {
+        instanceId: "claudeAgent",
+        model: "claude-haiku-5-5",
+        options: [{ id: "effort", value: "low" }],
+      };
+      db.delegate("parent", "child", t, {
+        instanceId: target.providerInstanceId,
+        model: target.model,
+        options: target.options,
+      });
+      db.turn("child", t, t, usage(500_000, 450_000, 5_000));
+      db.turn("parent", t, t, usage(60_000, 50_000, 1_000));
+      db.run("parent", t, null, orchestrator);
+
+      const out = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success" });
+      assert.equal(out.token_capture, "captured");
+      assert.equal(out.actual_tokens, 55_000);
+      assert.equal(out.orchestrator.model_key, "claude-haiku-5-5");
+      const one = await call("get_stats", { decision_id: rec.decision_id });
+      assert.equal(one.attempts[0].actual_tokens, 55_000);
+      assert.equal(one.orchestrator.actual_tokens, 11_000);
+
+      const again = await call("log_outcome", { decision_id: rec.decision_id, outcome: "success" });
+      assert.equal(again.duplicate, true);
+      assert.equal(again.actual_tokens, 55_000);
+    } finally {
+      db.close();
+      rmSync(db.path);
     }
   });
 

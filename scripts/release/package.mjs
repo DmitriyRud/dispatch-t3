@@ -30,6 +30,7 @@ export const ALLOWED_PROD_LICENSES = new Set([
 export const FORBIDDEN_PATHS = [
   "scripts/update-data.ts",
   "scripts/cleanup-failures.ts",
+  "scripts/reset-quota-delta.ts",
   "scripts/eval-learning.ts",
   "scripts/eval-synthetic.ts",
   "scripts/astra-cost-report.ts",

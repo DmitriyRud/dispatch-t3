@@ -42,12 +42,18 @@ describe("release tooling", () => {
     assert.equal(cli({ EVENT_NAME: "workflow_dispatch", REF_NAME: "main", INPUT_MODE: "recover" }), "recover");
   });
 
-  it("package.json files manifest excludes scripts/update-data.ts and forbidden dev files", () => {
+  it("package.json files manifest excludes scripts/update-data.ts and forbidden dev files", async () => {
+    const { FORBIDDEN_PATHS } = (await import(pathToFileURL(join(ROOT, "scripts/release/package.mjs")).href)) as {
+      FORBIDDEN_PATHS: string[];
+    };
+    assert.ok(FORBIDDEN_PATHS.includes("scripts/cleanup-failures.ts"));
+    assert.ok(FORBIDDEN_PATHS.includes("scripts/reset-quota-delta.ts"));
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       files?: string[];
     };
     assert.ok(Array.isArray(pkg.files) && pkg.files.length > 0, "package.json must declare files allowlist");
     assert.equal(pkg.files.includes("scripts/update-data.ts"), false);
+    assert.equal(pkg.files.includes("scripts/reset-quota-delta.ts"), false);
     assert.equal(pkg.files.includes("scripts"), false);
     assert.equal(pkg.files.includes("test"), false);
     assert.equal(pkg.files.includes(".github"), false);

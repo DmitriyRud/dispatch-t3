@@ -77,8 +77,8 @@ sequenceDiagram
 
 ## Current Architecture vs. Planned Architecture
 
-- **Current (implemented):** Advisory MCP server (`src/index.ts`) with deterministic scoring (`src/router.ts`), SQLite persistence (`src/store.ts`), automatic quota sync (`src/usage.ts`), catalog overlay and weekly PR updates (`src/catalog.ts`, `src/updatedata.ts`), shadow-mode Bayesian learning and walk-forward evaluation (`src/learning.ts`, `src/eval.ts`), and client-side Claude Code `PreToolUse` / `UserPromptSubmit` guard hooks (`hooks/*.mjs`, Path A).
-- **Planned (not yet implemented):** Server-side enforced routing inside T3 Code (Path B in [T3_INTEGRATION_DESIGN.md](T3_INTEGRATION_DESIGN.md): virtual `"Auto"` provider, server-side `delegate_task` interception, native approval card UI) and automated `actual_tokens` capture from provider transcripts (the blending logic `buildTokenHistory` in `src/forecast.ts` is already implemented, while upstream thread-to-transcript mapping remains open).
+- **Current (implemented):** Advisory MCP server (`src/index.ts`) with deterministic scoring (`src/router.ts`), SQLite persistence (`src/store.ts`), automatic quota sync (`src/usage.ts`), catalog overlay and weekly PR updates (`src/catalog.ts`, `src/updatedata.ts`), shadow-mode Bayesian learning and walk-forward evaluation (`src/learning.ts`, `src/eval.ts`), automatic `actual_tokens` capture from T3 Code's local database (`src/t3tokens.ts`), and client-side Claude Code `PreToolUse` / `UserPromptSubmit` guard hooks (`hooks/*.mjs`, Path A).
+- **Planned (not yet implemented):** Server-side enforced routing inside T3 Code (Path B in [T3_INTEGRATION_DESIGN.md](T3_INTEGRATION_DESIGN.md): virtual `"Auto"` provider, server-side `delegate_task` interception, native approval card UI).
 
 ---
 
@@ -168,7 +168,7 @@ They are written to `decisions.shadow` with a `changed` flag (whether the first 
 and do not alter the card.
 
 - **Cleanup of technical `failure`s** (`cleanupTechnicalFailures` in `src/learning.ts`, CLI `npm run cleanup-failures [-- --apply]`): recognises old failures recorded as `failure` before the `blocked` outcome existed (a child agent re-running routing, an unavailable `delegate_task`, quota exhaustion, an external stop, permission/environment restrictions, missing prerequisites) and atomically turns them into `blocked`, keeping the cost. Real model failures stay `failure`. The recognition patterns match notes in both English and Russian.
-- **Walk-forward eval and the activation criterion** (`evaluateHistory` / `evaluateReadiness` in `src/eval.ts`, CLI `npm run eval-learning`, also shown in `get_stats.learning_eval`): a strictly causal chronological run over `dispatch.db` (at decision `d` only attempts finished before `d.created_at` are visible). It computes `p_success` calibration (Brier score, log-loss, bias for `legacy_fit`, `calibrated_prior`, `bayesian_cell`, `bayesian_hierarchical`), compares policies with the baseline by agreement with the user's choice, share of harmful shifts and cost ratio, and checks 7 readiness gates (`learning.activation`) separately for `learning.mode` and `learning.expected_cost`.
+- **Walk-forward eval and the activation criterion** (`evaluateHistory` / `evaluateReadiness` in `src/eval.ts`, CLI `npm run eval-learning`, also shown in `get_stats.learning_eval`): a strictly causal chronological run over `dispatch.db` (at decision `d` only attempts finished before `d.created_at` are visible). It computes `p_success` calibration (Brier score, log-loss, bias for `legacy_fit`, `calibrated_prior`, `bayesian_cell`, `bayesian_hierarchical`), compares policies with the baseline by agreement with the user's choice, share of harmful shifts and cost ratio. Harm is counted before savings: a shift away from a choice that the user accepted and that succeeded is `harmful` even when the new pick is cheaper, so `cost_saving` covers only the remaining shifts. It checks 7 readiness gates (`learning.activation`) separately for `learning.mode` and `learning.expected_cost`.
 
 ## 7. Data freshness
 The stale-data warning is built from the date of each score that influenced the candidates
@@ -317,6 +317,13 @@ Routing history and quota state are stored in the SQLite database `~/.dispatch-t
   Snapshots of the pool remainder at planning and at `log_outcome` (`quota_before`, `quota_after`, from the latest `sync_quota` / `update_quota` report, without local spend);
   `quota_delta` is filled only if the quota was re-read between them and the window did not reset. It also includes any other subscription use in that time,
   so it is shown alongside the API equivalent, not instead of it. The orchestrator thread's spend is a row with number 0 and role `orchestrator` (`log_outcome(orchestrator_tokens)`).
+
+**Automatic token capture** (`src/t3tokens.ts`). Agents rarely know a child's usage, so `log_outcome` reads it from T3 Code's local database
+(`<t3_home>/userdata/statev2.sqlite`), opened read-only; only ids, timestamps, model selections and token counters are read, never prompts or messages.
+The child run is matched by target (instance, model, options) among delegations started within 30 minutes of the attempt's approval. `actual_tokens` is uncached input plus output
+over the child thread; the same database gives the parent thread's usage for the orchestrator row (a lower bound, because the running turn has no usage yet).
+An explicit `actual_tokens` or `orchestrator_tokens` argument takes precedence. Capture is skipped when the work ran in the current thread or the attempt is already closed, and it never fails
+`log_outcome`: the response reports `token_capture` (`captured`, `no_t3_database`, `no_matching_run`, `ambiguous_run`, `usage_unavailable`, `read_error`).
 
 Data version (D7, schema v3): short hashes of `config/router.yaml` and `config/benchmarks.yaml` in parsed form (formatting
 and comments do not count), of the catalog (model values, instances, source quotes and discovery answers. Service lists, first-seen dates

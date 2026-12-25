@@ -2,7 +2,7 @@
 // Usage: npm run eval-learning [-- --json] [-- --simulate-cleanup] [-- --trace <file.jsonl>] [-- --state-dir <dir>]
 import { appendFileSync, writeFileSync } from "node:fs";
 import { loadConfig, resolvePaths } from "../src/config.ts";
-import { evaluateHistory, type PolicyEvalMetrics } from "../src/eval.ts";
+import { evaluateHistory, type EvalStore, type EvalTraceRow, type PolicyEvalMetrics } from "../src/eval.ts";
 import { Store } from "../src/store.ts";
 
 const args = process.argv.slice(2);
@@ -38,18 +38,62 @@ const stateDir = args.includes("--state-dir") ? args[args.indexOf("--state-dir")
 
 if (tracePath) writeFileSync(tracePath, "", "utf8");
 
-const cfg = await loadConfig();
-const store = new Store(stateDir);
-try {
-  const report = evaluateHistory(cfg, store, {
+type Policy = "learning" | "expected_cost";
+
+const isHarmful = (r: EvalTraceRow, policy: Policy) =>
+  r[`${policy}_changed`] && r.user !== null && r.user === r.baseline && r.outcome === "success";
+
+/** Per chosen model: how often the learning policy moves away from it, and how often that is harmful. */
+function byChosenModel(rows: EvalTraceRow[]) {
+  const out = new Map<string, { model: string; decisions: number; shifts: number; harmful: number }>();
+  for (const r of rows) {
+    if (!r.user) continue;
+    const model = r.user.slice(0, r.user.lastIndexOf("@"));
+    const row = out.get(model) ?? { model, decisions: 0, shifts: 0, harmful: 0 };
+    row.decisions += 1;
+    if (r.learning_changed) row.shifts += 1;
+    if (isHarmful(r, "learning")) row.harmful += 1;
+    out.set(model, row);
+  }
+  return [...out.values()].sort((a, b) => b.decisions - a.decisions);
+}
+
+function evaluate(source: EvalStore, onDecision?: (row: EvalTraceRow) => void) {
+  const rows: EvalTraceRow[] = [];
+  const report = evaluateHistory(cfg, source, {
     simulateCleanup,
     maxExamples: 10,
-    onDecision: tracePath
-      ? (row) => {
-          appendFileSync(tracePath, JSON.stringify(row) + "\n", "utf8");
-        }
-      : undefined,
+    onDecision: (row) => {
+      rows.push(row);
+      onDecision?.(row);
+    },
   });
+  return {
+    ...report,
+    by_chosen_model: byChosenModel(rows),
+  };
+}
+
+const cfg = await loadConfig();
+const store = new Store(stateDir);
+// The replay can only recommend models enabled now, so agreement with a choice of a retired model is impossible.
+const availableModels = cfg.models.filter((m) => m.enabled).map((m) => m.key);
+const availableStore: EvalStore = {
+  evalDataset() {
+    const { decisions, attempts } = store.evalDataset();
+    const available = new Set(availableModels);
+    return {
+      decisions: decisions.filter((d) => d.approval_model_key !== null && available.has(d.approval_model_key)),
+      attempts: attempts.filter((a) => available.has(a.model_key)),
+    };
+  },
+};
+try {
+  const full = evaluate(
+    store,
+    tracePath ? (row) => appendFileSync(tracePath, JSON.stringify(row) + "\n", "utf8") : undefined,
+  );
+  const report = { ...full, available_now: { models: availableModels, ...evaluate(availableStore) } };
 
   if (asJson) {
     console.log(JSON.stringify(report, null, 2));
@@ -89,6 +133,17 @@ try {
       fmtPol("bayesian_learning", report.policies.bayesian_learning),
       fmtPol("bayesian_expected_cost", report.policies.bayesian_expected_cost),
     ]);
+
+    const now = report.available_now;
+    console.log(
+      `Decisions whose chosen model is available now: ${now.dataset.decisions} of ${ds.decisions} (${now.models.join(", ")})`,
+    );
+    console.table([
+      fmtPol("bayesian_learning", now.policies.bayesian_learning),
+      fmtPol("bayesian_expected_cost", now.policies.bayesian_expected_cost),
+    ]);
+    console.table(now.by_chosen_model);
+    console.log(`Readiness on this slice (informational): ${now.readiness.summary}\n`);
 
     const topMt = report.bayesian_by_model_task.slice(0, 15).map((r) => ({
       model_task: `${r.model} | ${r.task_type}`,
