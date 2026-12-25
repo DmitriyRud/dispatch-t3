@@ -19,6 +19,7 @@ import { evaluateHistory } from "./eval.ts";
 import { attachForecasts, buildTokenHistory, calibratePoolBudgets, computePoolForecasts } from "./forecast.ts";
 import { bayesianConfig, buildBayesianStats } from "./learning.ts";
 import type { DecisionRecord } from "./store.ts";
+import { captureTokens, t3StatePath, type TokenCapture } from "./t3tokens.ts";
 import {
   ACTION_CLASSES,
   EFFORTS,
@@ -453,21 +454,36 @@ server.registerTool(
       const planned = store.getAttempt(input.decision_id, n)!;
       const model = c.models.find((m) => m.key === planned.model_key);
       let usd = planned.outcome ? (planned.api_usd ?? 0) : estimateAttemptUsd(c, decision, planned);
-      if (input.actual_tokens && model) {
+      // Agents never learn the child's usage, so it is read from T3 Code unless the caller passed it.
+      const ranHere = store.getApproval(input.decision_id)?.same_as_current ?? false;
+      const capture: TokenCapture | undefined =
+        planned.outcome || ranHere
+          ? undefined
+          : captureTokens(t3StatePath(c), {
+              decision_created_at: decision.created_at,
+              attempt_created_at: planned.created_at,
+              target: planned.target,
+              other_attempts_at: store.otherAttemptTimes(planned),
+              now,
+            });
+      const actualTokens = input.actual_tokens ?? capture?.actual_tokens;
+      if (actualTokens && model) {
         const perM = c.input_share * model.price.input + (1 - c.input_share) * model.price.output;
-        usd = (input.actual_tokens / 1e6) * perM;
+        usd = (actualTokens / 1e6) * perM;
       }
       const { attempt, duplicate } = store.finishAttempt(
         input.decision_id,
         n,
-        { outcome: input.outcome, api_usd: usd, actual_tokens: input.actual_tokens, note: input.note },
+        { outcome: input.outcome, api_usd: usd, actual_tokens: actualTokens, note: input.note },
         now,
       );
       if (duplicate)
         warnings.push(`attempt ${n} was already logged as ${attempt.outcome}; nothing was changed or charged.`);
       const orchestrator = input.orchestrator_tokens
         ? logOrchestrator(c, decision, input.orchestrator_tokens, now, warnings)
-        : undefined;
+        : capture?.orchestrator
+          ? logOrchestrator(c, decision, capture.orchestrator.tokens, now, warnings, capture.orchestrator)
+          : undefined;
       return text({
         ok: true,
         duplicate,
@@ -479,6 +495,8 @@ server.registerTool(
         pool: attempt.pool,
         spent_usd_added: duplicate ? 0 : round(attempt.api_usd ?? 0),
         quota_delta: attempt.quota_delta,
+        actual_tokens: attempt.actual_tokens,
+        ...(capture ? { token_capture: capture.status } : {}),
         orchestrator,
         warnings,
       });
@@ -488,15 +506,25 @@ server.registerTool(
   },
 );
 
-/** Records the orchestrating thread's usage (attempt 0) when its model is known and differs from the executor. */
-function logOrchestrator(c: RouterConfig, decision: DecisionRecord, tokens: number, now: Date, warnings: string[]) {
-  const cur = decision.task.current;
+/**
+ * Records the orchestrating thread's usage (attempt 0) when its model is known and differs from the executor.
+ * `observed` is the thread's model as T3 Code recorded it; it needs no `current` check, unlike the caller's claim.
+ */
+function logOrchestrator(
+  c: RouterConfig,
+  decision: DecisionRecord,
+  tokens: number,
+  now: Date,
+  warnings: string[],
+  observed?: NonNullable<TokenCapture["orchestrator"]>,
+) {
+  const cur = observed ? { ...observed, effort: EFFORTS.find((e) => e === observed.effort) } : decision.task.current;
   const check = decision.task.current_check;
   if (store.getApproval(decision.decision_id)?.same_as_current) {
     warnings.push("orchestrator_tokens ignored: the work ran in this thread, so it is already the executor attempt.");
     return undefined;
   }
-  if (check && check.status !== "verified") {
+  if (!observed && check && check.status !== "verified") {
     warnings.push("orchestrator_tokens ignored: current not verified");
     return undefined;
   }

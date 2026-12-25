@@ -35,6 +35,7 @@
     "update-data": "node scripts/update-data.ts",
     "cleanup-failures": "node scripts/cleanup-failures.ts",
     "eval-learning": "node scripts/eval-learning.ts",
+    "reset-quota-delta": "node scripts/reset-quota-delta.ts",
     "eval:synthetic": "node scripts/eval-synthetic.ts",
     "astra-cost-report": "node scripts/astra-cost-report.ts",
     "test": "node --test \"test/**/*.test.ts\"",

@@ -24,14 +24,15 @@ Archived development notes and the historical session log (in Russian) are kept 
 ### Data Freshness & Quota Management
 - Automatic quota reading from local logins and snapshots: `claude_code`, `codex`, `antigravity_hub`, and `t3_snapshot`, with source fallback chains and API-vs-snapshot divergence warnings (`quota_source_divergence_pp`).
 - Burn-rate exhaustion forecasting (rolling lookback window, ETA vs reset), dynamic reserve release near window reset, and auto-calibration of `window_budget_usd` from observed `quota_delta` samples (`src/forecast.ts`).
-- Token-spend blending from `actual_tokens` history once `n >= 5` samples per `(size, effort)` cell exist (`buildTokenHistory` in `src/forecast.ts`; automated population of `actual_tokens` remains planned).
+- Token-spend blending from `actual_tokens` history once `n >= 5` samples per `(size, effort)` cell exist (`buildTokenHistory` in `src/forecast.ts`).
+- Automatic `actual_tokens` capture: `log_outcome` reads child and orchestrator token usage from T3 Code's local database, read-only and best effort (`src/t3tokens.ts`).
 - Catalog overlay (`catalog.json`) with daily background refresh (`catalog_refresh`), LiteLLM / OpenRouter price sync, T3 Code provider snapshot parsing, auto-instance discovery, and new/missing model detection (`src/catalog.ts`, `src/refresh.ts`, `src/t3snapshot.ts`, `src/changes.ts`, `src/autorefresh.ts`).
 - Weekly benchmark and seed-price PR automation (`npm run update-data`, `.github/workflows/update-data.yml`) with surgical YAML edits and config validation (`src/updatedata.ts`, `src/benchdata.ts`).
 
 ### Bayesian Learning & Evaluation
 - Hierarchical Beta-Binomial `p_success` learning with calibrated logistic prior `p₀(fit, threshold)`, exponential recency decay, leave-cell-out sibling pooling, and exact-cell residual `fit` adjustment (`src/learning.ts`; defaults to `learning.mode: shadow`).
 - Technical failure reclassification tool (`npm run cleanup-failures`) converting external/tooling blockers from `failure` to `blocked` without erasing cost.
-- Strictly causal walk-forward evaluation (`src/eval.ts`, `npm run eval-learning`, `get_stats.learning_eval`) with 7 readiness gates for activating `learning.mode` and `learning.expected_cost`.
+- Strictly causal walk-forward evaluation (`src/eval.ts`, `npm run eval-learning`, `get_stats.learning_eval`) with 7 readiness gates for activating `learning.mode` and `learning.expected_cost`. The harmful-shift gate counts harm before cost savings.
 
 ### Client-Side Guardrails & T3 Code Integration
 - Claude Code hooks (`hooks/user-prompt-submit.mjs`, `hooks/pre-delegate-guard.mjs`, `hooks/pre-tool-action-guard.mjs`), coverage counter (`src/coverage.ts`), agent instructions (`templates/AGENTS.md`, `skills/dispatch/SKILL.md`), provider templates (`templates/`), and hook installer (`scripts/install-hooks.mjs`).
@@ -43,7 +44,6 @@ Archived development notes and the historical session log (in Russian) are kept 
 ## Planned
 
 - **Model calibration (`gpt-6.3-astra`)** — collect sufficient shadow-mode attempts on `low` and `medium` effort (`npm run astra-cost-report`) to confirm or recalibrate the inherited `prior` and effort curve.
-- **Automated `actual_tokens` capture** — populate `attempts.actual_tokens` automatically once the T3 Code thread-to-provider-transcript link is confirmed across providers (the blending math in `src/forecast.ts` is already implemented).
 - **Automated escalation ladder recommendations** — suggest structured escalation paths (same provider with higher effort → next ranked candidate → strongest eligible model) directly after a failed or corrected attempt.
 - **Repository-specific evaluation datasets** — the baseline offline synthetic benchmark (`npm run eval:synthetic`) is already implemented; expand offline evaluation fixtures and task sets to calibrate new models and policy changes reproducibly without relying on a local `dispatch.db`.
 - **Server-side enforced routing in T3 Code (Path B)** — virtual "Auto" provider, server-side `delegate_task` interception, and native approval card in the T3 Code UI (designed in [T3_INTEGRATION_DESIGN.md](T3_INTEGRATION_DESIGN.md); requires an upstream `pingdotgg/t3code` PR or fork).

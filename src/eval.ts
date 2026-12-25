@@ -284,12 +284,13 @@ function recordPolicyStep(
   } else if (baseRanAndFailed) {
     verdict = "baseline_failed_or_escalated";
     acc.baseFailed += 1;
+  } else if (userMatchedBase && firstAttempt?.outcome === "success") {
+    // Harm is counted before savings: moving off an accepted, successful choice stays harmful even when cheaper.
+    verdict = "harmful";
+    acc.harmful += 1;
   } else if (p0.est_api_usd < b0.est_api_usd && p0.p_success >= 0.85) {
     verdict = "cost_saving";
     acc.costSaving += 1;
-  } else if (userMatchedBase && firstAttempt?.outcome === "success") {
-    verdict = "harmful";
-    acc.harmful += 1;
   } else {
     verdict = "other";
     acc.other += 1;

@@ -481,6 +481,18 @@ export class Store {
     return r ? this.toAttempt(r) : undefined;
   }
 
+  /** Creation times of other executor attempts approved for the same instance, model and effort since `a` was approved. */
+  otherAttemptTimes(a: AttemptRecord): string[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT created_at FROM attempts WHERE role = 'executor' AND attempt_id <> ? AND created_at >= ?
+             AND providerInstanceId = ? AND model = ? AND effort = ?`,
+        )
+        .all(a.attempt_id, a.created_at, a.providerInstanceId, a.model, a.effort) as Array<{ created_at: string }>
+    ).map((r) => r.created_at);
+  }
+
   /** Last reported remaining share of a pool (no local spend applied), used for before/after snapshots. */
   private observedQuota(pool: string, now: Date) {
     return observedRemaining(this.readPool(pool), now);
