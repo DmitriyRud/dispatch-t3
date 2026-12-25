@@ -1,6 +1,6 @@
 {
   "name": "dispatch-t3",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Dispatch for T3 Code: MCP server that recommends the provider, model and minimal reasoning effort for each task in T3 Code — based on benchmarks, cost and remaining subscription limits, with user approval.",
   "type": "module",
   "license": "MIT",

@@ -2,19 +2,29 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-25
+
 ### Added
 - `recommend_executor` accepts `user_named` (explicit model and effort) and atomically records the approval and attempt 1, so `delegate_task` passes the `PreToolUse` guard on the first attempt without calling `approve_executor` (unnamed and escalated attempts still require `approve_executor`).
 - Antigravity: added `gemini-helium` (`enabled: false`) with efforts `low`/`medium`/`high`/`xhigh`, approximate API price (`$1.5/$7.5` per 1M tokens), and WebDev Arena score.
+- Claude Code: added `claude-opus-5-6` and `claude-sonnet-5-6` (`efforts` `low`/`medium`/`high`/`xhigh`/`max`, Anthropic API pricing, placeholder priors matching 5.5 pending shadow-mode verification) with Terminal-Bench 4.1, Terminal-Bench-Science, and WebDev Arena scores.
+- Automatic token capture in `log_outcome`: reads child executor `actual_tokens` and parent `orchestrator_tokens` from T3 Code's local database (`statev2.sqlite`, read-only, no message text) when not passed explicitly, and reports `token_capture` status in the response.
+- `npm run reset-quota-delta` (`scripts/reset-quota-delta.ts`) to clear `quota_delta` on closed attempts so polluted quota drops do not skew pool budget calibration (dry-run by default, `--apply` to write; excluded from release archives).
+- `npm run eval-learning` (`scripts/eval-learning.ts`) now reports an `available_now` slice restricted to currently enabled models and a `by_chosen_model` breakdown of policy shifts and harmful shifts.
 
 ### Changed
-- Updated WebDev Arena reference and family scores (2026-12-18).
+- Claude Code: disabled `claude-opus-5-5` and `claude-sonnet-5-5` (`enabled: false`, superseded by Opus/Sonnet 5.6 at the same price); Antigravity `ag-claude-*-5-5` fallbacks remain enabled.
+- Updated WebDev Arena reference and family scores (2026-12-18) and refreshed Terminal-Bench 4.1 and WebDev Arena scores and references in `config/benchmarks.yaml` (2026-12-25), including independent Claude 5.6 results.
 - Updated routing instructions in `hooks/user-prompt-submit.mjs`, `skills/dispatch/SKILL.md`, and `templates/AGENTS.md` for the `user_named` flow.
+- Required showing `card_markdown` verbatim in `skills/dispatch/SKILL.md` and `templates/AGENTS.md` (no paraphrasing, shortening, reformatting, or added lines).
+- Walk-forward evaluation (`src/eval.ts`, `npm run eval-learning`) now counts harmful shifts before cost savings: moving off a user-accepted choice that succeeded is classified as `harmful` even when the new recommendation is cheaper.
 - `scripts/release/plan-release.mjs` suggests at least a minor version when the Unreleased section has `Added` entries, and lists the commits that added them under `added` instead of `other`.
 - Release workflow: the new `site-status` job reports the website result in the run summary, including a missing Deploy Hook secret, a failed hook call and an unconfirmed version. Documented that `recover` does not notify the website.
 
 ### Fixed
 - `release` skill creates annotated tags (lightweight tags were rejected by `release.yml`) and tags the merge commit of the release PR instead of the current `origin/main`.
 - `confirm-site` looks for the version only inside the `dispatch-t3` download block and fails when that block is missing.
+- Release scripts (`scripts/release/*.mjs`) now compare resolved realpaths via `scripts/release/is-main.mjs`, so invoking them through symlinks runs the CLI entry point instead of exiting early without validation.
 
 ## 0.3.0 — 2026-12-14
 
