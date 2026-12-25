@@ -16,7 +16,7 @@ At the start of every new task the agent describes it (type, size, risk, needs),
 
 Example card from a devops task (`risk: high`)
 
-> **Status: 0.3.0, advisor with engineering hardening** (lint, format check, CI, offline benchmark, ADRs). The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
+> **Status: 0.4.0, advisor with engineering hardening** (lint, format check, CI, offline benchmark, ADRs). The router only advises. Whether the agent calls the tool depends on its instructions and the model. Enforced routing inside T3 Code is covered in the [ROADMAP](docs/ROADMAP.md).
 
 ## What it takes into account
 
@@ -32,15 +32,15 @@ Example card from a devops task (`risk: high`)
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Models out of the box (as of 2026-12-20)
+## Models out of the box (as of 2026-12-25)
 
 | T3 provider | Subscription | Models |
 |---|---|---|
 | Codex | ChatGPT Plus | GPT-6.3 Astra, GPT-6.2 Astra, GPT-6.2 Sol, GPT-6 Luna |
-| Claude Code | Claude Pro | Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 |
+| Claude Code | Claude Pro | Claude Opus 5.6, Sonnet 5.6, Haiku 5.5 |
 | Antigravity | Google AI Pro (paid) | Gemini 4 Neon, Gemini 4 Hydrogen, Claude Sonnet/Opus 5.5 (a fallback route that spends the Google partner-model quota) |
 
-Disabled but described: GPT-6.1 Sol (replaced by 6.2 Sol), Claude Fable 5.2 (credits only on Pro), Gemini 4 Argon and Gemini 3.8 Flash (retired), Gemini Helium, Gemini 4 Carbon (needs Ultra). Sources and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+Disabled but described: GPT-6.1 Sol (replaced by 6.2 Sol), Claude Opus 5.5 and Sonnet 5.5 (replaced by 5.6), Claude Fable 5.2 (credits only on Pro), Gemini 4 Argon and Gemini 3.8 Flash (retired), Gemini Helium, Gemini 4 Carbon (needs Ultra). Sources and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ## Installation
 
@@ -96,16 +96,16 @@ Then:
 3. **Model discovery.** Dispatch matches identifiers and effort settings automatically. If a new model lacks data, the card can include an optional question.
 4. **Quota.** The router reads the Claude Pro and ChatGPT Plus remainder itself: you only need to be signed in to Claude Code and Codex CLI with the subscription on this machine (see [Where quota data comes from](#where-quota-data-comes-from)). It reads the Antigravity remainder from the local Antigravity 2.0 hub while Antigravity or `agy` is running, and otherwise from the T3 Code snapshot. Otherwise you can report it yourself, e.g. "Google AI Pro 60% left, resets in 2 hours", and the agent will call `update_quota`. Without it the quota counts as unknown, and the card warns about that.
 
-**Orchestrate from a cheap thread.** Keep the thread that classifies the task and delegates on a fast model with low effort (for example Sonnet 5.5 low or GPT-6.2 Sol low). Otherwise the savings go to routing itself. **Do not orchestrate from Antigravity**: in some T3 Code versions `delegate_task` is unavailable in Antigravity threads (t3code#37911).
+**Orchestrate from a cheap thread.** Keep the thread that classifies the task and delegates on a fast model with low effort (for example Sonnet 5.6 low or GPT-6.2 Sol low). Otherwise the savings go to routing itself. **Do not orchestrate from Antigravity**: in some T3 Code versions `delegate_task` is unavailable in Antigravity threads (t3code#37911).
 
 ## MCP tools
 
 | Tool | Purpose |
 |---|---|
-| `recommend_executor` | Top-3 executors, a ready `target` for `delegate_task`, and `card_markdown` to show. `current` (the thread's instance, model, effort) is verified against `thread_state`, which the agent reads with `t3_thread_read`: on a mismatch the card warns and `same_as_current` is disabled; without `thread_state` the card warns that `current` is not verified and `same_as_current` is also disabled until the user confirms the thread (`approve_executor` with `confirm_current=true`). Orchestrator tokens in `log_outcome` are recorded only for a verified `current` |
+| `recommend_executor` | Top-3 executors, a ready `target` for `delegate_task`, and `card_markdown` to show. Optional `user_named` (explicit model and effort named by the user) atomically records approval and attempt 1 so `delegate_task` can run without calling `approve_executor`. `current` (the thread's instance, model, effort) is verified against `thread_state`, which the agent reads with `t3_thread_read`: on a mismatch the card warns and `same_as_current` is disabled; without `thread_state` the card warns that `current` is not verified and `same_as_current` is also disabled until the user confirms the thread (`approve_executor` with `confirm_current=true`). Manually passed `orchestrator_tokens` in `log_outcome` are recorded only for a verified `current` |
 | `answer_discovery` | Save an explicit answer to a discovery question using `id` and `choice` |
 | `approve_executor` | Records the user's answer to the card (an alternative's number, own model + effort, or a refusal), optionally records `allow_actions` (`start_process`, `browser_check`, `publish`, `push`, `deploy`, empty by default) for the action guard, and returns the `target` to launch; calling it again after a failed attempt plans an escalation |
-| `log_outcome` | Outcome of an attempt (`success / corrected / escalated / failure / blocked`); updates statistics and local quota spend, records the observed quota change (`blocked` counts toward cost but does not lower the model's quality estimate). The optional `orchestrator_tokens` adds the orchestrator thread's spend to the task. Repeating the call for the same attempt charges nothing |
+| `log_outcome` | Outcome of an attempt (`success / corrected / escalated / failure / blocked`); updates statistics and local quota spend, records the observed quota change (`blocked` counts toward cost but does not lower the model's quality estimate). When `actual_tokens` or `orchestrator_tokens` are not passed explicitly for a delegated attempt, reads them automatically (read-only, no message text) from the local T3 Code database (`statev2.sqlite`). Repeating the call for the same attempt charges nothing |
 | `update_quota` | Pool remainder in % and time until reset (manual; needed when the quota source is unavailable, e.g. Antigravity is not running) |
 | `sync_quota` | Re-read Claude Pro and ChatGPT Plus limits from the local logins right now |
 | `mark_rate_limited` | Exclude a pool until reset after a rate-limit error |
