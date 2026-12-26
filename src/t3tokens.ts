@@ -12,12 +12,7 @@ import type { DelegateTarget, RouterConfig } from "./types.ts";
 const MAX_START_DELAY_MS = 30 * 60_000;
 
 export type TokenCaptureStatus =
-  | "captured"
-  | "no_t3_database"
-  | "no_matching_run"
-  | "ambiguous_run"
-  | "usage_unavailable"
-  | "read_error";
+  "captured" | "no_t3_database" | "no_matching_run" | "ambiguous_run" | "usage_unavailable" | "read_error";
 
 export interface TokenCapture {
   status: TokenCaptureStatus;
