@@ -50,7 +50,7 @@
     "release:verify": "node scripts/release/verify-release.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "yaml": "^2.8.0",
     "zod": "^4.6.7"
   },
